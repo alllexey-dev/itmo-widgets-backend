@@ -1,5 +1,6 @@
 package dev.alllexey.itmowidgets.backend.feature.social.persistence
 
+import dev.alllexey.itmowidgets.backend.feature.admin.persistence.GraphLinkRow
 import dev.alllexey.itmowidgets.backend.feature.social.model.FriendshipEntity
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Query
@@ -52,4 +53,14 @@ interface FriendshipRepository : JpaRepository<FriendshipEntity, UUID> {
     """,
     )
     fun countFriendsOf(userId: UUID): Long
+
+    /** Every row with the ISU of both users, in a stable order, without loading a user. */
+    @Query(
+        """
+        SELECT new dev.alllexey.itmowidgets.backend.feature.admin.persistence.GraphLinkRow(r.isu, a.isu, f.status)
+        FROM FriendshipEntity f JOIN f.requester r JOIN f.addressee a
+        ORDER BY r.isu, a.isu
+    """,
+    )
+    fun findGraphRows(): List<GraphLinkRow>
 }

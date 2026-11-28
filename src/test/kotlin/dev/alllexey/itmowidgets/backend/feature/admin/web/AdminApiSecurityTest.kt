@@ -8,6 +8,8 @@ import dev.alllexey.itmowidgets.backend.feature.admin.model.AdminAuditEntity
 import dev.alllexey.itmowidgets.backend.feature.admin.persistence.AdminAuditRepository
 import dev.alllexey.itmowidgets.backend.feature.admin.persistence.AdminRestrictionRow
 import dev.alllexey.itmowidgets.backend.feature.admin.persistence.AdminUserSearchRepository
+import dev.alllexey.itmowidgets.backend.feature.admin.persistence.GraphLinkRow
+import dev.alllexey.itmowidgets.backend.feature.admin.persistence.GraphUserRow
 import dev.alllexey.itmowidgets.backend.feature.admin.persistence.LabelCount
 import dev.alllexey.itmowidgets.backend.feature.admin.persistence.SportOutcomeRow
 import dev.alllexey.itmowidgets.backend.feature.admin.persistence.TargetCountRow
@@ -22,6 +24,7 @@ import dev.alllexey.itmowidgets.backend.feature.admin.service.AdminAuditService
 import dev.alllexey.itmowidgets.backend.feature.admin.service.AdminConnectionClientsService
 import dev.alllexey.itmowidgets.backend.feature.admin.service.AdminDashboardService
 import dev.alllexey.itmowidgets.backend.feature.admin.service.AdminFeatureStatsService
+import dev.alllexey.itmowidgets.backend.feature.admin.service.AdminFriendsService
 import dev.alllexey.itmowidgets.backend.feature.admin.service.AdminModerationService
 import dev.alllexey.itmowidgets.backend.feature.admin.service.AdminModerationStatsService
 import dev.alllexey.itmowidgets.backend.feature.admin.service.AdminRestrictionViews
@@ -115,6 +118,7 @@ import dev.alllexey.itmowidgets.backend.feature.sheets.persistence.SheetRuleStat
 import dev.alllexey.itmowidgets.backend.feature.sheets.persistence.SheetRuleStatisticsRepository
 import dev.alllexey.itmowidgets.backend.feature.sheets.service.SheetRuleStatistics
 import dev.alllexey.itmowidgets.backend.feature.sheets.service.SheetRulesConfig
+import dev.alllexey.itmowidgets.backend.feature.social.model.FriendshipEntity
 import dev.alllexey.itmowidgets.backend.feature.social.persistence.FriendshipRepository
 import dev.alllexey.itmowidgets.backend.feature.social.persistence.SocialStatisticsRepository
 import dev.alllexey.itmowidgets.backend.feature.social.service.SocialStatistics
@@ -202,6 +206,7 @@ import kotlin.test.assertTrue
     AdminConnectionClientsController::class,
     AdminModerationController::class,
     AdminUsersController::class,
+    AdminFriendsController::class,
     AdminDashboardController::class,
     AdminSystemController::class,
     AdminAuditController::class,
@@ -211,6 +216,7 @@ import kotlin.test.assertTrue
 @Import(
     SecurityConfig::class, GlobalExceptionHandler::class, AdminAccess::class, ModeratorAccess::class, ModerationService::class,
     RestrictionService::class, ModerationSettingsService::class, AdminModerationService::class, AdminUsersService::class,
+    AdminFriendsService::class,
     AdminDashboardService::class, AdminSystemService::class, AdminAuditService::class, AdminAuditPageService::class,
     AdminUserSummaries::class, AdminRestrictionViews::class, AppVersionSettings::class, AppSettingStore::class,
     SportAutoSignSettings::class, AdminReviewsService::class, ServiceCredentialStore::class,
@@ -427,6 +433,13 @@ class AdminApiSecurityTest @Autowired constructor(
         }
         `when`(users.findGroupRows(anyCollection())).thenReturn(listOf(UserGroupRow(author.id, "P3219", 2, "ФПИиКТ")))
         `when`(users.findIdByIsu(AUTHOR_ISU)).thenReturn(author.id)
+        `when`(users.findGraphRows()).thenReturn(listOf(author, student).map { GraphUserRow(it.isu, it.name, it.pictureUrl) })
+        `when`(friendships.findGraphRows()).thenReturn(
+            listOf(
+                GraphLinkRow(AUTHOR_ISU, admin.isu, FriendshipEntity.Status.ACCEPTED),
+                GraphLinkRow(student.isu, AUTHOR_ISU, FriendshipEntity.Status.PENDING),
+            ),
+        )
         `when`(
             userSearch.search(
                 nullable(String::class.java),
@@ -627,6 +640,7 @@ class AdminApiSecurityTest @Autowired constructor(
         get("/api/admin/users/$AUTHOR_ISU"),
         put("/api/admin/users/$AUTHOR_ISU/roles/MODERATOR"),
         delete("/api/admin/users/$AUTHOR_ISU/roles/MODERATOR"),
+        get("/api/admin/friends/graph"),
         get("/api/admin/dashboard"),
         get("/api/admin/system/sport"),
         get("/api/admin/system/sport/settings"),
@@ -783,6 +797,12 @@ class AdminApiSecurityTest @Autowired constructor(
 
         assertEquals("MODERATOR", data(put("/api/admin/users/$AUTHOR_ISU/roles/MODERATOR"))[0].stringValue())
         assertTrue(data(delete("/api/admin/users/$AUTHOR_ISU/roles/MODERATOR")).isArray)
+
+        val graph = data(get("/api/admin/friends/graph"))
+        assertEquals(setOf("users", "friendships", "requests"), graph.keys())
+        assertEquals(setOf("isu", "name", "pictureUrl"), graph["users"][0].keys())
+        assertEquals(setOf("from", "to"), graph["friendships"][0].keys())
+        assertEquals(listOf(student.isu, AUTHOR_ISU), graph["requests"].single().let { listOf(it["from"].asInt(), it["to"].asInt()) })
 
         val dashboard = data(get("/api/admin/dashboard"))
         assertEquals(setOf("totals", "days"), dashboard.keys())

@@ -8,6 +8,7 @@ import dev.alllexey.itmowidgets.backend.feature.admin.service.AdminAuditPageServ
 import dev.alllexey.itmowidgets.backend.feature.admin.service.AdminConnectionClientsService
 import dev.alllexey.itmowidgets.backend.feature.admin.service.AdminDashboardService
 import dev.alllexey.itmowidgets.backend.feature.admin.service.AdminFeatureStatsService
+import dev.alllexey.itmowidgets.backend.feature.admin.service.AdminFriendsService
 import dev.alllexey.itmowidgets.backend.feature.admin.service.AdminModerationService
 import dev.alllexey.itmowidgets.backend.feature.admin.service.AdminModerationStatsService
 import dev.alllexey.itmowidgets.backend.feature.admin.service.AdminReviewsService
@@ -134,6 +135,8 @@ class OpenApiSnapshotTest @Autowired constructor(
     @MockitoBean private lateinit var adminConnectionClients: AdminConnectionClientsService
 
     @MockitoBean private lateinit var adminDashboard: AdminDashboardService
+
+    @MockitoBean private lateinit var adminFriends: AdminFriendsService
 
     @MockitoBean private lateinit var adminModeration: AdminModerationService
 

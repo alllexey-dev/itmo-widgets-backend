@@ -3,6 +3,7 @@ package dev.alllexey.itmowidgets.backend.feature.admin.persistence
 import dev.alllexey.itmowidgets.backend.feature.moderation.model.ModerationAction
 import dev.alllexey.itmowidgets.backend.feature.moderation.model.ModerationActor
 import dev.alllexey.itmowidgets.backend.feature.moderation.model.RestrictionCapability
+import dev.alllexey.itmowidgets.backend.feature.social.model.FriendshipEntity
 import dev.alllexey.itmowidgets.backend.feature.sport.model.SportUpdateErrorCategory
 import dev.alllexey.itmowidgets.backend.feature.sport.model.SportUpdateOutcome
 import java.time.Instant
@@ -11,6 +12,12 @@ import java.util.UUID
 // Constructor projections for admin lists: they never load User entities with their eager settings.
 
 data class UserSummaryRow(val id: UUID, val isu: Int, val name: String?, val pictureUrl: String?, val createdAt: Instant)
+
+/** A user as a node of the friends graph. */
+data class GraphUserRow(val isu: Int, val name: String?, val pictureUrl: String?)
+
+/** A friendship row as an edge of the friends graph, by the ISU of its two users. */
+data class GraphLinkRow(val requesterIsu: Int, val addresseeIsu: Int, val status: FriendshipEntity.Status)
 
 data class UserGroupRow(val userId: UUID, val name: String, val course: Int, val facultyShortName: String)
 

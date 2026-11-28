@@ -1,0 +1,40 @@
+{
+  "success": true,
+  "data": {
+    "users": [
+      {
+        "isu": 100001,
+        "name": "Студент Тестовый",
+        "pictureUrl": null
+      },
+      {
+        "isu": 100002,
+        "name": "Друг Первый",
+        "pictureUrl": "https://example.org/avatars/100002.jpg"
+      },
+      {
+        "isu": 100003,
+        "name": "Студент Третий",
+        "pictureUrl": null
+      },
+      {
+        "isu": 100004,
+        "name": "",
+        "pictureUrl": null
+      }
+    ],
+    "friendships": [
+      {
+        "from": 100001,
+        "to": 100002
+      }
+    ],
+    "requests": [
+      {
+        "from": 100003,
+        "to": 100001
+      }
+    ]
+  },
+  "error": null
+}

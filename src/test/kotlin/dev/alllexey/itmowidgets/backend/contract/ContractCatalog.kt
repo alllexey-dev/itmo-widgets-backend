@@ -240,6 +240,7 @@ object ContractCatalog {
         Route("admin", "adminUsers_grant", PUT, "/api/admin/users/{isu}/roles/{role}", NOT_IN_CORE),
         Route("admin", "adminUsers_revoke", DELETE, "/api/admin/users/{isu}/roles/{role}", NOT_IN_CORE),
         Route("admin", "adminUsers_setAgentAccess", PUT, "/api/admin/users/{isu}/agent-access", NOT_IN_CORE),
+        Route("admin", "adminFriends_graph", GET, "/api/admin/friends/graph", NOT_IN_CORE),
         Route("admin", "adminReviews_sync", GET, "/api/admin/reviews/sync", NOT_IN_CORE),
         Route("admin", "adminReviews_startSync", POST, "/api/admin/reviews/sync", NOT_IN_CORE),
         Route("admin", "adminReviews_verification", GET, "/api/admin/reviews/verification", NOT_IN_CORE),

@@ -44,6 +44,9 @@ import dev.alllexey.itmowidgets.backend.feature.admin.web.AdminFacultyCount
 import dev.alllexey.itmowidgets.backend.feature.admin.web.AdminFeatureStats
 import dev.alllexey.itmowidgets.backend.feature.admin.web.AdminFeatureStatsDay
 import dev.alllexey.itmowidgets.backend.feature.admin.web.AdminFeatureUsage
+import dev.alllexey.itmowidgets.backend.feature.admin.web.AdminFriendsGraph
+import dev.alllexey.itmowidgets.backend.feature.admin.web.AdminGraphLink
+import dev.alllexey.itmowidgets.backend.feature.admin.web.AdminGraphUser
 import dev.alllexey.itmowidgets.backend.feature.admin.web.AdminLinkSummary
 import dev.alllexey.itmowidgets.backend.feature.admin.web.AdminModerationStats
 import dev.alllexey.itmowidgets.backend.feature.admin.web.AdminModerationStatsDay
@@ -193,6 +196,17 @@ object AdminWebContractSamples {
 
     val grantedRoles = listOf("MODERATOR")
     val revokedRoles = emptyList<String>()
+
+    val friendsGraph = AdminFriendsGraph(
+        users = listOf(
+            AdminGraphUser(VIEWER_ISU, "Студент Тестовый", null),
+            AdminGraphUser(FRIEND_ISU, author.name, author.pictureUrl),
+            AdminGraphUser(unnamed.isu, unnamed.name, null),
+            AdminGraphUser(100004, "", null),
+        ),
+        friendships = listOf(AdminGraphLink(VIEWER_ISU, FRIEND_ISU)),
+        requests = listOf(AdminGraphLink(unnamed.isu, VIEWER_ISU)),
+    )
 
     // endregion users
 
