@@ -272,20 +272,25 @@ name, including `ADMIN`, is 400 `invalid_request_data`.
 
 `GET /api/admin/friends/graph` → `AdminFriendsGraph`: every user and every
 friendship row in one answer, for the graph of the web admin. It has no page
-and no filter and takes two queries whatever the number of users.
+and no filter and takes three queries whatever the number of users: the users,
+their stored groups and the friendship rows.
 
 ```
 AdminFriendsGraph {users: AdminGraphUser[], friendships: AdminGraphLink[], requests: AdminGraphLink[]}
-AdminGraphUser    {isu: int, name: string, pictureUrl: string|null}
+AdminGraphUser    {isu: int, name: string, pictureUrl: string|null, group: GroupData|null}
 AdminGraphLink    {from: int, to: int}
 ```
 
 `users` holds every registered user, with or without friends, by ISU; `name`
-is empty for a user without a stored name. `friendships` are the accepted
-pairs, one link per pair; `requests` are the pending ones, `from` the requester
-and `to` the addressee. For an accepted pair the direction means nothing. Both
-lists are ordered by `from`, then `to`, and name users by ISU.
+is empty for a user without a stored name. `group` is the user's current
+group, the first of `AdminUserSummary.groups` (the highest course, then the
+group name) and the one the [audience statistics](#audience) count faculties
+and courses by; null for a user without a stored group. `friendships` are the
+accepted pairs, one link per pair; `requests` are the pending ones, `from` the
+requester and `to` the addressee. For an accepted pair the direction means
+nothing. Both lists are ordered by `from`, then `to`, and name users by ISU.
 
+## Connected client apps
 
 The [registry](connections.md#registry) of client apps that may pair; admin
 only.

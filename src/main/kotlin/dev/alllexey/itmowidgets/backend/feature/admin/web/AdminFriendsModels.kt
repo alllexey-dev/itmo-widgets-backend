@@ -1,5 +1,7 @@
 package dev.alllexey.itmowidgets.backend.feature.admin.web
 
+import dev.alllexey.itmowidgets.backend.feature.users.web.GroupData
+
 /** Every user and every friendship row in one answer, for the graph of the web admin. Users go by ISU. */
 data class AdminFriendsGraph(
     val users: List<AdminGraphUser>,
@@ -9,6 +11,7 @@ data class AdminFriendsGraph(
     val requests: List<AdminGraphLink>,
 )
 
-data class AdminGraphUser(val isu: Int, val name: String, val pictureUrl: String?)
+/** [group] is the user's current group, the first of [AdminUserSummary.groups]; null without a stored group. */
+data class AdminGraphUser(val isu: Int, val name: String, val pictureUrl: String?, val group: GroupData?)
 
 data class AdminGraphLink(val from: Int, val to: Int)

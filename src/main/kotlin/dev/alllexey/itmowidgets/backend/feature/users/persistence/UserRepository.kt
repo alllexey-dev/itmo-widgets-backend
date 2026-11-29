@@ -105,8 +105,17 @@ interface UserRepository : JpaRepository<User, UUID> {
     )
     fun findGroupRows(ids: Collection<UUID>): List<UserGroupRow>
 
+    /** Every stored group of every user: [findGroupRows] without the list of ids, for a read of all users. */
     @Query(
-        "SELECT new dev.alllexey.itmowidgets.backend.feature.admin.persistence.GraphUserRow(u.isu, u.name, u.pictureUrl) FROM User u ORDER BY u.isu",
+        """
+        SELECT new dev.alllexey.itmowidgets.backend.feature.admin.persistence.UserGroupRow(u.id, g.name, g.course, f.shortName)
+        FROM User u JOIN u.groups g JOIN g.faculty f
+        """,
+    )
+    fun findAllGroupRows(): List<UserGroupRow>
+
+    @Query(
+        "SELECT new dev.alllexey.itmowidgets.backend.feature.admin.persistence.GraphUserRow(u.id, u.isu, u.name, u.pictureUrl) FROM User u ORDER BY u.isu",
     )
     fun findGraphRows(): List<GraphUserRow>
 }
