@@ -26,7 +26,7 @@ callers get 401 `unauthorized` before any service runs.
 | `POST /api/admin/moderation/cases/{id}/decisions/{decisionId}/revert` | own decisions | yes |
 | `GET /api/admin/moderation/restrictions`, `POST …/restrictions/{id}/revoke` | yes | yes |
 | `GET`/`PUT /api/admin/moderation/settings` | no | yes |
-| `/api/admin/users/**`, `/api/admin/dashboard`, `/api/admin/system/**`, `/api/admin/reviews/**`, `/api/admin/audit` | no | yes |
+| `/api/admin/users/**`, `/api/admin/friends/graph`, `/api/admin/dashboard`, `/api/admin/system/**`, `/api/admin/reviews/**`, `/api/admin/audit` | no | yes |
 | `/api/admin/stats/**` | no | yes |
 
 The legacy `PUT /api/moderation/settings` is admin-only as well and audited the
@@ -268,7 +268,24 @@ user's agent connections either way.
 `string[]`, the user's roles afterwards. Both are idempotent; any other role
 name, including `ADMIN`, is 400 `invalid_request_data`.
 
-## Connected client apps
+## Friends graph
+
+`GET /api/admin/friends/graph` → `AdminFriendsGraph`: every user and every
+friendship row in one answer, for the graph of the web admin. It has no page
+and no filter and takes two queries whatever the number of users.
+
+```
+AdminFriendsGraph {users: AdminGraphUser[], friendships: AdminGraphLink[], requests: AdminGraphLink[]}
+AdminGraphUser    {isu: int, name: string, pictureUrl: string|null}
+AdminGraphLink    {from: int, to: int}
+```
+
+`users` holds every registered user, with or without friends, by ISU; `name`
+is empty for a user without a stored name. `friendships` are the accepted
+pairs, one link per pair; `requests` are the pending ones, `from` the requester
+and `to` the addressee. For an accepted pair the direction means nothing. Both
+lists are ordered by `from`, then `to`, and name users by ISU.
+
 
 The [registry](connections.md#registry) of client apps that may pair; admin
 only.

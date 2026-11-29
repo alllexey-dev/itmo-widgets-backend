@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Web admin: `GET /api/admin/friends/graph` (admin only) answers every user
+  and every friendship in one call, `AdminFriendsGraph {users, friendships,
+  requests}`: accepted pairs and pending requests as links between ISU numbers
+  ([admin](docs/contracts/admin.md#friends-graph)). Contract change:
+  `adminFriends_graph`.
 - Connected clients, step 2 of ITMO.Widgets ADR 0040
   ([decision 0040](docs/decisions/0040-client-platform.md)), with
   `V40__confidential_clients_and_identity.sql`. A `confidential` registry entry

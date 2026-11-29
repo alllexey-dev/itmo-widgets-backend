@@ -240,6 +240,14 @@
     "minCore": "1.8.0"
   },
   {
+    "id": "adminFriends_graph",
+    "kind": "http",
+    "method": "GET",
+    "path": "/api/admin/friends/graph",
+    "file": "http/admin/adminFriends_graph.json",
+    "minCore": "1.8.0"
+  },
+  {
     "id": "adminModeration_case",
     "kind": "http",
     "method": "GET",

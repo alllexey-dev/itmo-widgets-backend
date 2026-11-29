@@ -15,6 +15,7 @@ import dev.alllexey.itmowidgets.backend.feature.admin.service.AdminAuditPageServ
 import dev.alllexey.itmowidgets.backend.feature.admin.service.AdminConnectionClientsService
 import dev.alllexey.itmowidgets.backend.feature.admin.service.AdminDashboardService
 import dev.alllexey.itmowidgets.backend.feature.admin.service.AdminFeatureStatsService
+import dev.alllexey.itmowidgets.backend.feature.admin.service.AdminFriendsService
 import dev.alllexey.itmowidgets.backend.feature.admin.service.AdminModerationService
 import dev.alllexey.itmowidgets.backend.feature.admin.service.AdminModerationStatsService
 import dev.alllexey.itmowidgets.backend.feature.admin.service.AdminReviewsService
@@ -27,6 +28,7 @@ import dev.alllexey.itmowidgets.backend.feature.admin.web.AdminAgentAccess
 import dev.alllexey.itmowidgets.backend.feature.admin.web.AdminAuditController
 import dev.alllexey.itmowidgets.backend.feature.admin.web.AdminConnectionClientsController
 import dev.alllexey.itmowidgets.backend.feature.admin.web.AdminDashboardController
+import dev.alllexey.itmowidgets.backend.feature.admin.web.AdminFriendsController
 import dev.alllexey.itmowidgets.backend.feature.admin.web.AdminModerationController
 import dev.alllexey.itmowidgets.backend.feature.admin.web.AdminPage
 import dev.alllexey.itmowidgets.backend.feature.admin.web.AdminReviewsController
@@ -85,6 +87,7 @@ import kotlin.test.assertTrue
     AdminAuditController::class,
     AdminConnectionClientsController::class,
     AdminDashboardController::class,
+    AdminFriendsController::class,
     AdminModerationController::class,
     AdminReviewsController::class,
     AdminStatsController::class,
@@ -130,6 +133,8 @@ class AdminWebContractTest @Autowired constructor(
     @MockitoBean private lateinit var systemService: AdminSystemService
 
     @MockitoBean private lateinit var usersService: AdminUsersService
+
+    @MockitoBean private lateinit var friendsService: AdminFriendsService
 
     @MockitoBean private lateinit var connectionClientsService: AdminConnectionClientsService
 
@@ -199,7 +204,7 @@ class AdminWebContractTest @Autowired constructor(
     private fun serviceMocks(): Array<Any> = arrayOf(
         userService, privacyService, access, auditService, dashboardService, moderationService,
         reviewsService, summaryService, sportStatsService, moderationStatsService, featureStatsService, audienceStatsService,
-        serverStatsService, sheetRulesService, systemService, usersService, connectionClientsService,
+        serverStatsService, sheetRulesService, systemService, usersService, friendsService, connectionClientsService,
     )
 
     /** The arguments of the one call [mock] received to [method]. */
@@ -306,6 +311,10 @@ class AdminWebContractTest @Autowired constructor(
             }),
             "adminUsers_setAgentAccess" to Case("/api/admin/users/$FRIEND_ISU/agent-access", body(AdminAgentAccess(true)), stub = {
                 `when`(usersService.setAgentAccess(VIEWER_ID, FRIEND_ISU, true)).thenReturn(AdminAgentAccess(true))
+            }),
+
+            "adminFriends_graph" to Case("/api/admin/friends/graph", stub = {
+                `when`(friendsService.graph(VIEWER_ID)).thenReturn(friendsGraph)
             }),
 
             "adminReviews_sync" to

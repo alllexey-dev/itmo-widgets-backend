@@ -1,5 +1,6 @@
 package dev.alllexey.itmowidgets.backend.feature.users.persistence
 
+import dev.alllexey.itmowidgets.backend.feature.admin.persistence.GraphUserRow
 import dev.alllexey.itmowidgets.backend.feature.admin.persistence.UserGroupRow
 import dev.alllexey.itmowidgets.backend.feature.admin.persistence.UserSummaryRow
 import dev.alllexey.itmowidgets.backend.feature.users.model.User
@@ -103,4 +104,9 @@ interface UserRepository : JpaRepository<User, UUID> {
         """,
     )
     fun findGroupRows(ids: Collection<UUID>): List<UserGroupRow>
+
+    @Query(
+        "SELECT new dev.alllexey.itmowidgets.backend.feature.admin.persistence.GraphUserRow(u.isu, u.name, u.pictureUrl) FROM User u ORDER BY u.isu",
+    )
+    fun findGraphRows(): List<GraphUserRow>
 }
