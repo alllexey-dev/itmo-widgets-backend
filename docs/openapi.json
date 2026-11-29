@@ -5570,6 +5570,16 @@
       "AdminGraphUser": {
         "type": "object",
         "properties": {
+          "group": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GroupData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "isu": {
             "type": "integer",
             "format": "int32"
@@ -5585,6 +5595,7 @@
           }
         },
         "required": [
+          "group",
           "isu",
           "name",
           "pictureUrl"

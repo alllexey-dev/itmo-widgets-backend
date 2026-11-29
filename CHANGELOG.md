@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Web admin: every user of `GET /api/admin/friends/graph` carries `group`
+  (`GroupData|null`), the user's current group by the rule of the audience
+  statistics (the highest course, then the group name), for colouring the
+  graph by faculty and course; null without a stored group. The route takes
+  three queries instead of two, still whatever the number of users
+  ([admin](docs/contracts/admin.md#friends-graph)). Additive. Contract change:
+  `adminFriends_graph`.
 - Web admin: `GET /api/admin/friends/graph` (admin only) answers every user
   and every friendship in one call, `AdminFriendsGraph {users, friendships,
   requests}`: accepted pairs and pending requests as links between ISU numbers

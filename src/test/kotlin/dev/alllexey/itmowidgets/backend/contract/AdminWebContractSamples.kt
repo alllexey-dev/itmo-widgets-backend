@@ -199,10 +199,10 @@ object AdminWebContractSamples {
 
     val friendsGraph = AdminFriendsGraph(
         users = listOf(
-            AdminGraphUser(VIEWER_ISU, "Студент Тестовый", null),
-            AdminGraphUser(FRIEND_ISU, author.name, author.pictureUrl),
-            AdminGraphUser(unnamed.isu, unnamed.name, null),
-            AdminGraphUser(100004, "", null),
+            AdminGraphUser(VIEWER_ISU, "Студент Тестовый", null, null),
+            AdminGraphUser(FRIEND_ISU, author.name, author.pictureUrl, author.groups.first()),
+            AdminGraphUser(unnamed.isu, unnamed.name, null, null),
+            AdminGraphUser(100004, "", null, null),
         ),
         friendships = listOf(AdminGraphLink(VIEWER_ISU, FRIEND_ISU)),
         requests = listOf(AdminGraphLink(unnamed.isu, VIEWER_ISU)),

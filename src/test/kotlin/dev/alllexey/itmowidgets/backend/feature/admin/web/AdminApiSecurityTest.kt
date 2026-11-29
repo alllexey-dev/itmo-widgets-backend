@@ -433,7 +433,8 @@ class AdminApiSecurityTest @Autowired constructor(
         }
         `when`(users.findGroupRows(anyCollection())).thenReturn(listOf(UserGroupRow(author.id, "P3219", 2, "ФПИиКТ")))
         `when`(users.findIdByIsu(AUTHOR_ISU)).thenReturn(author.id)
-        `when`(users.findGraphRows()).thenReturn(listOf(author, student).map { GraphUserRow(it.isu, it.name, it.pictureUrl) })
+        `when`(users.findGraphRows()).thenReturn(listOf(author, student).map { GraphUserRow(it.id, it.isu, it.name, it.pictureUrl) })
+        `when`(users.findAllGroupRows()).thenReturn(listOf(UserGroupRow(author.id, "P3219", 2, "ФПИиКТ")))
         `when`(friendships.findGraphRows()).thenReturn(
             listOf(
                 GraphLinkRow(AUTHOR_ISU, admin.isu, FriendshipEntity.Status.ACCEPTED),
@@ -800,7 +801,9 @@ class AdminApiSecurityTest @Autowired constructor(
 
         val graph = data(get("/api/admin/friends/graph"))
         assertEquals(setOf("users", "friendships", "requests"), graph.keys())
-        assertEquals(setOf("isu", "name", "pictureUrl"), graph["users"][0].keys())
+        assertEquals(setOf("isu", "name", "pictureUrl", "group"), graph["users"][0].keys())
+        assertEquals(setOf("name", "course", "facultyShortName"), graph["users"][0]["group"].keys())
+        assertTrue(graph["users"][1]["group"].isNull)
         assertEquals(setOf("from", "to"), graph["friendships"][0].keys())
         assertEquals(listOf(student.isu, AUTHOR_ISU), graph["requests"].single().let { listOf(it["from"].asInt(), it["to"].asInt()) })
 

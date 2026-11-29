@@ -15,13 +15,19 @@ import java.util.UUID
 class AdminFriendsService(
     private val access: AdminAccess,
     private val users: UserRepository,
+    private val summaries: AdminUserSummaries,
     private val friendships: FriendshipRepository,
 ) {
-    /** Two queries whatever the size: every user by ISU, then every friendship row split by its status. */
+    /**
+     * Three queries whatever the size: every user by ISU, every stored group for the current one of each user, then
+     * every friendship row split by its status.
+     */
     @Transactional(readOnly = true)
     fun graph(adminId: UUID): AdminFriendsGraph {
         access.requireAdmin(adminId)
-        val people = users.findGraphRows().map { AdminGraphUser(it.isu, it.name ?: "", it.pictureUrl) }
+        val rows = users.findGraphRows()
+        val groups = summaries.currentGroups()
+        val people = rows.map { AdminGraphUser(it.isu, it.name ?: "", it.pictureUrl, groups[it.id]) }
         val (accepted, pending) = friendships.findGraphRows().partition { it.status == FriendshipEntity.Status.ACCEPTED }
         return AdminFriendsGraph(
             users = people,

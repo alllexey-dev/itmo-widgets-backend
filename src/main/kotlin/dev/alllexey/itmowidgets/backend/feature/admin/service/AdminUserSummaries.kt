@@ -26,6 +26,12 @@ class AdminUserSummaries(private val users: UserRepository) {
         }
     }
 
+    /**
+     * The current group of every user who has one, in one query: the first of the user's [AdminUserSummary.groups],
+     * the rule the audience statistics count faculties and courses by.
+     */
+    fun currentGroups(): Map<UUID, GroupData> = users.findAllGroupRows().groupBy { it.userId }.mapValues { it.value.sorted().first() }
+
     /** The same order as `UserPrivacyService.userDataFor`: the highest course is the best guess at the current one. */
     private fun List<UserGroupRow>.sorted(): List<GroupData> = sortedWith(
         compareByDescending<UserGroupRow> {

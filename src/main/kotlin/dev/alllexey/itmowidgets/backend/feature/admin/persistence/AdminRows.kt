@@ -13,8 +13,8 @@ import java.util.UUID
 
 data class UserSummaryRow(val id: UUID, val isu: Int, val name: String?, val pictureUrl: String?, val createdAt: Instant)
 
-/** A user as a node of the friends graph. */
-data class GraphUserRow(val isu: Int, val name: String?, val pictureUrl: String?)
+/** A user as a node of the friends graph; [id] only joins the row to its groups and never leaves Backend. */
+data class GraphUserRow(val id: UUID, val isu: Int, val name: String?, val pictureUrl: String?)
 
 /** A friendship row as an edge of the friends graph, by the ISU of its two users. */
 data class GraphLinkRow(val requesterIsu: Int, val addresseeIsu: Int, val status: FriendshipEntity.Status)

@@ -137,6 +137,7 @@ class ArchitectureTest {
                 "feature/admin/service/AdminModerationService.kt -> feature.moderation.web.TeacherReviewTarget",
                 "feature/admin/service/AdminUserSummaries.kt -> feature.users.web.GroupData",
                 "feature/admin/web/AdminDashboardModels.kt -> feature.links.web.SubjectLinkStatus",
+                "feature/admin/web/AdminFriendsModels.kt -> feature.users.web.GroupData",
                 "feature/admin/web/AdminModerationController.kt -> feature.moderation.web.ModerationCase",
                 "feature/admin/web/AdminModerationController.kt -> feature.moderation.web.ModerationDecisionRequest",
                 "feature/admin/web/AdminModerationController.kt -> feature.moderation.web.ModerationSettings",
