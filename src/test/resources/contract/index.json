@@ -144,6 +144,14 @@
     "minCore": "1.8.0"
   },
   {
+    "id": "SportAttemptReportRequestAndroid",
+    "kind": "request",
+    "method": null,
+    "path": null,
+    "file": "requests/SportAttemptReportRequestAndroid.json",
+    "minCore": "1.8.0"
+  },
+  {
     "id": "SportAutoSignRequest",
     "kind": "request",
     "method": null,
@@ -1021,6 +1029,14 @@
     "method": "POST",
     "path": "/api/sport/attempts/report",
     "file": "http/sport-attempts/reportSportAttempt.json",
+    "minCore": "1.8.0"
+  },
+  {
+    "id": "reportSportAttemptAndroid",
+    "kind": "http",
+    "method": "POST",
+    "path": "/api/sport/attempts/report",
+    "file": "http/sport-attempts/reportSportAttemptAndroid.json",
     "minCore": "1.8.0"
   },
   {

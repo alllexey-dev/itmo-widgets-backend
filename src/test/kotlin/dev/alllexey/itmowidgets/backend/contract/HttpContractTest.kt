@@ -595,6 +595,12 @@ class HttpContractTest @Autowired constructor(
                     called(attemptService, "report"),
                 )
             }, headers = mapOf("X-Client" to "kind=ios; version=2.4.0; install=$INSTALL_ID")),
+            "reportSportAttemptAndroid" to Case("/api/sport/attempts/report", check = {
+                assertEquals(
+                    listOf(VIEWER_ID, attemptReportAndroid, SportAttemptReporter(INSTALL_ID, AppPlatform.ANDROID, "2.4.0")),
+                    called(attemptService, "report"),
+                )
+            }, headers = mapOf("X-Client" to "kind=android; version=2.4.0; install=$INSTALL_ID")),
 
             "createPairChallenge" to Case(
                 "/api/pair/challenges",

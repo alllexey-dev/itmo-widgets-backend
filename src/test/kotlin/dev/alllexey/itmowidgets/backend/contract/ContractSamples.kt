@@ -83,6 +83,7 @@ import dev.alllexey.itmowidgets.backend.feature.sport.web.FriendsSportBookingsRe
 import dev.alllexey.itmowidgets.backend.feature.sport.web.MySportSection
 import dev.alllexey.itmowidgets.backend.feature.sport.web.QueueEntryStatus
 import dev.alllexey.itmowidgets.backend.feature.sport.web.SportAttemptOutcome
+import dev.alllexey.itmowidgets.backend.feature.sport.web.SportAttemptPriority
 import dev.alllexey.itmowidgets.backend.feature.sport.web.SportAttemptReportRequest
 import dev.alllexey.itmowidgets.backend.feature.sport.web.SportAutoSignEntry
 import dev.alllexey.itmowidgets.backend.feature.sport.web.SportAutoSignLimits
@@ -913,6 +914,19 @@ object ContractSamples {
         receivedAt = odt("2026-10-07T06:00:01Z"),
         startedAt = odt("2026-10-07T06:04:30Z"),
         finishedAt = odt("2026-10-07T06:04:45Z"),
+    )
+
+    /** Android names the FCM priorities; here a high-priority message FCM delivered as normal. */
+    val attemptReportAndroid = SportAttemptReportRequest(
+        attempt = "sport-auto:$AUTO_ENTRY_ID:1",
+        lessonId = SPORT_LESSON_ID,
+        outcome = SportAttemptOutcome.SKIPPED,
+        reason = "lesson_ended",
+        receivedAt = odt("2026-10-07T07:31:00Z"),
+        startedAt = null,
+        finishedAt = odt("2026-10-07T07:31:02Z"),
+        priority = SportAttemptPriority.NORMAL,
+        originalPriority = SportAttemptPriority.HIGH,
     )
     val sectionSlots = listOf(
         SportSectionSlot(SPORT_LESSON_ID, subscribers = 7, cap = 12, full = false, subscriptionId = SECTION_ID, place = 3),

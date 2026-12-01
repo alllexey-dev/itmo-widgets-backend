@@ -11887,6 +11887,17 @@
             "type": "integer",
             "format": "int64"
           },
+          "originalPriority": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "HIGH",
+              "NORMAL",
+              "UNKNOWN"
+            ]
+          },
           "outcome": {
             "type": "string",
             "enum": [
@@ -11895,6 +11906,17 @@
               "FULL",
               "FAILED",
               "SKIPPED"
+            ]
+          },
+          "priority": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "HIGH",
+              "NORMAL",
+              "UNKNOWN"
             ]
           },
           "reason": {
