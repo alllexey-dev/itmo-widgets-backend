@@ -5,9 +5,8 @@ import java.time.Duration
 
 /**
  * Connected clients (docs/contracts/connections.md). [agentEnabled] and [mcpEnabled] switch a client type off for
- * everyone; agents also need an admin's per-user grant. An agent is live while it polled within [liveness]. A user has
- * at most [maxPerClient] live connections of each type. A web connection ends after [webIdle] without requests, and
- * reaches admin and moderation routes only within [adminMaxAge] after its last phone approval. [audience] is Backend's
+ * everyone. An agent is live while it polled within [liveness]. A user has at most [maxPerClient] live connections of
+ * each type. A web connection ends after [webIdle] without requests, and reaches admin and moderation routes only within [adminMaxAge] after its last phone approval. [audience] is Backend's
  * name in client assertions (their `aud`) and identity tokens (their `iss`); [identity] the key it signs identity tokens
  * with, none by default: without it the `identity` grant is unavailable.
  */

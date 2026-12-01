@@ -38,7 +38,7 @@ services on in the app. Every user from before V25 is enrolled.
 
 ## Clients
 
-A client's **kind** (`client` on the wire) decides the beta switches and the
+A client's **kind** (`client` on the wire) decides the switches and the
 client routes; its [registry entry](#registry) (`clientId`) decides what it may
 request.
 
@@ -49,11 +49,14 @@ request.
 | `web` | `web` | `user` | `user` (fixed) | none | never |
 | `app` | any later entry | its entry's | its entry's | its entry's | never |
 
-- `agent` needs the beta: the switch `itmowidgets.connections.agent-enabled`
-  and an admin's grant, `PUT /api/admin/users/{isu}/agent-access`
-  `{enabled}` (audited, idempotent; `AdminUserDetail.agentAccess`). `mcp` needs
-  only `itmowidgets.connections.mcp-enabled`. The web and `app` are always on;
-  a suspended entry pairs nowhere.
+- `agent` needs only the switch `itmowidgets.connections.agent-enabled`, `mcp`
+  only `itmowidgets.connections.mcp-enabled`; both are on for every enrolled
+  user. The web and `app` are always on; a suspended entry pairs nowhere.
+- Agents were a closed beta with a per-user admin grant until Backend
+  `Unreleased`. The grant is still stored and its deprecated admin route and
+  field work ([admin](admin.md#users)), but no access check reads it. A
+  later release removes the route, the field and the stored column; the audit
+  actions stay for the rows already written.
 - At most 5 live connections per user and registry entry
   (`maxPerUser` of the entry, else `itmowidgets.connections.max-per-client`).
 - With its kind off, a connection's every request except `DELETE
@@ -590,7 +593,7 @@ notified entry, Backend pushes to the owner's devices after commit:
 
 | Property | Default | Meaning |
 |---|---|---|
-| `itmowidgets.connections.agent-enabled` (`AGENT_ENABLED`) | `true` | agents for everyone with the beta; off answers agents 403 `permission_denied` and routes every attempt to devices |
+| `itmowidgets.connections.agent-enabled` (`AGENT_ENABLED`) | `true` | agents for every enrolled user; off answers agents 403 `permission_denied` and routes every attempt to devices |
 | `itmowidgets.connections.mcp-enabled` (`MCP_ENABLED`) | `true` | MCP servers for every enrolled user |
 | `itmowidgets.connections.liveness` | `3m` | an agent is live while it polled within this; more than a minute |
 | `itmowidgets.connections.max-per-client` | `5` | live connections per user and registry entry without its own `maxPerUser` |
@@ -625,7 +628,8 @@ cache reloads every minute, at once on the instance that wrote it.
   requested grants (`requested_grants`, `[{id, required}]`, null on the previous
   image's rows: the protocol-1 mapping) and `protocol` (1 or 2). Rows go after
   a day.
-- `connection_users` (the agent beta grant and the event sequence) and
+- `connection_users` (the event sequence and the inert grant of the agent
+  beta, `agent_access_granted_at`) and
   `connection_events` (the log above), V25.
 - `client_installs.itmo_sid` (an install's session) and `push_devices.install_id`
   (V25), see [client statistics](clients.md).

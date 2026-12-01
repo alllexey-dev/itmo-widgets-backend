@@ -4,6 +4,7 @@ import dev.alllexey.itmowidgets.backend.feature.admin.service.AdminUsersService
 import dev.alllexey.itmowidgets.backend.feature.users.model.UserRole
 import dev.alllexey.itmowidgets.backend.platform.error.ApiResponse
 import dev.alllexey.itmowidgets.backend.platform.security.UserDetailsServiceImpl.Companion.uuid
+import io.swagger.v3.oas.annotations.Operation
 import org.springframework.security.core.Authentication
 import org.springframework.web.bind.annotation.*
 
@@ -29,7 +30,8 @@ class AdminUsersController(private val users: AdminUsersService) {
     fun grant(@PathVariable isu: Int, @PathVariable role: String, authentication: Authentication): ApiResponse<List<String>> =
         ApiResponse.success(users.grant(authentication.uuid(), isu, role))
 
-    /** Idempotent; turning access off keeps the user's agent tokens. */
+    /** The inert grant of the closed agent beta: stored and audited, decides nothing; removed in a later release. */
+    @Operation(deprecated = true)
     @PutMapping("/{isu}/agent-access")
     fun setAgentAccess(
         @PathVariable isu: Int,

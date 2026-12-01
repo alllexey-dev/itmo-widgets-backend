@@ -3,6 +3,7 @@ package dev.alllexey.itmowidgets.backend.feature.admin.web
 import dev.alllexey.itmowidgets.backend.feature.app.model.AppPlatform
 import dev.alllexey.itmowidgets.backend.feature.clients.model.ClientKind
 import dev.alllexey.itmowidgets.backend.feature.users.web.GroupData
+import io.swagger.v3.oas.annotations.media.Schema
 import java.time.Instant
 
 /** Stored identity for admin lists: groups come from the ID token, highest course first. */
@@ -68,7 +69,8 @@ data class AdminUserDetail(
     val linksCount: Long,
     val restrictions: List<AdminRestriction>,
     val lastSeen: Instant?,
-    /** Self-hosted clients let in by an admin (docs/contracts/connections.md#clients). */
+    /** The stored grant of the closed agent beta; it decides nothing since agents are open to everyone (admin.md). */
+    @get:Schema(deprecated = true, description = "The stored grant of the closed agent beta; decides nothing")
     val agentAccess: Boolean,
     val clients: List<AdminClient> = emptyList(),
 )

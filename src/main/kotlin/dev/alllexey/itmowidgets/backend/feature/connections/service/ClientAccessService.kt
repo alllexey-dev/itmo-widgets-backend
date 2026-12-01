@@ -8,14 +8,15 @@ import java.time.Clock
 import java.util.UUID
 
 /**
- * Whether a client type is on for a user: MCP for everyone while `mcp-enabled` holds, agents behind the beta, the
- * global switch and an admin's grant; the web and registered apps always (a suspended app cannot pair at all).
+ * Whether a client type is on for a user: agents and MCP for everyone while `agent-enabled` and `mcp-enabled` hold; the
+ * web and registered apps always (a suspended app cannot pair at all). The per-user agent grant of the closed beta is
+ * still stored and reported to the admin but decides nothing; it goes in a later release (connections.md).
  */
 @Service
 class ClientAccessService(private val store: ClientEventStore, private val config: ConnectionsConfig, private val clock: Clock) {
     @Transactional(readOnly = true)
     fun isEnabled(userId: UUID, client: ClientType): Boolean = when (client) {
-        ClientType.AGENT -> config.agentEnabled && store.hasAccess(userId)
+        ClientType.AGENT -> config.agentEnabled
         ClientType.MCP -> config.mcpEnabled
         ClientType.WEB, ClientType.APP -> true
     }
@@ -23,7 +24,7 @@ class ClientAccessService(private val store: ClientEventStore, private val confi
     @Transactional(readOnly = true)
     fun isAgentGranted(userId: UUID): Boolean = store.hasAccess(userId)
 
-    /** Idempotent; returns true when access changed. Connections are kept either way. */
+    /** The inert beta grant: idempotent, returns true when it changed. Connections are kept either way. */
     @Transactional
     fun setAgentGranted(userId: UUID, granted: Boolean): Boolean =
         if (granted) store.grantAccess(userId, clock.instant()) else store.revokeAccess(userId)

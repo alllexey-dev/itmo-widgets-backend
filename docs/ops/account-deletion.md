@@ -19,7 +19,7 @@ nothing.
 | Identity from the ITMO.ID token | `users` (ISU, name, family and given name, picture, email, gender), `user_study_groups` |
 | Settings and roles | `user_settings`, `user_roles`, `user_restrictions` |
 | Devices | `push_devices` (FCM token, device name, install id, last reported app build) |
-| Connected clients | `connections` (agents, MCP servers and web: token hashes, names, scopes, ITMO.ID session ids), `connection_pair_challenges` (opened by the account or renewing its connections), `connection_users` (agent beta access, event sequence), `connection_events` |
+| Connected clients | `connections` (agents, MCP servers and web: token hashes, names, scopes, ITMO.ID session ids), `connection_pair_challenges` (opened by the account or renewing its connections), `connection_users` (event sequence, the inert agent beta grant), `connection_events` |
 | Client statistics | `client_installs` (the account's app installs and connections with their builds and the installs' ITMO.ID session ids; `stats_clients_daily` holds no account data and stays) |
 | Activity | `stats_user_active_weeks` (the weeks in which the account made a request; `stats_people_daily` holds no account data and stays) |
 | Friends | `friendships` (both directions) |
