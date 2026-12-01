@@ -123,8 +123,15 @@ class DeviceService(
     @Transactional
     fun unregisterInstall(userId: UUID, installId: UUID): Int = deviceRepository.deleteByInstall(userId, installId)
 
-    fun sendDataMessageToUser(userId: UUID, data: FcmPayload, expiresAt: Instant, alert: PushAlert) {
-        sendDataMessageToUser(userId, FcmTypedWrapper(data.getType(), data), expiresAt, alert)
+    /** [extraData] are top-level data keys next to `recipient_isu`, outside the `{type, payload}` envelope. */
+    fun sendDataMessageToUser(
+        userId: UUID,
+        data: FcmPayload,
+        expiresAt: Instant,
+        alert: PushAlert,
+        extraData: Map<String, String> = emptyMap(),
+    ) {
+        sendDataMessageToUser(userId, FcmTypedWrapper(data.getType(), data), expiresAt, alert, extraData)
     }
 
     /** A payload of another feature that is no [FcmPayload]: [type] goes into the envelope next to it. */
@@ -137,7 +144,13 @@ class DeviceService(
      * get [alert] with the same `data`; without an alert they get the Android data message. Each device's outcome is
      * counted per `type` ([PushOutcome]).
      */
-    fun <T> sendDataMessageToUser(userId: UUID, data: FcmTypedWrapper<T?>, expiresAt: Instant, alert: PushAlert? = null) {
+    fun <T> sendDataMessageToUser(
+        userId: UUID,
+        data: FcmTypedWrapper<T?>,
+        expiresAt: Instant,
+        alert: PushAlert? = null,
+        extraData: Map<String, String> = emptyMap(),
+    ) {
         val targets = deviceDeliveryStore.targetsFor(userId)
         if (targets.isEmpty()) {
             logger.warn("User {} has no registered devices to send notification to", userId)
@@ -149,9 +162,9 @@ class DeviceService(
         targets.forEach { target ->
             try {
                 if (alert != null && target.platform == AppPlatform.IOS) {
-                    fcmService.sendAlertMessage(target.fcmToken, data, target.recipientIsu, expiresAt, alert)
+                    fcmService.sendAlertMessage(target.fcmToken, data, target.recipientIsu, expiresAt, alert, extraData)
                 } else {
-                    fcmService.sendDataMessage(target.fcmToken, data, target.recipientIsu, expiresAt)
+                    fcmService.sendDataMessage(target.fcmToken, data, target.recipientIsu, expiresAt, extraData)
                 }
                 outcomes.increment(data.type, PushOutcome.SENT.name)
             } catch (error: Exception) {

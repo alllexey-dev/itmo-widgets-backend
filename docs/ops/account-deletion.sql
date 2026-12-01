@@ -10,7 +10,7 @@
 -- are withdrawn, reports on them are removed. Moderation history and the admin audit point at the placeholder
 -- instead of the account.
 --
--- Covers the schema of V1–V40. A later migration that references users needs a
+-- Covers the schema of V1–V41. A later migration that references users needs a
 -- matching change here and in AccountDeletionRunbookTest. Running it again for the same ISU changes nothing; an
 -- account recreated after the deletion is deleted into a new placeholder.
 
@@ -251,6 +251,12 @@ BEGIN
     DELETE FROM push_devices WHERE user_id = v_user;
     GET DIAGNOSTICS v_rows = ROW_COUNT;
     INSERT INTO account_deletion_report (table_name, action, affected) VALUES ('push_devices', 'deleted', v_rows);
+    DELETE FROM sport_attempt_reports WHERE attempt_id IN (SELECT id FROM sport_attempts WHERE user_id = v_user);
+    GET DIAGNOSTICS v_rows = ROW_COUNT;
+    INSERT INTO account_deletion_report (table_name, action, affected) VALUES ('sport_attempt_reports', 'deleted', v_rows);
+    DELETE FROM sport_attempts WHERE user_id = v_user;
+    GET DIAGNOSTICS v_rows = ROW_COUNT;
+    INSERT INTO account_deletion_report (table_name, action, affected) VALUES ('sport_attempts', 'deleted', v_rows);
     DELETE FROM sport_slot_subscriptions WHERE user_id = v_user;
     GET DIAGNOSTICS v_rows = ROW_COUNT;
     INSERT INTO account_deletion_report (table_name, action, affected) VALUES ('sport_slot_subscriptions', 'deleted', v_rows);

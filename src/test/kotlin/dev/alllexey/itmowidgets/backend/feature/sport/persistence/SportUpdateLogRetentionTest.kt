@@ -12,12 +12,14 @@ import dev.alllexey.itmowidgets.backend.feature.sport.model.SportTeacher
 import dev.alllexey.itmowidgets.backend.feature.sport.model.SportTimeSlot
 import dev.alllexey.itmowidgets.backend.feature.sport.model.UserSportLesson
 import dev.alllexey.itmowidgets.backend.feature.sport.service.RetentionConfig
+import dev.alllexey.itmowidgets.backend.feature.sport.service.SportAttemptService
 import dev.alllexey.itmowidgets.backend.feature.sport.service.TechnicalLogRetentionService
 import dev.alllexey.itmowidgets.backend.feature.users.model.SharingVisibility
 import dev.alllexey.itmowidgets.backend.feature.users.model.User
 import dev.alllexey.itmowidgets.backend.feature.users.model.UserSettingsEntity
 import dev.alllexey.itmowidgets.backend.platform.PostgreSqlRepositoryTest
 import dev.alllexey.itmowidgets.backend.platform.PostgreSqlTestDatabase
+import dev.alllexey.itmowidgets.backend.platform.metrics.DailyCounters
 import jakarta.persistence.EntityManager
 import jakarta.persistence.PersistenceContext
 import org.junit.jupiter.api.BeforeEach
@@ -73,7 +75,7 @@ class SportUpdateLogRetentionTest {
 
     @TestConfiguration(proxyBeanMethods = false)
     @EnableConfigurationProperties(RetentionConfig::class)
-    @Import(TechnicalLogRetentionService::class)
+    @Import(TechnicalLogRetentionService::class, SportAttemptService::class, DailyCounters::class)
     class FixtureConfig {
         @Bean fun retentionClock(): Clock = CLOCK
     }
@@ -103,6 +105,7 @@ class SportUpdateLogRetentionTest {
                         "spring.jpa.properties.hibernate.default_schema" to schema,
                         "itmowidgets.retention.sport-update-log-days" to 90,
                         "itmowidgets.retention.batch-size" to 1,
+                        "itmowidgets.retention.sport-attempt-days" to 30,
                     ),
                 ),
             )
@@ -113,6 +116,7 @@ class SportUpdateLogRetentionTest {
     fun clearTechnicalLogs() {
         // This dedicated schema is not shared with any other repository suite.
         jdbc.update("DELETE FROM sport_update_logs")
+        jdbc.update("DELETE FROM sport_attempts")
     }
 
     @Test
@@ -245,6 +249,62 @@ class SportUpdateLogRetentionTest {
         assertEquals(emptyList(), logIds())
     }
 
+    @Test
+    fun `sport attempts go after 30 days with their reports and nothing else changes`() {
+        val owner = attemptOwner(920302)
+        val expired = insertAttempt(owner, 1, ATTEMPT_CUTOFF.minus(1, ChronoUnit.MICROS))
+        val boundary = insertAttempt(owner, 2, ATTEMPT_CUTOFF)
+        val fresh = insertAttempt(owner, 3, NOW)
+        insertReport(expired)
+        insertReport(fresh)
+        val before = preservedTables.associateWith(::rows)
+
+        assertEquals(1L, retention.cleanupSportAttempts())
+
+        assertEquals(before, preservedTables.associateWith(::rows))
+        assertEquals(listOf(boundary, fresh), jdbc.queryForList("SELECT id FROM sport_attempts ORDER BY id", Long::class.java))
+        assertEquals(listOf(fresh), jdbc.queryForList("SELECT attempt_id FROM sport_attempt_reports", Long::class.java))
+        assertEquals(0L, retention.cleanupSportAttempts())
+        removeAttemptOwner(owner)
+    }
+
+    @Test
+    fun `sport attempt retention runs in bounded batches`() {
+        val owner = attemptOwner(920303)
+        (1..3).forEach { insertAttempt(owner, it, ATTEMPT_CUTOFF.minusSeconds(it.toLong())) }
+
+        // batch-size 1 here: three batches, the last one short of a full batch would end the run.
+        assertEquals(3L, retention.cleanupSportAttempts())
+        assertEquals(0L, jdbc.queryForObject("SELECT count(*) FROM sport_attempts", Long::class.java))
+        removeAttemptOwner(owner)
+    }
+
+    private fun attemptOwner(isu: Int): UUID = UUID.randomUUID().also {
+        jdbc.update("INSERT INTO users (id, isu, created_at) VALUES (?, ?, now())", it, isu)
+    }
+
+    private fun removeAttemptOwner(owner: UUID) {
+        jdbc.update("DELETE FROM sport_attempts WHERE user_id = ?", owner)
+        jdbc.update("DELETE FROM users WHERE id = ?", owner)
+    }
+
+    private fun insertAttempt(owner: UUID, attempt: Int, reservedAt: Instant): Long = jdbc.queryForObject(
+        "INSERT INTO sport_attempts (queue, entry_id, attempt, user_id, lesson_id, executor, reserved_at) " +
+            "VALUES ('FREE', 9201, ?, ?, 9101, 'PUSH', ?) RETURNING id",
+        Long::class.java,
+        attempt,
+        owner,
+        reservedAt.atOffset(ZoneOffset.UTC),
+    )!!
+
+    private fun insertReport(attempt: Long) {
+        jdbc.update(
+            "INSERT INTO sport_attempt_reports (attempt_id, outcome, received_at, finished_at, reported_at) " +
+                "VALUES (?, 'BOOKED', now(), now(), now())",
+            attempt,
+        )
+    }
+
     private fun insertLog(timestamp: Instant, addedLessons: Int = 0): Long = jdbc.queryForObject(
         """
             INSERT INTO sport_update_logs (
@@ -301,6 +361,7 @@ class SportUpdateLogRetentionTest {
         private val NOW = Instant.parse("2026-09-09T01:15:00Z")
         private val CLOCK = Clock.fixed(NOW, ZoneId.of("Europe/Moscow"))
         private val CUTOFF = NOW.minus(90, ChronoUnit.DAYS)
+        private val ATTEMPT_CUTOFF = NOW.minus(30, ChronoUnit.DAYS)
         private val preservedTables = listOf(
             "sport_lessons", "sport_sections", "sport_buildings", "sport_teachers", "sport_time_slots",
             "sport_auto_sign_entries", "sport_free_sign_entries", "sport_bookings", "users", "user_settings",

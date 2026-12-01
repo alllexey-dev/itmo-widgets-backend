@@ -1,11 +1,10 @@
 package dev.alllexey.itmowidgets.backend.feature.sport.service
 
-import dev.alllexey.itmowidgets.backend.feature.connections.model.ConnectionScope
 import dev.alllexey.itmowidgets.backend.feature.connections.service.ClientEventService
-import dev.alllexey.itmowidgets.backend.feature.connections.service.ClientReachability
 import dev.alllexey.itmowidgets.backend.feature.push.service.DeviceService
 import dev.alllexey.itmowidgets.backend.feature.push.service.PushAlert
 import dev.alllexey.itmowidgets.backend.feature.push.service.PushLocKeys
+import dev.alllexey.itmowidgets.backend.feature.sport.model.SportAttemptExecutor
 import dev.alllexey.itmowidgets.backend.feature.sport.web.SportLessonDto
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Propagation
@@ -18,21 +17,23 @@ import java.time.format.DateTimeFormatter
 class SportNotificationDeliveryService(
     private val transitions: SportQueueTransitionService,
     private val devices: DeviceService,
-    private val agents: ClientReachability,
     private val agentEvents: ClientEventService,
 ) {
     /**
-     * Best effort after reservation commit. A send already in progress cannot be recalled. One executor per attempt: a
-     * user's agent that is live for sport gets the event and the devices get no sport push; otherwise the devices.
+     * Best effort after reservation commit. A send already in progress cannot be recalled. One executor per attempt,
+     * the one recorded with the reservation: an agent gets the event and the devices get no sport push; otherwise the
+     * devices get the push with the attempt's key in [ATTEMPT_KEY].
      */
     fun deliver(intent: SportNotificationIntent) {
         if (!transitions.isIntentCurrent(intent)) return
-        if (agents.isLive(intent.userId, ConnectionScope.SPORT)) {
-            val key = "sport-${intent.kind.name.lowercase()}:${intent.entryId}:${intent.attemptNumber}"
-            agentEvents.append(intent.userId, intent.payload.getType(), key, intent.payload, intent.deadline)
-            return
+        val key = intent.key.wire
+        when (intent.executor) {
+            SportAttemptExecutor.AGENT ->
+                agentEvents.append(intent.userId, intent.payload.getType(), key, intent.payload, intent.deadline)
+
+            SportAttemptExecutor.PUSH ->
+                devices.sendDataMessageToUser(intent.userId, intent.payload, intent.deadline, alert(intent), mapOf(ATTEMPT_KEY to key))
         }
-        devices.sendDataMessageToUser(intent.userId, intent.payload, intent.deadline, alert(intent))
     }
 
     /**
@@ -51,6 +52,9 @@ class SportNotificationDeliveryService(
     private fun SportLessonDto.startText(): String = start.atZoneSameInstant(MOSCOW).format(START_FORMAT)
 
     companion object {
+        /** The top-level FCM data key, next to `recipient_isu`, that names the attempt a sport push is. */
+        const val ATTEMPT_KEY = "attempt"
+
         private val MOSCOW: ZoneId = ZoneId.of("Europe/Moscow")
 
         /** Digits only, so the text needs no month names in Backend. */

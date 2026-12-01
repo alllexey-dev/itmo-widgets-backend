@@ -35,6 +35,7 @@ import dev.alllexey.itmowidgets.backend.feature.schedule.service.LessonContextSe
 import dev.alllexey.itmowidgets.backend.feature.schedule.service.LessonService
 import dev.alllexey.itmowidgets.backend.feature.sheets.service.SheetRuleService
 import dev.alllexey.itmowidgets.backend.feature.sport.service.SportAgentBookedNotificationService
+import dev.alllexey.itmowidgets.backend.feature.sport.service.SportAttemptService
 import dev.alllexey.itmowidgets.backend.feature.sport.service.SportAutoSignService
 import dev.alllexey.itmowidgets.backend.feature.sport.service.SportFreeSignService
 import dev.alllexey.itmowidgets.backend.feature.sport.service.SportSectionService
@@ -187,6 +188,8 @@ class OpenApiSnapshotTest @Autowired constructor(
     @MockitoBean private lateinit var freeSign: SportFreeSignService
 
     @MockitoBean private lateinit var sections: SportSectionService
+
+    @MockitoBean private lateinit var attempts: SportAttemptService
 
     @MockitoBean private lateinit var sportLessons: UserSportLessonService
 

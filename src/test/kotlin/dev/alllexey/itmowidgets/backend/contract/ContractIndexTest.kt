@@ -26,6 +26,7 @@ class ContractIndexTest {
                 "createSportSection",
                 "updateSportSectionOccurrence",
                 "stopSportSection",
+                "reportSportAttempt",
                 "updateConsent",
                 "createPairChallenge",
                 "claimPairChallenge",

@@ -1,7 +1,8 @@
 # Server statistics
 
 What Backend sees happen and does not store otherwise, counted per day: pairing
-steps, pushes, My ITMO calls, friendship changes and HTTP answers. The admin
+steps, pushes, sport attempts and their reports, My ITMO calls, friendship
+changes and HTTP answers. The admin
 statistics read them; nothing else does.
 
 ## Storage
@@ -34,6 +35,9 @@ so an event just before midnight that commits after it counts on the next day.
 | `push` | the FCM `type` | `SENT`, `FAILED`, `TOKEN_GONE`, `NO_DEVICE` | `DeviceService.sendDataMessageToUser` |
 | `myitmo` | the gateway operation: `sportTimeSlots`, `sportFilters`, `sportSchedule`, `sportSignLimits`, `personality` | `OK` or a failure kind: `AUTH`, `HTTP`, `NETWORK`, `MAPPING` | `MyItmoApiGateway` |
 | `friends` | `REQUESTED`, `ACCEPTED`, `REJECTED`, `CANCELLED`, `REMOVED` | empty | `FriendService` |
+| `sport_attempt` | queue: `AUTO`, `FREE` | executor: `PUSH`, `AGENT` | `SportAttemptService.recordReservation` |
+| `sport_attempt_report` | queue: `AUTO`, `FREE` | outcome: `BOOKED`, `REJECTED`, `FULL`, `FAILED`, `SKIPPED` | `SportAttemptService.report` |
+| `sport_attempt_reported` | queue: `AUTO`, `FREE` | empty | `SportAttemptService.report` |
 | `http` | route group | status class: `2xx`, `3xx`, `4xx`, `5xx` | `HttpCounterFilter` |
 | `http_ms` | route group | latency bucket, the upper bound in ms: `10`, `25`, `50`, `100`, `250`, `500`, `1000`, `2500`, `5000`, `inf` | `HttpCounterFilter` |
 
@@ -49,6 +53,14 @@ so an event just before midnight that commits after it counts on the next day.
   `SENT`.
 - **`myitmo`**: every call of the technical credential, by its result. A call
   that throws instead (a failed credential write, a bug) is not counted.
+- **`sport_attempt`**: every reserved attempt, counted after the reservation
+  commits, by who executes it ([attempt reports](sport-automation.md#attempt-reports)).
+- **`sport_attempt_report`**: every stored device report; a repeat that is not
+  stored counts nothing. Two devices reporting one attempt count twice.
+- **`sport_attempt_reported`**: the first stored report of an attempt, so
+  `sport_attempt` `PUSH` minus it is the number of push attempts no device
+  reported. A report comes in after its reservation, so an attempt reserved
+  just before midnight and reported after it counts on two days.
 - **`friends`**: only a change that happened: a repeated request or the removal
   of a friendship that is not there counts nothing. `ACCEPTED` includes a
   crossed request. Deleting an account removes its friendships without a count.
@@ -90,6 +102,7 @@ Kept indefinitely; it grows by a few hundred rows a day.
 The code that owns an event declares its metric once, as a `DailyMetric`
 constant next to the enum of its labels (`PairingStep.METRIC`,
 `PushOutcome.METRIC`, `MyItmoOperation.METRIC`, `FriendshipAction.METRIC`,
+`SportAttemptExecutor.METRIC`, `SportAttemptOutcome.METRIC` and `FIRST_METRIC`,
 `HttpCounters.HTTP`), takes its `DailyCounter` from
 `DailyCounters.counter(metric)` when it is constructed and increments it where
 the event happens. A name is 1-32 characters of `[a-z0-9_]` starting with a
@@ -113,4 +126,4 @@ through its own statistics service, and show them in two routes
 | `http`, `http_ms` | `HttpStatistics` (`platform/metrics`, with `LatencyPercentiles`) | `GET /api/admin/stats/server`, `routes` and `days[]` |
 
 The first day with any counter is `collectedSince` of the server route. The
-`friends` counters are collected but not shown yet.
+`friends` and `sport_attempt*` counters are collected but not shown yet.

@@ -1,13 +1,12 @@
 package dev.alllexey.itmowidgets.backend.feature.sport.service
 
-import dev.alllexey.itmowidgets.backend.feature.connections.model.ConnectionScope
 import dev.alllexey.itmowidgets.backend.feature.connections.service.ClientEventService
-import dev.alllexey.itmowidgets.backend.feature.connections.service.ClientReachability
 import dev.alllexey.itmowidgets.backend.feature.push.service.DeviceService
 import dev.alllexey.itmowidgets.backend.feature.push.service.PushAlert
 import dev.alllexey.itmowidgets.backend.feature.push.web.FcmPayload
 import dev.alllexey.itmowidgets.backend.feature.push.web.SportAutoSignLessonsPayload
 import dev.alllexey.itmowidgets.backend.feature.push.web.SportFreeSignLessonsPayload
+import dev.alllexey.itmowidgets.backend.feature.sport.model.SportAttemptExecutor
 import dev.alllexey.itmowidgets.backend.feature.sport.model.SportQueueKind
 import dev.alllexey.itmowidgets.backend.feature.sport.web.SportLessonDto
 import org.junit.jupiter.params.ParameterizedTest
@@ -23,9 +22,8 @@ import java.util.UUID
 class SportNotificationDeliveryServiceTest {
     private val transitions = mock(SportQueueTransitionService::class.java)
     private val devices = mock(DeviceService::class.java)
-    private val agents = mock(ClientReachability::class.java)
     private val agentEvents = mock(ClientEventService::class.java)
-    private val service = SportNotificationDeliveryService(transitions, devices, agents, agentEvents)
+    private val service = SportNotificationDeliveryService(transitions, devices, agentEvents)
     private val deadline = Instant.parse("2026-10-07T07:00:00Z")
 
     @ParameterizedTest
@@ -52,16 +50,17 @@ class SportNotificationDeliveryServiceTest {
             "sport",
             PushAlert.InterruptionLevel.TIME_SENSITIVE,
         )
-        verify(devices).sendDataMessageToUser(intent.userId, payload as FcmPayload, deadline, alert)
+        val attempt = mapOf("attempt" to "sport-${kind.name.lowercase()}:42:1")
+        verify(devices).sendDataMessageToUser(intent.userId, payload as FcmPayload, deadline, alert, attempt)
+        verifyNoInteractions(agentEvents)
     }
 
     @ParameterizedTest
     @EnumSource(SportQueueKind::class)
-    fun `an agent live for sport gets the attempt as an event and the devices get no push`(kind: SportQueueKind) {
+    fun `an attempt reserved for the agent goes to its event log and the devices get no push`(kind: SportQueueKind) {
         val lesson = lesson(OffsetDateTime.parse("2026-10-07T07:00:00Z"))
         val payload = SportFreeSignLessonsPayload(listOf(lesson))
-        val intent = intent(kind, payload, lesson)
-        `when`(agents.isLive(intent.userId, ConnectionScope.SPORT)).thenReturn(true)
+        val intent = intent(kind, payload, lesson, SportAttemptExecutor.AGENT)
 
         service.deliver(intent)
 
@@ -69,8 +68,13 @@ class SportNotificationDeliveryServiceTest {
         verifyNoInteractions(devices)
     }
 
-    private fun intent(kind: SportQueueKind, payload: FcmPayload, lesson: SportLessonDto): SportNotificationIntent {
-        val intent = SportNotificationIntent(kind, 42, UUID.randomUUID(), 9_000_000_001, 1, payload, deadline, lesson)
+    private fun intent(
+        kind: SportQueueKind,
+        payload: FcmPayload,
+        lesson: SportLessonDto,
+        executor: SportAttemptExecutor = SportAttemptExecutor.PUSH,
+    ): SportNotificationIntent {
+        val intent = SportNotificationIntent(kind, 42, UUID.randomUUID(), 9_000_000_001, 1, payload, deadline, lesson, executor)
         `when`(transitions.isIntentCurrent(intent)).thenReturn(true)
         return intent
     }

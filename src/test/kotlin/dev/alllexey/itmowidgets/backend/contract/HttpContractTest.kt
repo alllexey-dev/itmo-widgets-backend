@@ -83,10 +83,13 @@ import dev.alllexey.itmowidgets.backend.feature.sheets.service.SheetRuleService
 import dev.alllexey.itmowidgets.backend.feature.sheets.web.SheetRuleController
 import dev.alllexey.itmowidgets.backend.feature.social.web.FriendController
 import dev.alllexey.itmowidgets.backend.feature.sport.service.SportAgentBookedNotificationService
+import dev.alllexey.itmowidgets.backend.feature.sport.service.SportAttemptReporter
+import dev.alllexey.itmowidgets.backend.feature.sport.service.SportAttemptService
 import dev.alllexey.itmowidgets.backend.feature.sport.service.SportAutoSignService
 import dev.alllexey.itmowidgets.backend.feature.sport.service.SportFreeSignService
 import dev.alllexey.itmowidgets.backend.feature.sport.service.SportSectionService
 import dev.alllexey.itmowidgets.backend.feature.sport.service.UserSportLessonService
+import dev.alllexey.itmowidgets.backend.feature.sport.web.SportAttemptController
 import dev.alllexey.itmowidgets.backend.feature.sport.web.SportAutoSignController
 import dev.alllexey.itmowidgets.backend.feature.sport.web.SportController
 import dev.alllexey.itmowidgets.backend.feature.sport.web.SportFreeSignController
@@ -152,7 +155,7 @@ import kotlin.test.assertTrue
     ClientController::class, ConnectionsController::class, PairingController::class, AppController::class, DeviceController::class,
     FriendController::class, ModerationController::class, ModerationNoticeController::class,
     ScheduleController::class, SportAutoSignController::class, SportController::class, SportFreeSignController::class,
-    SportSectionController::class,
+    SportSectionController::class, SportAttemptController::class,
     SubjectLinkController::class, SheetRuleController::class, TeacherReviewController::class, UserController::class,
 )
 @Import(
@@ -201,6 +204,8 @@ class HttpContractTest @Autowired constructor(
     @MockitoBean private lateinit var autoSignService: SportAutoSignService
 
     @MockitoBean private lateinit var sectionService: SportSectionService
+
+    @MockitoBean private lateinit var attemptService: SportAttemptService
 
     @MockitoBean private lateinit var moderation: ModerationService
 
@@ -340,7 +345,7 @@ class HttpContractTest @Autowired constructor(
         appVersions, devices, profiles, users, privacyService, accountDeletion,
         restrictionService, access, lessonService, lessonRepository, lessonContext, links, reviews, sportLessons,
         freeSignService, autoSignService, moderation, settingsService, adminModeration, agentBooked, clients, connections, pairings,
-        polls, connectionNotifications, sectionService, sheetRules,
+        polls, connectionNotifications, sectionService, sheetRules, attemptService,
     )
 
     /** The arguments of the one call [mock] received to [method]. */
@@ -584,6 +589,12 @@ class HttpContractTest @Autowired constructor(
             "stopSportSection" to Case("/api/sport/sections/$SECTION_ID/stop", check = {
                 assertEquals(listOf(VIEWER_ID, SECTION_ID), called(sectionService, "stop"))
             }),
+            "reportSportAttempt" to Case("/api/sport/attempts/report", check = {
+                assertEquals(
+                    listOf(VIEWER_ID, attemptReport, SportAttemptReporter(INSTALL_ID, AppPlatform.IOS, "2.4.0")),
+                    called(attemptService, "report"),
+                )
+            }, headers = mapOf("X-Client" to "kind=ios; version=2.4.0; install=$INSTALL_ID")),
 
             "createPairChallenge" to Case(
                 "/api/pair/challenges",

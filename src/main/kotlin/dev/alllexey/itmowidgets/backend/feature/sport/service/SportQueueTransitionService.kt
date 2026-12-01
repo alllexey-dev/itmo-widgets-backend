@@ -5,6 +5,7 @@ import dev.alllexey.itmowidgets.backend.feature.connections.service.ClientReacha
 import dev.alllexey.itmowidgets.backend.feature.push.persistence.DeviceRepository
 import dev.alllexey.itmowidgets.backend.feature.push.web.SportAutoSignLessonsPayload
 import dev.alllexey.itmowidgets.backend.feature.push.web.SportFreeSignLessonsPayload
+import dev.alllexey.itmowidgets.backend.feature.sport.model.SportAttemptExecutor
 import dev.alllexey.itmowidgets.backend.feature.sport.model.SportAutoSignEntity
 import dev.alllexey.itmowidgets.backend.feature.sport.model.SportFreeSignEntity
 import dev.alllexey.itmowidgets.backend.feature.sport.model.SportLesson.Companion.toDto
@@ -33,6 +34,7 @@ class SportQueueTransitionService(
     private val userSportLessonRepository: UserSportLessonRepository,
     private val deviceRepository: DeviceRepository,
     private val agents: ClientReachability,
+    private val attempts: SportAttemptService,
     private val clock: Clock,
 ) {
     @Transactional
@@ -59,7 +61,7 @@ class SportQueueTransitionService(
             expire(entry, now)
             return null
         }
-        if (!hasDevice(candidate.userId)) return null
+        val executor = executor(candidate.userId) ?: return null
         if (!canReserve(entry.lastNotifiedAt, entry.notificationAttempts, entry.maxNotificationAttempts, now)) return null
 
         entry.realLesson = lesson
@@ -77,7 +79,8 @@ class SportQueueTransitionService(
             SportAutoSignLessonsPayload(listOf(dto)),
             lesson.end.toInstant(),
             dto,
-        )
+            executor,
+        ).also { attempts.recordReservation(it, now) }
     }
 
     @Transactional
@@ -95,7 +98,7 @@ class SportQueueTransitionService(
             expire(entry, now)
             return null
         }
-        if (!hasDevice(candidate.userId)) return null
+        val executor = executor(candidate.userId) ?: return null
         if (!canReserve(entry.lastNotifiedAt, entry.notificationAttempts, entry.maxNotificationAttempts, now)) return null
 
         entry.notificationAttempts++
@@ -112,7 +115,8 @@ class SportQueueTransitionService(
             SportFreeSignLessonsPayload(listOf(dto)),
             deadline,
             dto,
-        )
+            executor,
+        ).also { attempts.recordReservation(it, now) }
     }
 
     @Transactional
@@ -159,12 +163,16 @@ class SportQueueTransitionService(
     }
 
     /**
-     * An attempt is a message to a device; without one it can only burn the owner's quota.
-     * The entry keeps waiting under the same owner lock until a registration appears. An iOS device with alerts
-     * off counts as none: it would spend an attempt nobody sees. An agent live for sport counts as a device.
+     * Who would execute an attempt now, or null when nobody would: without a device or an agent an attempt can only
+     * burn the owner's quota, so the entry keeps waiting under the same owner lock until a registration appears. An
+     * agent live for sport takes the attempt instead of the devices; an iOS device with alerts off counts as none: it
+     * would spend an attempt nobody sees.
      */
-    private fun hasDevice(userId: UUID): Boolean =
-        deviceRepository.existsDeliverableByUserId(userId) || agents.isLive(userId, ConnectionScope.SPORT)
+    private fun executor(userId: UUID): SportAttemptExecutor? = when {
+        agents.isLive(userId, ConnectionScope.SPORT) -> SportAttemptExecutor.AGENT
+        deviceRepository.existsDeliverableByUserId(userId) -> SportAttemptExecutor.PUSH
+        else -> null
+    }
 
     private fun canReserve(lastAttempt: Instant?, attempts: Int, maximum: Int, now: Instant): Boolean =
         attempts < maximum && (lastAttempt == null || !lastAttempt.plusSeconds(DEBOUNCE_SECONDS).isAfter(now))

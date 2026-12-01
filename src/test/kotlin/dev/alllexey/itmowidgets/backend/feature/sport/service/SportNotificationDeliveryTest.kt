@@ -15,6 +15,7 @@ import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
 import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.anyInt
+import org.mockito.ArgumentMatchers.anyMap
 import org.mockito.ArgumentMatchers.anyString
 import org.mockito.ArgumentMatchers.eq
 import org.mockito.Mockito.doAnswer
@@ -74,11 +75,11 @@ class SportNotificationDeliveryTest : SportQueuePersistenceTest() {
             assertFalse(TransactionSynchronizationManager.isActualTransactionActive())
             assertEquals(1, attempts(fixture))
             null
-        }.`when`(fcm).sendDataMessage(anyString(), any<FcmTypedWrapper<Any?>>(), anyInt(), anyInstant())
+        }.`when`(fcm).sendDataMessage(anyString(), any<FcmTypedWrapper<Any?>>(), anyInt(), anyInstant(), anyMap())
 
         inTransaction { delivery.deliver(intent) }
 
-        verify(fcm).sendDataMessage(eq(fixture.token), any<FcmTypedWrapper<Any?>>(), anyInt(), anyInstant())
+        verify(fcm).sendDataMessage(eq(fixture.token), any<FcmTypedWrapper<Any?>>(), anyInt(), anyInstant(), anyMap())
         assertEquals("NOTIFIED", status(fixture))
         assertEquals(1, attempts(fixture))
     }
@@ -125,7 +126,7 @@ class SportNotificationDeliveryTest : SportQueuePersistenceTest() {
             sending.countDown()
             assertTrue(finishSend.await(10, TimeUnit.SECONDS))
             null
-        }.`when`(fcm).sendDataMessage(anyString(), any<FcmTypedWrapper<Any?>>(), anyInt(), anyInstant())
+        }.`when`(fcm).sendDataMessage(anyString(), any<FcmTypedWrapper<Any?>>(), anyInt(), anyInstant(), anyMap())
         try {
             val completed = executor.submit { delivery.deliver(intent) }
             assertTrue(sending.await(10, TimeUnit.SECONDS))
@@ -135,7 +136,7 @@ class SportNotificationDeliveryTest : SportQueuePersistenceTest() {
             finishSend.countDown()
             completed.get(10, TimeUnit.SECONDS)
 
-            verify(fcm).sendDataMessage(eq(fixture.token), any<FcmTypedWrapper<Any?>>(), anyInt(), anyInstant())
+            verify(fcm).sendDataMessage(eq(fixture.token), any<FcmTypedWrapper<Any?>>(), anyInt(), anyInstant(), anyMap())
             assertCancelled(fixture)
             assertEquals(1, attempts(fixture))
         } finally {
@@ -155,7 +156,7 @@ class SportNotificationDeliveryTest : SportQueuePersistenceTest() {
 
         delivery.deliver(intent)
 
-        verify(fcm).sendDataMessage(eq(fixture.token), any<FcmTypedWrapper<Any?>>(), anyInt(), anyInstant())
+        verify(fcm).sendDataMessage(eq(fixture.token), any<FcmTypedWrapper<Any?>>(), anyInt(), anyInstant(), anyMap())
         assertEquals("GAVE_UP_NOTIFYING", status(fixture))
         assertEquals(1, attempts(fixture))
     }
@@ -173,7 +174,7 @@ class SportNotificationDeliveryTest : SportQueuePersistenceTest() {
         verifyNoInteractions(fcm)
         delivery.deliver(second)
 
-        verify(fcm).sendDataMessage(eq(fixture.token), any<FcmTypedWrapper<Any?>>(), anyInt(), anyInstant())
+        verify(fcm).sendDataMessage(eq(fixture.token), any<FcmTypedWrapper<Any?>>(), anyInt(), anyInstant(), anyMap())
         assertEquals(2, attempts(fixture))
     }
 
@@ -216,7 +217,7 @@ class SportNotificationDeliveryTest : SportQueuePersistenceTest() {
 
         delivery.deliver(intent)
 
-        verify(fcm).sendDataMessage(eq(fixture.token), any<FcmTypedWrapper<Any?>>(), anyInt(), eqInstant(fixture.deadline))
+        verify(fcm).sendDataMessage(eq(fixture.token), any<FcmTypedWrapper<Any?>>(), anyInt(), eqInstant(fixture.deadline), anyMap())
     }
 
     @Test

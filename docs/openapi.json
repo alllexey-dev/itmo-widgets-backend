@@ -2720,6 +2720,36 @@
         ]
       }
     },
+    "/api/sport/attempts/report": {
+      "post": {
+        "operationId": "sportAttempt_reportSportAttempt",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SportAttemptReportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseString"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "sport"
+        ]
+      }
+    },
     "/api/sport/auto-sign/entry/create": {
       "post": {
         "operationId": "sportAutoSign_createSportAutoSignEntry",
@@ -11841,6 +11871,56 @@
           "reason",
           "rule",
           "status"
+        ]
+      },
+      "SportAttemptReportRequest": {
+        "type": "object",
+        "properties": {
+          "attempt": {
+            "type": "string"
+          },
+          "finishedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "lessonId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "BOOKED",
+              "REJECTED",
+              "FULL",
+              "FAILED",
+              "SKIPPED"
+            ]
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "receivedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "startedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "attempt",
+          "finishedAt",
+          "lessonId",
+          "outcome",
+          "receivedAt"
         ]
       },
       "SportAutoSignEntry": {

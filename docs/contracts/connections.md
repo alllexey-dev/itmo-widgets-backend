@@ -168,7 +168,8 @@ to send a choice back.
 Phone-only routes take the app's ITMO.ID bearer alone: `/api/users/me/pair/**`,
 `PUT /api/users/me/consent`, `PUT /api/users/me/id-token`, `/api/device/**`,
 `POST /api/users/me/connections/{id}/itmo-ended`,
-`POST /api/users/me/connections/{id}/itmo-closed`, and widening scopes. Any other
+`POST /api/users/me/connections/{id}/itmo-closed`, `POST /api/sport/attempts/report`
+and widening scopes. Any other
 connection request is 403 `access_denied` before a controller runs
 (`ConnectionRoutePolicy`).
 
@@ -567,8 +568,10 @@ ClientEvent {seq: long, id: string, type: string, occurredAt: instant, expiresAt
 Backend reserves attempts as in [sport automation](sport-automation.md); one
 executor gets each attempt:
 
-- an owner with an agent live for `sport` gets the attempt as an event and
-  **no** sport push; otherwise the devices get the push as before;
+- an owner with an agent live for `sport` when the attempt is reserved gets
+  it as an event and **no** sport push; otherwise the devices get the push as
+  before. The executor is recorded with the attempt
+  ([attempt reports](sport-automation.md#attempt-reports));
 - an attempt is reserved when the owner has a deliverable device **or** an agent
   live for `sport`;
 - an agent whose ITMO session is closed or absent is not live for `sport`:
