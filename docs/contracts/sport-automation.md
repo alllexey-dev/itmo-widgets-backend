@@ -368,6 +368,8 @@ already send to `mark-satisfied`); every connection, the web included, gets 403
 | `receivedAt` | date-time, required | when FCM handed the message to the app, device clock |
 | `startedAt` | date-time or null | when the booking work started, device clock; null when it never started |
 | `finishedAt` | date-time, required | when the device was done with the attempt, device clock |
+| `priority` | enum or null | the FCM priority the message arrived with: `HIGH`, `NORMAL`, `UNKNOWN` (Android `RemoteMessage.getPriority()`); null or absent on iOS and in apps that do not send it |
+| `originalPriority` | enum or null | the FCM priority the message was sent with, same values (`getOriginalPriority()`); null or absent likewise |
 
 Initial reason codes: `network` (no connection), `timeout` (My ITMO did not
 answer in time), `auth` (the My ITMO session could not be refreshed),
@@ -383,13 +385,21 @@ Answers:
 | Stored, or a repeat of a stored report | 200 `ApiResponse<String>` `Report recorded` |
 | The attempt is unknown, not the caller's, or gone by retention | 404 `not_found`, the same for all three |
 | `attempt` is not a key Backend issues, `reason` breaks its rule, `lessonId` is not the attempt's lesson, or an instant is outside 2000-2100 | 400 `invalid_request_data` |
-| A required field is missing or `outcome` is an unknown name | 400 `invalid_request` |
+| A required field is missing, or `outcome`, `priority` or `originalPriority` is an unknown name (names are case-sensitive) | 400 `invalid_request` |
 | No bearer | 401 `unauthorized` |
 
 - **Device clocks.** The three instants are stored as sent (as instants; the
   offset is not kept), together with `reported_at`, Backend's own time of the
   report. A clock that is off is never a reason to refuse: only a value no clock
   shows (before 2000 or from 2100 on) is 400. Their order is not checked.
+- **Priorities.** Backend sends every sport push with Android priority `high`,
+  but FCM may deliver it as normal when an app often shows no notification for
+  high-priority messages; a normal message reaches a dozing phone only at a
+  maintenance window, before any app code runs. `originalPriority` `HIGH` with
+  `priority` `NORMAL` is such a downgrade. Both are request-only enums
+  ([compatibility](compatibility.md#allowed)): Android's three constants are the
+  whole set, a client maps anything else to `UNKNOWN`. They are stored as sent,
+  each independently.
 - **Who reported.** The report stores the app's install id, platform and
   version from `X-Client` when it names an app (`kind=android|ios`), else the
   platform and version of `X-App-Version` without an install id

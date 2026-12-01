@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Sport attempt reports name the FCM priority, with
+  `V42__sport_attempt_priority.sql`: `SportAttemptReportRequest` takes the
+  optional `priority` (what the message arrived with) and `originalPriority`
+  (what it was sent with), each `HIGH`, `NORMAL` or `UNKNOWN`, null or absent on
+  iOS and in older apps; an unknown name is 400 `invalid_request`. Both are
+  stored on the report; the new daily counter `sport_attempt_priority` (sent,
+  arrived) shows downgraded pushes as `HIGH` / `NORMAL`
+  ([sport automation](docs/contracts/sport-automation.md#attempt-reports)).
+  Contract change: `openapi`, `reportSportAttemptAndroid`,
+  `SportAttemptReportRequestAndroid`.
 - Sport attempt reports, with `V41__sport_attempts.sql`: every reserved sport
   attempt is a `sport_attempts` row written in the reservation's transaction
   (queue, entry, attempt number, owner, lesson, reserved at, executor `PUSH` or

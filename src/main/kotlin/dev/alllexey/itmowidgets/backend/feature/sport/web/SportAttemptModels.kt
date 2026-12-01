@@ -20,7 +20,27 @@ data class SportAttemptReportRequest(
     val startedAt: OffsetDateTime? = null,
     /** When the device was done with the attempt. */
     val finishedAt: OffsetDateTime,
+    /** The FCM priority the message arrived with (Android `RemoteMessage.getPriority()`); null on iOS and older apps. */
+    val priority: SportAttemptPriority? = null,
+    /** The FCM priority the message was sent with (`getOriginalPriority()`); null on iOS and older apps. */
+    val originalPriority: SportAttemptPriority? = null,
 )
+
+/**
+ * A request-only enum: Backend never answers it. Android's `RemoteMessage.PRIORITY_*` constants; `UNKNOWN` covers
+ * anything else the platform reports.
+ */
+enum class SportAttemptPriority {
+    HIGH,
+    NORMAL,
+    UNKNOWN,
+    ;
+
+    companion object {
+        /** Reports that name both priorities, by the one sent with (dim1) and the one arrived with (dim2). */
+        val METRIC = DailyMetric("sport_attempt_priority")
+    }
+}
 
 /** A request-only enum: Backend never answers it. */
 enum class SportAttemptOutcome {

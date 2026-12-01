@@ -92,7 +92,8 @@ after its last request or with the account.
 Every reserved sport attempt is a `sport_attempts` row (queue entry, attempt
 number, lesson, when it was reserved, push or agent), and what the user's
 devices report about it a `sport_attempt_reports` row (outcome, reason code,
-three device-clock instants, the install id, platform and app version)
+three device-clock instants, the FCM priorities, the install id, platform and
+app version)
 ([attempt reports](sport-automation.md#attempt-reports)). They are technical
 logs for diagnosing bookings: no API shows them, they are deleted 30 days after
 the reservation (`itmowidgets.retention.sport-attempt-days`) and with the

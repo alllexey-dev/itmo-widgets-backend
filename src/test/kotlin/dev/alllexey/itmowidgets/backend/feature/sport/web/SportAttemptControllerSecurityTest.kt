@@ -107,6 +107,28 @@ class SportAttemptControllerSecurityTest @Autowired constructor(private val mock
         verifyNoInteractions(attempts)
     }
 
+    @Test
+    fun `the priorities reach the service and an unknown one is 400 invalid_request`() {
+        val userId = UUID.randomUUID()
+        val withPriorities = body.replace("}", ""","priority":"NORMAL","originalPriority":"HIGH"}""")
+
+        mockMvc.perform(
+            post("/api/sport/attempts/report").with(user(userId.toString()))
+                .contentType(MediaType.APPLICATION_JSON).content(withPriorities),
+        ).andExpect(status().isOk)
+
+        assertEquals(
+            request.copy(priority = SportAttemptPriority.NORMAL, originalPriority = SportAttemptPriority.HIGH),
+            reportArguments()[1],
+        )
+        for (bad in listOf(""""priority":"URGENT"""", """"originalPriority":"high"""")) {
+            mockMvc.perform(
+                post("/api/sport/attempts/report").with(user(userId.toString()))
+                    .contentType(MediaType.APPLICATION_JSON).content(body.replace("}", ",$bad}")),
+            ).andExpect(status().isBadRequest).andExpect(jsonPath("$.error.code").value("invalid_request"))
+        }
+    }
+
     private val request = SportAttemptReportRequest(
         "sport-free:42:3",
         9001,

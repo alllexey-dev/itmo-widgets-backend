@@ -11,6 +11,7 @@ import dev.alllexey.itmowidgets.backend.feature.sport.service.SportAttemptReport
 import dev.alllexey.itmowidgets.backend.feature.sport.service.SportAttemptService
 import dev.alllexey.itmowidgets.backend.feature.sport.service.SportNotificationIntent
 import dev.alllexey.itmowidgets.backend.feature.sport.web.SportAttemptOutcome
+import dev.alllexey.itmowidgets.backend.feature.sport.web.SportAttemptPriority
 import dev.alllexey.itmowidgets.backend.feature.sport.web.SportAttemptReportRequest
 import dev.alllexey.itmowidgets.backend.platform.error.InvalidRequestDataException
 import dev.alllexey.itmowidgets.backend.platform.error.NotFoundException
@@ -275,6 +276,55 @@ class SportAttemptPersistenceTest : SportQueuePersistenceTest() {
     }
 
     @Test
+    fun `the priorities are stored as sent and a downgrade is counted by sent and arrived priority`() {
+        val fixture = fixture(SportQueueKind.FREE)
+        val intent = prepare(fixture)
+        counters.drain()
+        val requests = listOf(
+            report(intent).copy(priority = SportAttemptPriority.NORMAL, originalPriority = SportAttemptPriority.HIGH),
+            report(intent).copy(priority = SportAttemptPriority.HIGH, originalPriority = SportAttemptPriority.HIGH),
+            report(intent).copy(priority = SportAttemptPriority.UNKNOWN, originalPriority = SportAttemptPriority.UNKNOWN),
+            report(intent).copy(priority = SportAttemptPriority.NORMAL, originalPriority = null),
+            report(intent),
+        )
+
+        requests.forEach { assertTrue(attempts.report(fixture.owner, it, reporter())) }
+
+        assertEquals(
+            listOf(
+                listOf("NORMAL", "HIGH"),
+                listOf("HIGH", "HIGH"),
+                listOf("UNKNOWN", "UNKNOWN"),
+                listOf("NORMAL", null),
+                listOf(null, null),
+            ),
+            priorities(intent),
+        )
+        assertEquals(
+            mapOf(
+                Triple(SportAttemptPriority.METRIC, "HIGH", "NORMAL") to 1L,
+                Triple(SportAttemptPriority.METRIC, "HIGH", "HIGH") to 1L,
+                Triple(SportAttemptPriority.METRIC, "UNKNOWN", "UNKNOWN") to 1L,
+            ),
+            counts().filterKeys { it.first == SportAttemptPriority.METRIC },
+        )
+    }
+
+    @Test
+    fun `a repeated report counts no priority`() {
+        val fixture = fixture(SportQueueKind.AUTO)
+        val intent = prepare(fixture)
+        val reporter = reporter()
+        val request = report(intent).copy(priority = SportAttemptPriority.NORMAL, originalPriority = SportAttemptPriority.HIGH)
+        attempts.report(fixture.owner, request, reporter)
+        counters.drain()
+
+        assertFalse(attempts.report(fixture.owner, request, reporter))
+
+        assertEquals(emptyMap(), counts())
+    }
+
+    @Test
     fun `a device clock far off is stored as sent, and the start may be absent`() {
         val fixture = fixture(SportQueueKind.FREE)
         val intent = prepare(fixture)
@@ -357,6 +407,17 @@ class SportAttemptPersistenceTest : SportQueuePersistenceTest() {
         owner,
     )
 
+    private fun priorities(intent: SportNotificationIntent): List<List<String?>> = jdbc.query(
+        """
+        SELECT r.priority, r.original_priority FROM sport_attempt_reports r JOIN sport_attempts a ON a.id = r.attempt_id
+        WHERE a.queue = ? AND a.entry_id = ? AND a.attempt = ? ORDER BY r.id
+        """.trimIndent(),
+        { rs, _ -> listOf(rs.getString(1), rs.getString(2)) },
+        intent.kind.name,
+        intent.entryId,
+        intent.attemptNumber,
+    )
+
     private fun reports(intent: SportNotificationIntent): List<List<Any?>> = jdbc.query(
         """
         SELECT r.install_id, r.platform, r.app_version, r.outcome, r.reason, r.received_at, r.started_at, r.finished_at, r.reported_at
@@ -392,6 +453,11 @@ class SportAttemptPersistenceTest : SportQueuePersistenceTest() {
         private val STARTED = OffsetDateTime.parse("2026-09-21T09:04:30+03:00")
         private val FINISHED = OffsetDateTime.parse("2026-09-21T09:04:33+03:00")
         private val ALERT = PushAlert("t", "l", emptyList(), "c", "sport", PushAlert.InterruptionLevel.ACTIVE)
-        private val METRICS = setOf(SportAttemptExecutor.METRIC, SportAttemptOutcome.METRIC, SportAttemptOutcome.FIRST_METRIC)
+        private val METRICS = setOf(
+            SportAttemptExecutor.METRIC,
+            SportAttemptOutcome.METRIC,
+            SportAttemptOutcome.FIRST_METRIC,
+            SportAttemptPriority.METRIC,
+        )
     }
 }

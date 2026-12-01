@@ -38,6 +38,7 @@ so an event just before midnight that commits after it counts on the next day.
 | `sport_attempt` | queue: `AUTO`, `FREE` | executor: `PUSH`, `AGENT` | `SportAttemptService.recordReservation` |
 | `sport_attempt_report` | queue: `AUTO`, `FREE` | outcome: `BOOKED`, `REJECTED`, `FULL`, `FAILED`, `SKIPPED` | `SportAttemptService.report` |
 | `sport_attempt_reported` | queue: `AUTO`, `FREE` | empty | `SportAttemptService.report` |
+| `sport_attempt_priority` | sent priority (`originalPriority`): `HIGH`, `NORMAL`, `UNKNOWN` | arrived priority (`priority`): the same | `SportAttemptService.report` |
 | `http` | route group | status class: `2xx`, `3xx`, `4xx`, `5xx` | `HttpCounterFilter` |
 | `http_ms` | route group | latency bucket, the upper bound in ms: `10`, `25`, `50`, `100`, `250`, `500`, `1000`, `2500`, `5000`, `inf` | `HttpCounterFilter` |
 
@@ -61,6 +62,9 @@ so an event just before midnight that commits after it counts on the next day.
   `sport_attempt` `PUSH` minus it is the number of push attempts no device
   reported. A report comes in after its reservation, so an attempt reserved
   just before midnight and reported after it counts on two days.
+- **`sport_attempt_priority`**: every stored report that names both FCM
+  priorities (Android); `HIGH` / `NORMAL` is a high-priority push FCM
+  downgraded. A report missing either (iOS, older apps) is not counted here.
 - **`friends`**: only a change that happened: a repeated request or the removal
   of a friendship that is not there counts nothing. `ACCEPTED` includes a
   crossed request. Deleting an account removes its friendships without a count.
@@ -103,6 +107,7 @@ The code that owns an event declares its metric once, as a `DailyMetric`
 constant next to the enum of its labels (`PairingStep.METRIC`,
 `PushOutcome.METRIC`, `MyItmoOperation.METRIC`, `FriendshipAction.METRIC`,
 `SportAttemptExecutor.METRIC`, `SportAttemptOutcome.METRIC` and `FIRST_METRIC`,
+`SportAttemptPriority.METRIC`,
 `HttpCounters.HTTP`), takes its `DailyCounter` from
 `DailyCounters.counter(metric)` when it is constructed and increments it where
 the event happens. A name is 1-32 characters of `[a-z0-9_]` starting with a

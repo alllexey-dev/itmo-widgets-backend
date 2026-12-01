@@ -179,6 +179,14 @@ object ContractCatalog {
         ),
         Route("sport-sections", "stopSportSection", POST, "/api/sport/sections/{id}/stop", NOT_IN_CORE),
         Route("sport-attempts", "reportSportAttempt", POST, "/api/sport/attempts/report", NOT_IN_CORE, "SportAttemptReportRequest"),
+        Route(
+            "sport-attempts",
+            "reportSportAttemptAndroid",
+            POST,
+            "/api/sport/attempts/report",
+            NOT_IN_CORE,
+            "SportAttemptReportRequestAndroid",
+        ),
 
         Route("users", "updateConsent", PUT, "/api/users/me/consent", NOT_IN_CORE),
         Route("connections", "createPairChallenge", POST, "/api/pair/challenges", NOT_IN_CORE),
@@ -275,6 +283,7 @@ object ContractCatalog {
         Request("SportSectionRequest", NOT_IN_CORE),
         Request("SportSectionOccurrenceRequest", NOT_IN_CORE),
         Request("SportAttemptReportRequest", NOT_IN_CORE),
+        Request("SportAttemptReportRequestAndroid", NOT_IN_CORE),
         Request("SaveSubjectLinkRequest", CORE_170),
         Request("PinSubjectLinkRequest", CORE_170),
         Request("ResourceVoteRequest", CORE_170),

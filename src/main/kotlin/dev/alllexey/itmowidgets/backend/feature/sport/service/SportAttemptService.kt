@@ -4,6 +4,7 @@ import dev.alllexey.itmowidgets.backend.feature.app.model.AppPlatform
 import dev.alllexey.itmowidgets.backend.feature.sport.model.SportAttemptExecutor
 import dev.alllexey.itmowidgets.backend.feature.sport.model.SportAttemptKey
 import dev.alllexey.itmowidgets.backend.feature.sport.web.SportAttemptOutcome
+import dev.alllexey.itmowidgets.backend.feature.sport.web.SportAttemptPriority
 import dev.alllexey.itmowidgets.backend.feature.sport.web.SportAttemptReportRequest
 import dev.alllexey.itmowidgets.backend.platform.error.InvalidRequestDataException
 import dev.alllexey.itmowidgets.backend.platform.error.NotFoundException
@@ -31,6 +32,7 @@ class SportAttemptService(private val jdbc: JdbcTemplate, private val clock: Clo
     private val reserved = counters.counter(SportAttemptExecutor.METRIC)
     private val reports = counters.counter(SportAttemptOutcome.METRIC)
     private val firstReports = counters.counter(SportAttemptOutcome.FIRST_METRIC)
+    private val priorities = counters.counter(SportAttemptPriority.METRIC)
 
     /** Part of the reservation: a rollback leaves neither the attempt nor its row nor its count. */
     @Transactional(propagation = Propagation.MANDATORY)
@@ -84,7 +86,7 @@ class SportAttemptService(private val jdbc: JdbcTemplate, private val clock: Clo
         if (stored >= MAX_REPORTS_PER_ATTEMPT) return false
         val inserted = jdbc.update(
             "INSERT INTO sport_attempt_reports (attempt_id, install_id, platform, app_version, outcome, reason, received_at, " +
-                "started_at, finished_at, reported_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+                "started_at, finished_at, reported_at, priority, original_priority) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
                 "ON CONFLICT ON CONSTRAINT uq_sport_attempt_reports DO NOTHING",
             attemptId,
             reporter.installId,
@@ -96,10 +98,14 @@ class SportAttemptService(private val jdbc: JdbcTemplate, private val clock: Clo
             request.startedAt?.let { Timestamp.from(it.toInstant()) },
             Timestamp.from(request.finishedAt.toInstant()),
             Timestamp.from(clock.instant()),
+            request.priority?.name,
+            request.originalPriority?.name,
         ) == 1
         if (inserted) {
             reports.increment(key.kind.name, request.outcome.name)
             if (stored == 0) firstReports.increment(key.kind.name)
+            val (sent, arrived) = request.originalPriority to request.priority
+            if (sent != null && arrived != null) priorities.increment(sent.name, arrived.name)
         }
         return inserted
     }
