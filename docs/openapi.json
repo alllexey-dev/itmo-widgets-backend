@@ -1401,6 +1401,7 @@
     },
     "/api/admin/users/{isu}/agent-access": {
       "put": {
+        "deprecated": true,
         "operationId": "adminUsers_setAgentAccess",
         "parameters": [
           {
@@ -7228,7 +7229,9 @@
         "type": "object",
         "properties": {
           "agentAccess": {
-            "type": "boolean"
+            "type": "boolean",
+            "deprecated": true,
+            "description": "The stored grant of the closed agent beta; decides nothing"
           },
           "clients": {
             "type": "array",

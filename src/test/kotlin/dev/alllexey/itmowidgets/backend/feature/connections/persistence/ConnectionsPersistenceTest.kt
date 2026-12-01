@@ -273,7 +273,7 @@ class ConnectionsPersistenceTest : PostgreSqlRepositoryTest() {
 
     @Test
     fun `challenges are checked against the client's scopes, access, the cap and the opener`() {
-        val phone = user(granted = false)
+        val phone = user()
         val stranger = user()
         assertFailsWith<InvalidRequestDataException> {
             pairings.create(request(ClientType.MCP, scopes = listOf(ConnectionScope.SPORT)), IP)
@@ -288,9 +288,8 @@ class ConnectionsPersistenceTest : PostgreSqlRepositoryTest() {
         assertFailsWith<InvalidRequestDataException> { pairings.create(request(ClientType.AGENT, name = " "), IP) }
         assertFailsWith<InvalidRequestDataException> { pairings.create(request(ClientType.AGENT, name = "a\nb"), IP) }
 
+        // Agents are open to every enrolled user: no admin grant is needed.
         val agent = pairings.create(request(ClientType.AGENT), IP)
-        assertFailsWith<PermissionDeniedException> { pairings.open(phone, agent.code) }
-        access.setAgentGranted(phone, true)
         pairings.open(phone, agent.code)
         assertFailsWith<NotFoundException> { pairings.open(stranger, agent.code) }
         assertFailsWith<NotFoundException> {
@@ -539,10 +538,9 @@ class ConnectionsPersistenceTest : PostgreSqlRepositoryTest() {
         val agent = assertNotNull(auth.resolve(token))
         assertEquals(ConnectionDecision.ALLOWED, auth.decide(agent, "GET", "/api/client/me"))
         assertEquals(ConnectionDecision.DENIED, auth.decide(agent, "GET", "/api/users/me/devices"))
+        // The stored beta grant no longer decides anything.
         access.setAgentGranted(phone, false)
-        assertEquals(ConnectionDecision.DISABLED, auth.decide(agent, "GET", "/api/client/me"))
-        assertEquals(ConnectionDecision.ALLOWED, auth.decide(agent, "DELETE", "/api/client/self"))
-        access.setAgentGranted(phone, true)
+        assertEquals(ConnectionDecision.ALLOWED, auth.decide(agent, "GET", "/api/client/me"))
         repeat(ConnectionAuthService.ROUTES_PER_MINUTE - 2) { auth.decide(agent, "GET", "/api/client/me") }
         assertEquals(ConnectionDecision.RATE_LIMITED, auth.decide(agent, "GET", "/api/client/me"))
         assertEquals(ConnectionDecision.ALLOWED, auth.decide(agent, "GET", "/api/client/events"))
@@ -669,8 +667,7 @@ class ConnectionsPersistenceTest : PostgreSqlRepositoryTest() {
         assertFalse(reachability.isLive(user, ConnectionScope.SCHEDULE_WRITE))
 
         access.setAgentGranted(user, false)
-        assertFalse(reachability.isLive(user, ConnectionScope.SPORT))
-        access.setAgentGranted(user, true)
+        assertTrue(reachability.isLive(user, ConnectionScope.SPORT))
         connections.reportStatus(agent.connectionId, ItmoStatus.CLOSED, "1.3.0")
         assertFalse(reachability.isLive(user, ConnectionScope.SPORT))
         assertEquals("1.3.0", connections.get(agent.connectionId).version)
@@ -710,11 +707,10 @@ class ConnectionsPersistenceTest : PostgreSqlRepositoryTest() {
         return assertNotNull(claim.token) to claim.connection.id
     }
 
-    private fun user(granted: Boolean = true): UUID {
+    private fun user(): UUID {
         val id = UUID.randomUUID()
         jdbc.update("INSERT INTO users (id, isu, enrolled_at) VALUES (?, ?, now())", id, nextIsu.getAndIncrement())
         users.add(id)
-        if (granted) access.setAgentGranted(id, true)
         return id
     }
 

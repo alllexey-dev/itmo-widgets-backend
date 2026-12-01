@@ -77,7 +77,7 @@ is. Names since `V34__table_names.sql`:
 | Reviews project and AI | `external_teacher_reviews`, `external_teacher_review_votes`, `external_review_sync_state`, `teacher_summaries`, `teacher_summary_state` | a copied review and its votes, the sync state, an AI summary and the state of its job |
 | ISU cache | `isu_flows`, `isu_flow_members`, `isu_flow_teachers` | a schedule flow as ISU lists it (`potok_id` is the flow id) |
 | Moderation | `moderation_cases`, `moderation_decisions`, `moderation_decision_reverts`, `moderation_reports`, `moderation_settings`, `user_restrictions` | a case, a decision and its undo, a report, a policy value, a restriction |
-| Push and clients | `push_devices`, `client_installs`, `connections`, `connection_users`, `connection_events`, `connection_pair_challenges`, `connection_clients`, `connection_client_grants`, `connection_client_keys`, `connection_client_assertions` | a push registration, an install the `X-Client` header reports, a connected client, its user's agent access and event log, a pairing, a registered client app, a grant it may request, a confidential client's public key and an assertion id it used |
+| Push and clients | `push_devices`, `client_installs`, `connections`, `connection_users`, `connection_events`, `connection_pair_challenges`, `connection_clients`, `connection_client_grants`, `connection_client_keys`, `connection_client_assertions` | a push registration, an install the `X-Client` header reports, a connected client, its user's event log (and the inert agent beta grant), a pairing, a registered client app, a grant it may request, a confidential client's public key and an assertion id it used |
 | Sheet rules | `sheet_rules`, `sheet_rule_state` | the AI rule of a Google sheet, the state of the analysis job |
 | Statistics | `stats_daily`, `stats_people_daily`, `stats_clients_daily`, `stats_user_active_weeks` | a daily counter, the nightly active people and builds, an account's active week |
 | Service | `app_settings`, `service_credentials`, `admin_audit` | a setting, a service credential, an admin action |
@@ -183,8 +183,9 @@ or MCP server, the `sid` and end of its own ITMO.ID session.
 commitment and, between approval and its single claim, the HPKE ciphertext; the
 claim deletes the ciphertext, and a job every minute expires codes, deletes
 ciphertext left a minute past expiry and rows older than a day.
-`connection_events` is the per-user log agents long-poll; `connection_users` keeps the
-agent beta grant and `last_event_seq`, monotonic after rows go. An hourly job
+`connection_events` is the per-user log agents long-poll; `connection_users` keeps
+`last_event_seq` and the inert grant of the closed agent beta (no check reads it;
+kept for an image-only rollback, dropped in a later release), monotonic after rows go. An hourly job
 (minute 25, Europe/Moscow) deletes expired events and all but each user's newest
 1000, revokes approvals nobody claimed within 15 minutes and web connections
 unused for 30 days, forgets the `sid` of revoked connections once the session

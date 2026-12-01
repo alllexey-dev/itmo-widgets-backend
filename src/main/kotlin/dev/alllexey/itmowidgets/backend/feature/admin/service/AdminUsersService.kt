@@ -131,7 +131,7 @@ class AdminUsersService(
         return rolesOf(listOf(userId))[userId].orEmpty()
     }
 
-    /** Idempotent; only an actual change is audited. */
+    /** The inert agent beta grant (connections.md): idempotent; only an actual change is audited. */
     @Transactional
     fun setAgentAccess(adminId: UUID, isu: Int, enabled: Boolean): AdminAgentAccess {
         access.requireAdmin(adminId)

@@ -257,12 +257,15 @@ client), or `IOS` for an iOS device Backend created from its reports
 ([devices without push](app-version.md#devices-without-push)); such a device is
 named `iOS, no push token` until a registration names it.
 
-`agentAccess` says whether an admin let the user into self-hosted agents.
-`PUT /api/admin/users/{isu}/agent-access` with `{enabled: boolean}` →
-`AdminAgentAccess {enabled}` turns that on or off
-([connected clients](connections.md#clients)). It is idempotent, audits
-`AGENT_ACCESS_GRANTED` or `AGENT_ACCESS_REVOKED` once per change and keeps the
-user's agent connections either way.
+`agentAccess` and `PUT /api/admin/users/{isu}/agent-access` are the grant of
+the closed agent beta and are deprecated: self-hosted agents are open to every
+enrolled user ([connected clients](connections.md#clients)) and the grant
+decides nothing. Until a later release removes them, the route still takes
+`{enabled: boolean}` → `AdminAgentAccess {enabled}`, stores the grant (so a
+rollback to an image before the opening restores the beta as it was), is
+idempotent and audits `AGENT_ACCESS_GRANTED` or `AGENT_ACCESS_REVOKED` once
+per change; `agentAccess` reports the stored grant. The web admin stopped
+reading and calling them when it dropped its switch.
 
 `PUT /api/admin/users/{isu}/roles/MODERATOR` and `DELETE …/roles/MODERATOR` →
 `string[]`, the user's roles afterwards. Both are idempotent; any other role
@@ -912,7 +915,7 @@ fixed number of queries; teacher names are looked up after them.
 | Action | Target | Details |
 |---|---|---|
 | `ROLE_GRANTED`, `ROLE_REVOKED` | `user:<isu>` | `role MODERATOR` |
-| `AGENT_ACCESS_GRANTED`, `AGENT_ACCESS_REVOKED` | `user:<isu>` | none |
+| `AGENT_ACCESS_GRANTED`, `AGENT_ACCESS_REVOKED` | `user:<isu>` | none (the deprecated agent beta grant; old rows stay readable) |
 | `CONNECTION_CLIENT_CHANGED` | `connection-client:<id>` | `created, status active` or `updated, status suspended, 3 connections revoked` |
 | `MODERATION_SETTINGS_CHANGED` | `moderation-settings` | `SUBJECT_RESOURCE.premoderation true -> false; …` |
 | `SPORT_SETTINGS_CHANGED` | `sport-settings` | `autoSignLimit 10 -> 15` |

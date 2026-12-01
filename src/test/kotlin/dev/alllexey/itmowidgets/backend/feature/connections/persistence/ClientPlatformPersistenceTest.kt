@@ -115,8 +115,6 @@ class ClientPlatformPersistenceTest : PostgreSqlRepositoryTest() {
 
     @Autowired private lateinit var auth: ConnectionAuthService
 
-    @Autowired private lateinit var access: ClientAccessService
-
     @Autowired private lateinit var registry: ConnectionClientRegistry
 
     @Autowired private lateinit var texts: ScopeTexts
@@ -649,7 +647,6 @@ class ClientPlatformPersistenceTest : PostgreSqlRepositoryTest() {
         val id = UUID.randomUUID()
         jdbc.update("INSERT INTO users (id, isu, enrolled_at) VALUES (?, ?, now())", id, nextIsu.getAndIncrement())
         users.add(id)
-        access.setAgentGranted(id, true)
         return id
     }
 

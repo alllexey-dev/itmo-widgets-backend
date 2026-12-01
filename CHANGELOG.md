@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Self-hosted agents are open to every enrolled user: pairing and every agent
+  request check only `itmowidgets.connections.agent-enabled`, no longer the
+  per-user grant of the closed beta. The scopes, the per-entry connection cap,
+  the rate limits, restrictions and the services opt-in stay. The grant is now
+  inert: `PUT /api/admin/users/{isu}/agent-access` and
+  `AdminUserDetail.agentAccess` are deprecated but still store and report it,
+  and `connection_users.agent_access_granted_at` stays, so a rollback is
+  image-only and restores the beta. A later release removes the route, the
+  field and the column; `AGENT_ACCESS_GRANTED` and `AGENT_ACCESS_REVOKED` stay
+  for written audit rows ([connections](docs/contracts/connections.md#clients)).
+  Contract change: openapi (`adminUsers_setAgentAccess` and
+  `AdminUserDetail.agentAccess` marked deprecated; the wire is unchanged).
+
 - Web admin: every user of `GET /api/admin/friends/graph` carries `group`
   (`GroupData|null`), the user's current group by the rule of the audience
   statistics (the highest course, then the group name), for colouring the
