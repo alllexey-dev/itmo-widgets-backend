@@ -28,6 +28,7 @@ object ContractRequests {
             "UserLookupRequest" to sample(lookupRequest),
             "UserPrivacySettings" to sample(privacyRequest),
             "SportLessonIds" to sample(sportLessonIds),
+            "SportAttemptReportRequest" to sample(attemptReport),
             "SportFreeSignRequest" to sample(freeSign),
             "SportSectionRequest" to sample(sectionRequest),
             "SportSectionOccurrenceRequest" to sample(sectionOccurrence),

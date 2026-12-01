@@ -82,6 +82,8 @@ import dev.alllexey.itmowidgets.backend.feature.sport.web.FriendSportBooking
 import dev.alllexey.itmowidgets.backend.feature.sport.web.FriendsSportBookingsResponse
 import dev.alllexey.itmowidgets.backend.feature.sport.web.MySportSection
 import dev.alllexey.itmowidgets.backend.feature.sport.web.QueueEntryStatus
+import dev.alllexey.itmowidgets.backend.feature.sport.web.SportAttemptOutcome
+import dev.alllexey.itmowidgets.backend.feature.sport.web.SportAttemptReportRequest
 import dev.alllexey.itmowidgets.backend.feature.sport.web.SportAutoSignEntry
 import dev.alllexey.itmowidgets.backend.feature.sport.web.SportAutoSignLimits
 import dev.alllexey.itmowidgets.backend.feature.sport.web.SportAutoSignQueue
@@ -903,6 +905,15 @@ object ContractSamples {
         ),
     )
     val sectionOccurrence = SportSectionOccurrenceRequest(start = odt("2026-11-04T07:00:00Z"), skipped = true)
+    val attemptReport = SportAttemptReportRequest(
+        attempt = "sport-free:$FREE_ENTRY_ID:3",
+        lessonId = SPORT_LESSON_ID,
+        outcome = SportAttemptOutcome.FAILED,
+        reason = "timeout",
+        receivedAt = odt("2026-10-07T06:00:01Z"),
+        startedAt = odt("2026-10-07T06:04:30Z"),
+        finishedAt = odt("2026-10-07T06:04:45Z"),
+    )
     val sectionSlots = listOf(
         SportSectionSlot(SPORT_LESSON_ID, subscribers = 7, cap = 12, full = false, subscriptionId = SECTION_ID, place = 3),
         SportSectionSlot(SPORT_LESSON_ID + 1, subscribers = 12, cap = 12, full = true, subscriptionId = null, place = null),

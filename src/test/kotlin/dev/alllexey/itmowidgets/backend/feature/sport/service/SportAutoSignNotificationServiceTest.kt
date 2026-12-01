@@ -2,6 +2,7 @@ package dev.alllexey.itmowidgets.backend.feature.sport.service
 
 import dev.alllexey.itmowidgets.backend.feature.credentials.service.MyItmoSportSignLimit
 import dev.alllexey.itmowidgets.backend.feature.push.web.SportAutoSignLessonsPayload
+import dev.alllexey.itmowidgets.backend.feature.sport.model.SportAttemptExecutor
 import dev.alllexey.itmowidgets.backend.feature.sport.model.SportLesson
 import dev.alllexey.itmowidgets.backend.feature.sport.model.SportLesson.Companion.toDto
 import dev.alllexey.itmowidgets.backend.feature.sport.model.SportQueueCandidate
@@ -229,6 +230,7 @@ class SportAutoSignNotificationServiceTest {
             SportAutoSignLessonsPayload(emptyList()),
             TestClock.now(),
             lesson.toDto(),
+            SportAttemptExecutor.PUSH,
         )
         `when`(transitions.prepareAutoNotification(candidate, lessonId, initial)).thenReturn(intent)
         return intent

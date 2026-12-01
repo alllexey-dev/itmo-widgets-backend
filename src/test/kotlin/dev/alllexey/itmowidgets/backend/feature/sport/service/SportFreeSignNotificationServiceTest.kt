@@ -2,6 +2,7 @@ package dev.alllexey.itmowidgets.backend.feature.sport.service
 
 import dev.alllexey.itmowidgets.backend.feature.credentials.service.MyItmoSportSignLimit
 import dev.alllexey.itmowidgets.backend.feature.push.web.SportFreeSignLessonsPayload
+import dev.alllexey.itmowidgets.backend.feature.sport.model.SportAttemptExecutor
 import dev.alllexey.itmowidgets.backend.feature.sport.model.SportQueueCandidate
 import dev.alllexey.itmowidgets.backend.feature.sport.model.SportQueueKind
 import dev.alllexey.itmowidgets.backend.feature.sport.persistence.SportFreeSignEntryRepository
@@ -74,6 +75,7 @@ class SportFreeSignNotificationServiceTest {
             SportFreeSignLessonsPayload(emptyList()),
             TestClock.now(),
             lessonDto(),
+            SportAttemptExecutor.PUSH,
         )
         `when`(transitions.prepareFreeNotification(candidate, lesson)).thenReturn(intent)
         return intent

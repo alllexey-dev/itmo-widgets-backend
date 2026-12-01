@@ -30,7 +30,8 @@ import kotlin.test.assertEquals
 
 /**
  * The FCM data map exactly as `FcmService` builds it from Spring's `ObjectMapper`, wrapped the way `DeviceService`
- * wraps a payload. The fixture keeps the map's two string values; `data` is stored parsed, so it compares semantically.
+ * wraps a payload. The fixture keeps the map's string values; `data` is stored parsed, so it compares semantically. A
+ * sport queue push also carries `attempt`, the key of its reserved attempt.
  */
 class FcmContractTest {
     private val firebase = mock(FirebaseMessaging::class.java)
@@ -59,6 +60,12 @@ class FcmContractTest {
         "MODERATION_NOTICE_PAYLOAD" to ContractSamples.moderationNotices.first(),
     )
 
+    /** Top-level keys next to `recipient_isu`: a sport queue push names its attempt. */
+    private val extraData: Map<String, Map<String, String>> = mapOf(
+        "SPORT_AUTO_SIGN_LESSONS_PAYLOAD" to mapOf("attempt" to "sport-auto:${ContractSamples.AUTO_ENTRY_ID}:1"),
+        "SPORT_FREE_SIGN_LESSONS_PAYLOAD" to mapOf("attempt" to "sport-free:${ContractSamples.FREE_ENTRY_ID}:2"),
+    )
+
     @TestFactory
     fun `FCM data matches its fixtures`(): List<DynamicTest> {
         assertEquals(ContractCatalog.fcm.map { it.id }, payloads.keys.toList())
@@ -68,16 +75,17 @@ class FcmContractTest {
                 val payload = payloads.getValue(fcm.id)
                 val type = (payload as? FcmPayload)?.getType() ?: fcm.id
                 assertEquals(fcm.id, type)
-                service.sendDataMessage("synthetic-fcm-token", FcmTypedWrapper<Any?>(type, payload), VIEWER_ISU, TestClock.now())
+                val extra = extraData[fcm.id].orEmpty()
+                service.sendDataMessage("synthetic-fcm-token", FcmTypedWrapper<Any?>(type, payload), VIEWER_ISU, TestClock.now(), extra)
                 val message = ArgumentCaptor.forClass(Message::class.java)
                 verify(firebase).send(message.capture())
                 val data = Gson().toJsonTree(message.value).asJsonObject["data"].asJsonObject
-                assertEquals(setOf("data", "recipient_isu"), data.keySet())
+                assertEquals(setOf("data", "recipient_isu") + extra.keys, data.keySet())
                 val fixture = ContractJson.tree(
                     mapOf(
                         "data" to ContractJson.parse(data["data"].asString),
                         "recipient_isu" to data["recipient_isu"].asString,
-                    ),
+                    ) + extra.keys.associateWith { data[it].asString },
                 )
                 ContractFiles.check(fcm.file, fixture)
             }

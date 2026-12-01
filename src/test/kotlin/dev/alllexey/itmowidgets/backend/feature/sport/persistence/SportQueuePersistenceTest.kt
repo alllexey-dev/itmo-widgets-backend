@@ -10,6 +10,7 @@ import dev.alllexey.itmowidgets.backend.feature.push.service.FcmService
 import dev.alllexey.itmowidgets.backend.feature.social.service.FriendService
 import dev.alllexey.itmowidgets.backend.feature.sport.model.SportQueueCandidate
 import dev.alllexey.itmowidgets.backend.feature.sport.model.SportQueueRules
+import dev.alllexey.itmowidgets.backend.feature.sport.service.SportAttemptService
 import dev.alllexey.itmowidgets.backend.feature.sport.service.SportAutoQueueOrderConfig
 import dev.alllexey.itmowidgets.backend.feature.sport.service.SportAutoSignNotificationService
 import dev.alllexey.itmowidgets.backend.feature.sport.service.SportAutoSignService
@@ -71,7 +72,7 @@ import kotlin.test.assertTrue
     SportQueueTransitionService::class, SportAutoSignTransferService::class, UserSportLessonService::class,
     SportCatalogService::class, SportAutoSignNotificationService::class, SportFreeSignNotificationService::class,
     SportNotificationDeliveryService::class, DeviceService::class, DeviceDeliveryStore::class, ClientActivityService::class,
-    SportSectionService::class,
+    SportSectionService::class, SportAttemptService::class,
     SportAutoQueueOrderConfig::class, SportAutoSignSettings::class, AppSettingStore::class, DailyCounters::class,
 )
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
@@ -141,6 +142,7 @@ abstract class SportQueuePersistenceTest : PostgreSqlRepositoryTest() {
         jdbc.update("DELETE FROM app_settings WHERE key=?", SportAutoSignSettings.LIMIT_KEY)
         for (id in owners) {
             for (table in listOf(
+                "sport_attempts",
                 "sport_slot_subscriptions",
                 "sport_auto_sign_entries",
                 "sport_free_sign_entries",

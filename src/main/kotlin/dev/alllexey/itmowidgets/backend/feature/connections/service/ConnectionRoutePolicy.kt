@@ -47,7 +47,10 @@ object ConnectionRoutePolicy {
         Route("POST", Regex("/api/sport/(auto|free)-sign/entry/$ID/cancel"), ConnectionScope.SPORT_QUEUE),
     )
 
-    /** Only the app's ITMO.ID bearer: approving clients, consent, the app's own identity and push registration. */
+    /**
+     * Only the app's ITMO.ID bearer: approving clients, consent, the app's own identity, push registration and the
+     * sport attempt reports of its pushes.
+     */
     private val phoneOnly: List<Pair<String?, Regex>> = listOf(
         null to Regex("/api/users/me/pair/.*"),
         "PUT" to Regex("/api/users/me/consent"),
@@ -55,6 +58,7 @@ object ConnectionRoutePolicy {
         null to Regex("/api/device/.*"),
         "POST" to Regex("/api/users/me/connections/$ANY/itmo-ended"),
         "POST" to Regex("/api/users/me/connections/$ANY/itmo-closed"),
+        "POST" to Regex("/api/sport/attempts/report"),
     )
 
     private val userRoute = Route("*", Regex(".*"), ConnectionScope.USER)

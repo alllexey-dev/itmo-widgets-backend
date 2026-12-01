@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- Sport attempt reports, with `V41__sport_attempts.sql`: every reserved sport
+  attempt is a `sport_attempts` row written in the reservation's transaction
+  (queue, entry, attempt number, owner, lesson, reserved at, executor `PUSH` or
+  `AGENT`). Sport queue pushes carry the attempt's key
+  `sport-<auto|free>:<entryId>:<attempt>` in the new top-level FCM data key
+  `attempt` next to `recipient_isu`, on Android and iOS; released apps ignore
+  it. The new `POST /api/sport/attempts/report` (the app's ITMO.ID bearer only)
+  takes `SportAttemptReportRequest {attempt, lessonId, outcome, reason?,
+  receivedAt, startedAt?, finishedAt}`, one report per attempt and install
+  (`X-Client` `install`), stored as sent; unknown and foreign attempts are 404.
+  Diagnostics only: a report never changes queue state. The executor of an
+  attempt is now decided once at the reservation, and delivery follows it. New
+  daily counters `sport_attempt`, `sport_attempt_report` and
+  `sport_attempt_reported`. Attempts and reports are deleted 30 days after the
+  reservation (`SPORT_ATTEMPT_RETENTION_DAYS`) and with the account
+  ([sport automation](docs/contracts/sport-automation.md#attempt-reports)).
+  Contract change: `openapi`, `reportSportAttempt`,
+  `SportAttemptReportRequest`, `SPORT_AUTO_SIGN_LESSONS_PAYLOAD`,
+  `SPORT_FREE_SIGN_LESSONS_PAYLOAD`.
 - Self-hosted agents are open to every enrolled user: pairing and every agent
   request check only `itmowidgets.connections.agent-enabled`, no longer the
   per-user grant of the closed beta. The scopes, the per-entry connection cap,

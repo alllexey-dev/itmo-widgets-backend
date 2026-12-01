@@ -60,6 +60,10 @@ working. The rules below hold while it is at most `2.2`; raising it above
 - New routes.
 - New optional response fields.
 - New FCM `type`s in the `data` envelope (old clients log and drop them).
+- New top-level FCM data keys next to `recipient_isu`, outside the `data`
+  envelope (`attempt` on sport queue pushes): Android 2.1 and 2.2 read only
+  `data` and `recipient_isu` from the message's data map, and iOS reads its
+  custom keys by name.
 - New optional request fields with a default that keeps the old behaviour, and
   new request-only enums.
 
@@ -88,7 +92,8 @@ them as retired.
   `QueueEntryStatus` constant names (also database values), and the `entries`
   default of `UserSportBookingsResponse`.
 - The request field `fcmToken`; the FCM keys `data` (`{type, payload}`, nulls
-  omitted) and `recipient_isu` ([notifications](notifications.md)).
+  omitted), `recipient_isu` and, on sport queue pushes, `attempt`
+  ([notifications](notifications.md)).
 - Legacy routes: `GET /api/app/version`, `POST /api/device/register-device`,
   `DELETE /api/device/current` with a body,
   `POST /api/sport/auto-sign/queue/current` (a read), and mark-satisfied by

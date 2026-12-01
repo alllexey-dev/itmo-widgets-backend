@@ -24,16 +24,32 @@ class FcmService(
         .changeDefaultPropertyInclusion { JsonInclude.Value.construct(JsonInclude.Include.NON_NULL, JsonInclude.Include.NON_NULL) }
         .build()
 
-    /** [expiresAt] is when the message stops being actionable; FCM drops it if the device stays offline past it. */
-    fun <T> sendDataMessage(token: String?, data: FcmTypedWrapper<T?>?, recipientIsu: Int, expiresAt: Instant) {
+    /**
+     * [expiresAt] is when the message stops being actionable; FCM drops it if the device stays offline past it.
+     * [extraData] are top-level data keys next to `recipient_isu` ([PushMessageFactory.dataMessage]).
+     */
+    fun <T> sendDataMessage(
+        token: String?,
+        data: FcmTypedWrapper<T?>?,
+        recipientIsu: Int,
+        expiresAt: Instant,
+        extraData: Map<String, String> = emptyMap(),
+    ) {
         val serializedData = serialize(data, recipientIsu)
-        send(messageFactory.dataMessage(token, serializedData, recipientIsu, expiresAt))
+        send(messageFactory.dataMessage(token, serializedData, recipientIsu, expiresAt, extraData))
     }
 
-    /** The iOS form of [sendDataMessage]: the same `data` under an APNs alert. */
-    fun <T> sendAlertMessage(token: String?, data: FcmTypedWrapper<T?>?, recipientIsu: Int, expiresAt: Instant, alert: PushAlert) {
+    /** The iOS form of [sendDataMessage]: the same `data` and extra keys under an APNs alert. */
+    fun <T> sendAlertMessage(
+        token: String?,
+        data: FcmTypedWrapper<T?>?,
+        recipientIsu: Int,
+        expiresAt: Instant,
+        alert: PushAlert,
+        extraData: Map<String, String> = emptyMap(),
+    ) {
         val serializedData = serialize(data, recipientIsu)
-        send(messageFactory.alertMessage(token, serializedData, recipientIsu, expiresAt, alert))
+        send(messageFactory.alertMessage(token, serializedData, recipientIsu, expiresAt, alert, extraData))
     }
 
     private fun send(message: Message) {

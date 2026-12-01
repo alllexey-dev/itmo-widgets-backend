@@ -8,6 +8,7 @@ import dev.alllexey.itmowidgets.backend.feature.push.web.FcmJsonWrapper
 import dev.alllexey.itmowidgets.backend.feature.push.web.FcmPayload
 import dev.alllexey.itmowidgets.backend.feature.push.web.FcmTypedWrapper
 import dev.alllexey.itmowidgets.backend.feature.push.web.SportAutoSignLessonsPayload
+import dev.alllexey.itmowidgets.backend.feature.push.web.SportFreeSignLessonsPayload
 import dev.alllexey.itmowidgets.backend.feature.social.web.FriendshipEvent
 import dev.alllexey.itmowidgets.backend.feature.social.web.FriendshipEventPayload
 import dev.alllexey.itmowidgets.backend.feature.sport.web.SportLessonDto
@@ -225,6 +226,54 @@ class FcmServiceTest {
             service.sendAlertMessage("synthetic-fcm-token", huge, 100001, TestClock.now(), ALERT)
         }
         verifyNoInteractions(firebase)
+    }
+
+    @Test
+    fun `extra keys sit next to recipient_isu on Android and iOS, outside the envelope`() {
+        val payload = SportFreeSignLessonsPayload(emptyList())
+        val wrapper = FcmTypedWrapper<Any?>(payload.getType(), payload)
+        val extra = mapOf("attempt" to "sport-free:42:3")
+        val expiresAt = TestClock.now().plus(Duration.ofHours(1))
+
+        for (send in listOf(
+            { service.sendDataMessage("synthetic-fcm-token", wrapper, 100001, expiresAt, extra) },
+            { service.sendAlertMessage("synthetic-fcm-token", wrapper, 100001, expiresAt, ALERT, extra) },
+        )) {
+            send()
+            val messages = ArgumentCaptor.forClass(Message::class.java)
+            verify(firebase).send(messages.capture())
+            clearInvocations(firebase)
+            val data = Gson().toJsonTree(messages.value).asJsonObject["data"].asJsonObject
+            assertEquals(setOf("data", "recipient_isu", "attempt"), data.keySet())
+            assertEquals("sport-free:42:3", data["attempt"].asString)
+            assertEquals(setOf("type", "payload"), Gson().fromJson(data["data"].asString, JsonObject::class.java).keySet())
+        }
+    }
+
+    @Test
+    fun `an extra key never replaces data or recipient_isu nor takes a name FCM reserves`() {
+        val wrapper = FcmTypedWrapper<String?>("synthetic", "payload")
+        for (key in listOf("data", "recipient_isu", "from", "google.c.a", "gcm_x", "Attempt", "")) {
+            assertFailsWith<IllegalArgumentException>(key) {
+                service.sendDataMessage("synthetic-fcm-token", wrapper, 100001, TestClock.now(), mapOf(key to "x"))
+            }
+        }
+        verifyNoInteractions(firebase)
+    }
+
+    @Test
+    fun `the APNs size estimate counts the extra keys`() {
+        // Just below the limit without the extra key, above it with a large one.
+        val extra = mapOf("attempt" to "x".repeat(200))
+        val fits = (1..PushMessageFactory.MAX_APNS_BYTES).map { "x".repeat(it) }.last { body ->
+            runCatching {
+                PushMessageFactory(TestClock.CLOCK).alertMessage("t", body, 100001, TestClock.now(), ALERT)
+            }.isSuccess
+        }
+
+        assertFailsWith<IllegalStateException> {
+            PushMessageFactory(TestClock.CLOCK).alertMessage("t", fits, 100001, TestClock.now(), ALERT, extra)
+        }
     }
 
     @Test

@@ -39,6 +39,7 @@ Responses use the `ApiResponse<T>` envelope. Entries carry the `type` property
 | `POST /api/sport/sections/create` | `SportSectionRequest {lessonId}` | `MySportSection`; repeating it returns the active one |
 | `POST /api/sport/sections/{id}/occurrence` | `SportSectionOccurrenceRequest {start, skipped}` | `MySportSection` |
 | `POST /api/sport/sections/{id}/stop` | — | `String` |
+| `POST /api/sport/attempts/report` | `SportAttemptReportRequest`, see [attempt reports](#attempt-reports) | `String`; the app's ITMO.ID bearer only |
 
 Booking sync replaces the caller's future confirmed bookings with the list and
 updates both queue types under the owner lock; it does not depend on any
@@ -212,14 +213,21 @@ Notification processing uses this boundary:
    performs the same booking check. Booking sync also updates both queue types
    under the owner lock, so committed satisfaction wins over an old candidate.
 3. Check matching, cancellation, status, deadline, registered devices, debounce,
-   and attempt limit. Increment attempts and set first/last-attempt timestamps;
-   return an immutable payload intent only after the transaction commits.
+   and attempt limit, and decide the executor: the owner's agent when one is live
+   for `sport`, else the devices. Increment attempts, set first/last-attempt
+   timestamps and write the attempt's `sport_attempts` row
+   ([attempt reports](#attempt-reports)) in the same transaction; return an
+   immutable payload intent only after the transaction commits.
 4. In a fresh read transaction, recheck that the exact reserved attempt is still
    current. Auto delivery additionally rechecks matching and stored bookings.
-   Load immutable device targets, then call FCM with no database transaction open.
-   An owner whose agent is live for `sport` gets the attempt as an agent event
-   (`sport-<kind>:<entryId>:<attempt>`) instead, and no sport push: one executor
-   per attempt.
+   Then the executor recorded with the reservation gets the attempt, one executor
+   per attempt: an agent gets it as an event with the id
+   `sport-<kind>:<entryId>:<attempt>` and the devices get no sport push; the
+   devices get the push with the same key in the FCM data key `attempt`
+   ([notifications](notifications.md#message-shape)). Load immutable device
+   targets, then call FCM with no database transaction open. An agent that stops
+   being live between the reservation and the delivery (milliseconds apart) still
+   gets the event; it waits in its log until the event expires.
 5. Never merge the old queue entity after FCM. Remove an `UNREGISTERED` device
    only if its ID and token still match, so cleanup cannot delete a replacement
    registration. Diagnostics omit tokens, response payloads, and raw exceptions.
@@ -328,6 +336,85 @@ never books or notifies by itself.
 - **Ending.** `stop` ends a subscription; entries already queued stay ordinary
   queues. A slot that published no prototype for two periods after its latest
   opened occurrence (a term ended, the lesson moved) ends with `EXPIRED`.
+
+## Attempt reports
+
+Backend knows that it reserved an attempt and that FCM accepted the push; a
+booking arrives later through `mark-satisfied` or booking sync and a My ITMO
+refusal through `cancel`. Attempt reports say what happened on the device in
+between, so "the push never reached the phone" can be told from "the phone got
+it and failed, and why". They are diagnostics only: a report never changes queue
+state, attempts or the quota.
+
+**Reservations.** Every reserved attempt writes one `sport_attempts` row in the
+transaction that reserves it: `queue` (`AUTO`, `FREE`), `entry_id`, `attempt`
+(the attempt number), `user_id`, `lesson_id`, `executor` (`PUSH` to the devices
+or `AGENT`, the owner's self-hosted agent) and `reserved_at`. A rolled back
+reservation leaves no row. The attempt's key is
+`sport-<auto|free>:<entryId>:<attempt>`, for example `sport-free:42:3`: the
+push's FCM data key `attempt` and the agent event's `id`.
+
+**`POST /api/sport/attempts/report`.** The app's ITMO.ID bearer only (the
+`Authorization` header the app and the iOS notification service extension
+already send to `mark-satisfied`); every connection, the web included, gets 403
+`access_denied` (`ConnectionRoutePolicy`). One report per attempt per device:
+
+| Field | Type | Rule |
+|---|---|---|
+| `attempt` | string, required | the push's `attempt` key as received, at most 64 characters |
+| `lessonId` | long, required | the lesson of the push; must be the attempt's |
+| `outcome` | enum, required | `BOOKED` (My ITMO booked), `REJECTED` (My ITMO refused explicitly), `FULL` (no place left), `FAILED` (no answer from My ITMO, see `reason`), `SKIPPED` (the device decided not to book, see `reason`) |
+| `reason` | string or null | a short machine code, `[a-z0-9_]{1,32}`, stored as sent; an open set |
+| `receivedAt` | date-time, required | when FCM handed the message to the app, device clock |
+| `startedAt` | date-time or null | when the booking work started, device clock; null when it never started |
+| `finishedAt` | date-time, required | when the device was done with the attempt, device clock |
+
+Initial reason codes: `network` (no connection), `timeout` (My ITMO did not
+answer in time), `auth` (the My ITMO session could not be refreshed),
+`myitmo_error` (My ITMO answered with an unexpected error), `lesson_ended`,
+`signed_out`, `other_account` (`recipient_isu` is not the signed-in user),
+`opt_out` (the user turned sport pushes or auto-sign off), `malformed` (the push
+could not be read). A client may send another code; Backend stores it.
+
+Answers:
+
+| Case | Answer |
+|---|---|
+| Stored, or a repeat of a stored report | 200 `ApiResponse<String>` `Report recorded` |
+| The attempt is unknown, not the caller's, or gone by retention | 404 `not_found`, the same for all three |
+| `attempt` is not a key Backend issues, `reason` breaks its rule, `lessonId` is not the attempt's lesson, or an instant is outside 2000-2100 | 400 `invalid_request_data` |
+| A required field is missing or `outcome` is an unknown name | 400 `invalid_request` |
+| No bearer | 401 `unauthorized` |
+
+- **Device clocks.** The three instants are stored as sent (as instants; the
+  offset is not kept), together with `reported_at`, Backend's own time of the
+  report. A clock that is off is never a reason to refuse: only a value no clock
+  shows (before 2000 or from 2100 on) is 400. Their order is not checked.
+- **Who reported.** The report stores the app's install id, platform and
+  version from `X-Client` when it names an app (`kind=android|ios`), else the
+  platform and version of `X-App-Version` without an install id
+  ([clients](clients.md#the-x-client-header)).
+- **One per device.** A report is kept per attempt and install id: a repeat
+  from the same install answers 200 and keeps the first report unchanged. Two
+  installs of the user (two phones) keep a report each. Reports without an
+  install id share one slot per attempt: the first is kept. At most 5 reports
+  are kept per attempt; more answer 200 and are not stored.
+- **Agent attempts.** A reserved `AGENT` attempt gets no report: an agent tells
+  Backend only what it books or what My ITMO refuses, through
+  `POST /api/sport/{auto,free}-sign/lesson/{lessonId}/{mark-satisfied,cancel}`,
+  and acknowledges events with its next poll's `after`
+  ([connected clients](connections.md#events)).
+- **Counting.** Reservations and reports are also counted per day
+  ([server statistics](server-statistics.md#what-is-counted)): reserved push
+  attempts minus first reports is the number of attempts no device reported.
+- **Retention.** Attempts are technical logs: a daily job at 04:25
+  Europe/Moscow deletes those reserved more than
+  `itmowidgets.retention.sport-attempt-days` (`SPORT_ATTEMPT_RETENTION_DAYS`,
+  default 30) days ago with their reports, in batches of
+  `itmowidgets.retention.batch-size`. Account deletion deletes them
+  ([account deletion](../ops/account-deletion.md)).
+- **Logs.** Nothing about a report is logged; the stored row holds no token,
+  name or payload.
 
 ## Single instance by design
 

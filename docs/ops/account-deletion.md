@@ -24,7 +24,7 @@ nothing.
 | Activity | `stats_user_active_weeks` (the weeks in which the account made a request; `stats_people_daily` holds no account data and stays) |
 | Friends | `friendships` (both directions) |
 | Schedule | `schedule_lessons` (by ISU, no foreign key), `schedule_flows` |
-| Sport | `sport_auto_sign_entries`, `sport_free_sign_entries`, `sport_bookings` |
+| Sport | `sport_auto_sign_entries`, `sport_free_sign_entries`, `sport_bookings`, `sport_slot_subscriptions` (with their `sport_slot_occurrences`), `sport_attempts` and their `sport_attempt_reports` |
 | Subject links | `subject_links`, `subject_link_revisions`, `subject_link_votes`, `subject_link_pins` |
 | Teacher reviews | `teacher_reviews`, `teacher_review_revisions`, `teacher_review_votes`, `teacher_review_flows`, `external_teacher_review_votes` |
 | Moderation | `moderation_reports` (as reporter), `moderation_notices` (as the author told of a decision), `moderation_decisions`, `moderation_decision_reverts`, `moderation_settings` and `admin_audit` (as moderator or admin) |

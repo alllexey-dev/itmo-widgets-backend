@@ -136,6 +136,14 @@
     "minCore": "1.7.0"
   },
   {
+    "id": "SportAttemptReportRequest",
+    "kind": "request",
+    "method": null,
+    "path": null,
+    "file": "requests/SportAttemptReportRequest.json",
+    "minCore": "1.8.0"
+  },
+  {
     "id": "SportAutoSignRequest",
     "kind": "request",
     "method": null,
@@ -1005,6 +1013,14 @@
     "method": "POST",
     "path": "/api/client/pair/renew",
     "file": "http/client/renewPairing.json",
+    "minCore": "1.8.0"
+  },
+  {
+    "id": "reportSportAttempt",
+    "kind": "http",
+    "method": "POST",
+    "path": "/api/sport/attempts/report",
+    "file": "http/sport-attempts/reportSportAttempt.json",
     "minCore": "1.8.0"
   },
   {

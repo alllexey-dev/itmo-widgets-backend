@@ -23,11 +23,22 @@ import java.time.Instant
  */
 @Component
 class PushMessageFactory(private val clock: Clock) {
-    fun dataMessage(token: String?, envelope: String, recipientIsu: Int, expiresAt: Instant): Message = Message.builder()
+    /**
+     * [extraData] are top-level data keys next to `recipient_isu`, outside the stable `{type, payload}` envelope, like
+     * the sport push's `attempt`; released clients read only `data` and `recipient_isu` and ignore the rest.
+     */
+    fun dataMessage(
+        token: String?,
+        envelope: String,
+        recipientIsu: Int,
+        expiresAt: Instant,
+        extraData: Map<String, String> = emptyMap(),
+    ): Message = Message.builder()
         .setToken(token)
         .putData("data", envelope)
         // Outside the stable {type, payload} envelope; older clients ignore this extra key.
         .putData("recipient_isu", recipientIsu.toString())
+        .putAllData(checkedExtraData(extraData))
         .setAndroidConfig(
             AndroidConfig.builder()
                 .setPriority(AndroidConfig.Priority.HIGH)
@@ -36,8 +47,15 @@ class PushMessageFactory(private val clock: Clock) {
         )
         .build()
 
-    fun alertMessage(token: String?, envelope: String, recipientIsu: Int, expiresAt: Instant, alert: PushAlert): Message {
-        val size = estimatedApnsBytes(envelope, alert)
+    fun alertMessage(
+        token: String?,
+        envelope: String,
+        recipientIsu: Int,
+        expiresAt: Instant,
+        alert: PushAlert,
+        extraData: Map<String, String> = emptyMap(),
+    ): Message {
+        val size = estimatedApnsBytes(envelope, alert, checkedExtraData(extraData))
         check(size <= MAX_APNS_BYTES) { "APNs payload of about $size bytes exceeds $MAX_APNS_BYTES" }
         val aps = Aps.builder()
             .setAlert(
@@ -55,6 +73,7 @@ class PushMessageFactory(private val clock: Clock) {
             .setToken(token)
             .putData("data", envelope)
             .putData("recipient_isu", recipientIsu.toString())
+            .putAllData(extraData)
             .setApnsConfig(
                 ApnsConfig.builder()
                     .putHeader("apns-push-type", "alert")
@@ -77,10 +96,21 @@ class PushMessageFactory(private val clock: Clock) {
     private fun apnsExpiration(expiresAt: Instant): String =
         if (expiresAt.isAfter(Instant.now(clock))) expiresAt.epochSecond.toString() else "0"
 
-    /** `data` is a JSON string inside the payload, so every quote and backslash in it gains an escape. */
-    private fun estimatedApnsBytes(envelope: String, alert: PushAlert): Int =
+    /**
+     * `data` is a JSON string inside the payload, so every quote and backslash in it gains an escape. Each extra key
+     * is one more custom key of the APNs payload.
+     */
+    private fun estimatedApnsBytes(envelope: String, alert: PushAlert, extraData: Map<String, String>): Int =
         envelope.utf8Size() + envelope.count { it == '"' || it == '\\' } +
-            alert.locArgs.sumOf { it.utf8Size() + JSON_STRING_OVERHEAD } + APS_RESERVE
+            alert.locArgs.sumOf { it.utf8Size() + JSON_STRING_OVERHEAD } +
+            extraData.entries.sumOf { (key, value) -> key.utf8Size() + value.utf8Size() + JSON_PAIR_OVERHEAD } + APS_RESERVE
+
+    /** An extra key never replaces `data` or `recipient_isu` nor takes a name FCM reserves. */
+    private fun checkedExtraData(extraData: Map<String, String>): Map<String, String> = extraData.onEach { (key, _) ->
+        require(EXTRA_KEY.matches(key) && key !in RESERVED_KEYS && !key.startsWith("google") && !key.startsWith("gcm")) {
+            "FCM data key $key is reserved or malformed"
+        }
+    }
 
     private fun String.utf8Size() = toByteArray(Charsets.UTF_8).size
 
@@ -93,6 +123,12 @@ class PushMessageFactory(private val clock: Clock) {
 
         /** Quotes and a comma around one string. */
         private const val JSON_STRING_OVERHEAD = 3
+
+        /** Two quoted strings, a colon and a comma. */
+        private const val JSON_PAIR_OVERHEAD = 6
+
+        private val EXTRA_KEY = Regex("^[a-z][a-z_]{0,31}$")
+        private val RESERVED_KEYS = setOf("data", "recipient_isu", "from", "notification", "message_type", "collapse_key")
 
         /** Keys, loc-keys, `recipient_isu` and the keys FCM adds itself (`gcm.message_id`, `google.c.*`). */
         private const val APS_RESERVE = 512

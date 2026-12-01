@@ -85,6 +85,9 @@ class ConnectionRoutePolicyTest {
             "web | PUT | /api/users/me/id-token | user | false",
             "web | POST | /api/device/register-device | user | false",
             "web | DELETE | /api/device/current | user | false",
+            "web | POST | /api/sport/attempts/report | user | false",
+            "agent | POST | /api/sport/attempts/report | sport | false",
+            "mcp | POST | /api/sport/attempts/report | sport:queue | false",
         ],
     )
     fun `a connection reaches only what its client type and scopes allow`(

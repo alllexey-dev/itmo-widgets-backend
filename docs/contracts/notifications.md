@@ -8,14 +8,21 @@ after commit, and a process crash between commit and send can lose one message.
 
 ## Message shape
 
-Two string keys:
+Two string keys, three on a sport queue push:
 
 - `data` — the JSON envelope `{ "type": "<TYPE>", "payload": { ... } }`
   (`FcmTypedWrapper`), written by a copy of Spring's `ObjectMapper` that omits
   `null` fields (HTTP responses still write them); date-times are ISO-8601 with
   offset, and `FcmPayload.getType()` stays out of the payload;
 - `recipient_isu` — the ISU of the account the message is for. Android drops a
-  message whose recipient is not the signed-in user.
+  message whose recipient is not the signed-in user;
+- `attempt`: only on `SPORT_FREE_SIGN_LESSONS_PAYLOAD` and
+  `SPORT_AUTO_SIGN_LESSONS_PAYLOAD`: the key of the reserved attempt the push is,
+  `sport-<auto|free>:<entryId>:<attempt>` (for example `sport-free:42:3`), which
+  the device sends back in its [attempt report](sport-automation.md#attempt-reports).
+  Like `recipient_isu` it is a top-level key outside the `{type, payload}`
+  envelope; released apps read only `data` and `recipient_isu` and ignore it
+  ([compatibility](compatibility.md#allowed)).
 
 | Type | Payload | Sent when |
 |---|---|---|
@@ -65,8 +72,8 @@ and cadence; a TTL of zero means FCM tries once and does not store the message.
 An `IOS` device gets an alert instead: iOS throttles silent pushes and never
 delivers them after a force-quit, while an alert with `mutable-content` wakes the
 Notification Service Extension (NSE). The message has no `androidConfig` and no
-top-level `notification`; FCM passes `data` and `recipient_isu` as custom keys of
-the APNs payload, identical to the Android message. `apnsConfig` carries:
+top-level `notification`; FCM passes `data`, `recipient_isu` and a sport push's
+`attempt` as custom keys of the APNs payload, identical to the Android message. `apnsConfig` carries:
 
 | Field | Value |
 |---|---|
@@ -101,7 +108,8 @@ The device books a sport place after the push, so Backend cannot know the
 outcome: the sport alert is a neutral "a place is free", which the NSE shows as
 is when it cannot book and retitles with `notification_sport_success` or
 `_failure` otherwise. An alert whose estimated APNs payload exceeds 4096 bytes
-is not sent; one lesson or one actor stays far below it. Real delivery needs the APNs key in Firebase; tests assert
+is not sent; the estimate counts `data`, the `loc-args` and every extra key such
+as `attempt`, and one lesson or one actor stays far below it. Real delivery needs the APNs key in Firebase; tests assert
 the built `Message`.
 
 ## Delivery
@@ -111,9 +119,9 @@ the built `Message`.
   when its id and token still match, so cleanup cannot delete a replacement.
 - Sport: `SportNotificationDeliveryService` rechecks that the reserved attempt is
   still current before sending; see [sport automation](sport-automation.md).
-  When the owner's [self-hosted agent](connections.md#who-books-a-sport-place) is live
-  for `sport`, the attempt goes to its event log instead and the devices get no
-  sport push.
+  When the owner's [self-hosted agent](connections.md#who-books-a-sport-place) was live
+  for `sport` at the reservation, the attempt goes to its event log instead and
+  the devices get no sport push. The push carries the attempt's key in `attempt`.
 - Friendships also go to the event log of an agent live for `friends:read`,
   next to the push.
 - Friendships: `FriendService` returns intents; `UserProfileService.act`

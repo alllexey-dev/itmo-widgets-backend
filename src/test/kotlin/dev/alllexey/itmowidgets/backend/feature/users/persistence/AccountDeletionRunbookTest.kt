@@ -137,6 +137,8 @@ class AccountDeletionRunbookTest @Autowired constructor(
             "SELECT count(*) FROM user_roles WHERE user_id = ?",
             "SELECT count(*) FROM push_devices WHERE user_id = ?",
             "SELECT count(*) FROM friendships WHERE requester_id = ? OR addressee_id = ?",
+            "SELECT count(*) FROM sport_attempts WHERE user_id = ?",
+            "SELECT count(*) FROM sport_attempt_reports r JOIN sport_attempts a ON a.id = r.attempt_id WHERE a.user_id = ?",
             "SELECT count(*) FROM sport_slot_subscriptions WHERE user_id = ?",
             "SELECT count(*) FROM sport_auto_sign_entries WHERE user_id = ?",
             "SELECT count(*) FROM sport_free_sign_entries WHERE user_id = ?",
@@ -478,7 +480,7 @@ class AccountDeletionRunbookTest @Autowired constructor(
     /** Every table the runbook may touch, row for row. */
     private fun everythingState(): List<String> = listOf(
         "users", "user_settings", "user_study_groups", "user_roles", "push_devices", "friendships", "sport_slot_subscriptions",
-        "sport_slot_occurrences", "sport_auto_sign_entries",
+        "sport_slot_occurrences", "sport_auto_sign_entries", "sport_attempts", "sport_attempt_reports",
         "sport_free_sign_entries", "sport_bookings", "schedule_lessons", "schedule_flows", "subject_links",
         "subject_link_revisions", "subject_link_votes", "subject_link_pins", "teacher_reviews", "teacher_review_revisions",
         "teacher_review_votes", "teacher_review_flows", "external_teacher_reviews", "external_teacher_review_votes",
@@ -509,7 +511,7 @@ class AccountDeletionRunbookTest @Autowired constructor(
             "service_credentials.updated_by", "teacher_reviews.author_id", "teacher_review_votes.user_id",
             "external_teacher_review_votes.user_id", "teacher_summaries.hidden_by", "connection_users.user_id",
             "connection_events.user_id", "connection_pair_challenges.opened_by", "client_installs.user_id",
-            "stats_user_active_weeks.user_id", "moderation_notices.recipient_id",
+            "stats_user_active_weeks.user_id", "moderation_notices.recipient_id", "sport_attempts.user_id",
         )
     }
 }
@@ -581,6 +583,7 @@ internal class AccountDeletionWorld private constructor(
             "DELETE FROM external_teacher_reviews WHERE provider = 'REVIEWS_WORK_GD' AND external_id = $SYNTHETIC_ID",
             "DELETE FROM friendships WHERE requester_id IN ($ids) OR addressee_id IN ($ids)",
             "DELETE FROM push_devices WHERE user_id IN ($ids)",
+            "DELETE FROM sport_attempts WHERE user_id IN ($ids)",
             "DELETE FROM sport_slot_subscriptions WHERE user_id IN ($ids)",
             "DELETE FROM sport_auto_sign_entries WHERE user_id IN ($ids)",
             "DELETE FROM sport_free_sign_entries WHERE user_id IN ($ids)",
@@ -778,6 +781,27 @@ internal class AccountDeletionWorld private constructor(
         jdbc.update("INSERT INTO sport_free_sign_entries (user_id, lesson_id, force_sign) VALUES (?, $SYNTHETIC_ID, false)", deleted)
         for (user in listOf(deleted, other)) {
             jdbc.update("INSERT INTO sport_bookings (user_id, lesson_id) VALUES (?, $SYNTHETIC_ID)", user)
+            // A reserved attempt of each, reported by one install: the deleted account's go, the other's stay.
+            jdbc.update(
+                """
+                WITH attempt AS (
+                    INSERT INTO sport_attempts (queue, entry_id, attempt, user_id, lesson_id, executor, reserved_at)
+                    VALUES (?, $SYNTHETIC_ID, 1, ?, $SYNTHETIC_ID, 'PUSH', ?)
+                    RETURNING id
+                )
+                INSERT INTO sport_attempt_reports (attempt_id, install_id, platform, app_version, outcome, reason, received_at,
+                    started_at, finished_at, reported_at)
+                SELECT id, ?, 'ANDROID', '2.4.0', 'FAILED', 'network', ?, ?, ?, ? FROM attempt
+                """,
+                if (user == deleted) "FREE" else "AUTO",
+                user,
+                ts,
+                UUID.nameUUIDFromBytes(user.toString().toByteArray()),
+                ts,
+                ts,
+                ts,
+                ts,
+            )
         }
     }
 

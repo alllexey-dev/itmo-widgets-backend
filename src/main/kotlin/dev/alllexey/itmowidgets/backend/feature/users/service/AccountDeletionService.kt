@@ -281,6 +281,8 @@ class AccountDeletionService(private val jdbc: JdbcTemplate, private val clock: 
         jdbc.update("DELETE FROM schedule_flows WHERE user_id = ?", user)
         jdbc.update("DELETE FROM friendships WHERE requester_id = ? OR addressee_id = ?", user, user)
         jdbc.update("DELETE FROM push_devices WHERE user_id = ?", user)
+        jdbc.update("DELETE FROM sport_attempt_reports WHERE attempt_id IN (SELECT id FROM sport_attempts WHERE user_id = ?)", user)
+        jdbc.update("DELETE FROM sport_attempts WHERE user_id = ?", user)
         jdbc.update("DELETE FROM sport_slot_subscriptions WHERE user_id = ?", user)
         jdbc.update("DELETE FROM sport_auto_sign_entries WHERE user_id = ?", user)
         jdbc.update("DELETE FROM sport_free_sign_entries WHERE user_id = ?", user)

@@ -71,7 +71,7 @@ is. Names since `V34__table_names.sql`:
 | Friends | `friendships` | a request or a friendship |
 | Schedule | `schedule_lessons`, `schedule_flows` | a lesson of the schedule a user uploaded; a schedule flow seen in it |
 | Sport catalog | `sport_lessons`, `sport_sections`, `sport_teachers`, `sport_time_slots`, `sport_buildings`, `sport_update_logs`, `sport_update_logs_new_lessons` | the shared My ITMO catalog and the log of its refreshes |
-| Sport bookings and queues | `sport_bookings`, `sport_auto_sign_entries`, `sport_free_sign_entries`, `sport_slot_subscriptions`, `sport_slot_occurrences` | a booking My ITMO confirmed, a queue entry, a section (a repeating slot) and its dates |
+| Sport bookings and queues | `sport_bookings`, `sport_auto_sign_entries`, `sport_free_sign_entries`, `sport_slot_subscriptions`, `sport_slot_occurrences`, `sport_attempts`, `sport_attempt_reports` | a booking My ITMO confirmed, a queue entry, a section (a repeating slot) and its dates, a reserved notification attempt and what a device reported about it |
 | Subject links | `subject_links`, `subject_link_revisions`, `subject_link_votes`, `subject_link_pins` | a link, its premoderated revisions, votes and the pinned one |
 | Teacher reviews | `teacher_reviews`, `teacher_review_revisions`, `teacher_review_votes`, `teacher_review_flows` | an own review, its revisions and votes, the flows sent with it |
 | Reviews project and AI | `external_teacher_reviews`, `external_teacher_review_votes`, `external_review_sync_state`, `teacher_summaries`, `teacher_summary_state` | a copied review and its votes, the sync state, an AI summary and the state of its job |
@@ -164,11 +164,13 @@ new, updated and skipped counts and an optional category (`AUTH`, `NETWORK`,
 or token. Missing lessons are never deleted because a response omits them.
 
 Daily cleanup at 04:15 Europe/Moscow removes logs older than the retention
-cutoff in batches:
+cutoff in batches, and at 04:25 the sport attempts reserved before theirs with
+their reports ([attempt reports](../contracts/sport-automation.md#attempt-reports)):
 
 | Property | Environment override | Default |
 |---|---|---|
 | `itmowidgets.retention.sport-update-log-days` | `SPORT_UPDATE_LOG_RETENTION_DAYS` | 90 |
+| `itmowidgets.retention.sport-attempt-days` | `SPORT_ATTEMPT_RETENTION_DAYS` | 30 |
 | `itmowidgets.retention.batch-size` | `TECHNICAL_LOG_RETENTION_BATCH_SIZE` | 1000 |
 
 The tracked Compose file does not forward these optional variables; add them

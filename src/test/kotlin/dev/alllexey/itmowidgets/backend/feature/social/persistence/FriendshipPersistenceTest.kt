@@ -28,6 +28,7 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.anyInt
+import org.mockito.ArgumentMatchers.anyMap
 import org.mockito.ArgumentMatchers.anyString
 import org.mockito.Mockito.*
 import org.springframework.beans.factory.annotation.Autowired
@@ -227,9 +228,9 @@ class FriendshipPersistenceTest @Autowired constructor(
             assertFalse(TransactionSynchronizationManager.isActualTransactionActive())
             assertEquals(RelationshipState.INCOMING, friends.relationship(second, first))
             null
-        }.`when`(fcm).sendDataMessage(anyString(), any<FcmTypedWrapper<Any?>>(), anyInt(), anyInstant())
+        }.`when`(fcm).sendDataMessage(anyString(), any<FcmTypedWrapper<Any?>>(), anyInt(), anyInstant(), anyMap())
         notificationExecutor.drain()
-        verify(fcm).sendDataMessage(anyString(), any<FcmTypedWrapper<Any?>>(), anyInt(), anyInstant())
+        verify(fcm).sendDataMessage(anyString(), any<FcmTypedWrapper<Any?>>(), anyInt(), anyInstant(), anyMap())
         assertEquals(
             mapOf(DailyCounterKey(DAY, PushOutcome.METRIC, "FRIENDSHIP_EVENT_PAYLOAD", PushOutcome.SENT.name) to 1L),
             counters.drain(),
