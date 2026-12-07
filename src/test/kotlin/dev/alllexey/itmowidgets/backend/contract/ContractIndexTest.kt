@@ -29,6 +29,7 @@ class ContractIndexTest {
                 "reportSportAttempt",
                 "reportSportAttemptAndroid",
                 "updateConsent",
+                "updateMyPrivacySettingsBirthday",
                 "createPairChallenge",
                 "claimPairChallenge",
                 "claimPairChallengeIdentity",

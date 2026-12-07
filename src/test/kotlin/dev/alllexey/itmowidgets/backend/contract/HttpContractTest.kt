@@ -433,7 +433,11 @@ class HttpContractTest @Autowired constructor(
             }),
             "updateMyPrivacySettings" to Case("/api/users/me/privacy", {
                 viewerResolves()
-                `when`(users.updatePrivacySettings(viewer, privacyRequest)).thenReturn(privacyRequest)
+                `when`(users.updatePrivacySettings(viewer, privacyRequest)).thenReturn(privacyUpdated)
+            }),
+            "updateMyPrivacySettingsBirthday" to Case("/api/users/me/privacy", {
+                viewerResolves()
+                `when`(users.updatePrivacySettings(viewer, privacyBirthdayRequest)).thenReturn(privacyBirthdayUpdated)
             }),
             "updateIdTokenData" to Case("/api/users/me/id-token", { viewerResolves() }, check = {
                 assertEquals(listOf(viewer, idToken.idToken), called(users, "updateDataFromIdToken"))

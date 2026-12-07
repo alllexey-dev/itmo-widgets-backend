@@ -83,6 +83,8 @@ class FriendshipNotificationPayloadService(
             FriendshipEvent.REQUEST_ACCEPTED -> RelationshipState.FRIENDS
         }
         if (friends.relationship(recipient.isu, actor.isu) != expected) return null
-        return FriendshipEventPayload(intent.event, privacy.userDataFor(recipient, actor), intent.occurredAt)
+        // The payload leaves through FCM and to agents: the birthday stays in the answers of the API.
+        val actorData = privacy.userDataFor(recipient, actor).copy(birthday = null)
+        return FriendshipEventPayload(intent.event, actorData, intent.occurredAt)
     }
 }

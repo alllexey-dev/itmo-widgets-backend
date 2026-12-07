@@ -5,6 +5,7 @@ import dev.alllexey.itmowidgets.backend.feature.users.model.User
 import dev.alllexey.itmowidgets.backend.feature.users.model.UserSettingsEntity
 import dev.alllexey.itmowidgets.backend.feature.users.persistence.UserRepository
 import dev.alllexey.itmowidgets.backend.feature.users.web.UserPrivacySettings
+import dev.alllexey.itmowidgets.backend.feature.users.web.UserPrivacyUpdate
 import dev.alllexey.itmowidgets.backend.platform.security.ItmoJwtVerifier
 import dev.alllexey.itmowidgets.backend.testing.TestClock
 import org.junit.jupiter.api.BeforeEach
@@ -34,31 +35,36 @@ class UserPrivacySettingsTest {
     @Test
     fun `new settings default both audiences to friends`() {
         assertEquals(
-            UserPrivacySettings(SharingVisibility.FRIENDS, SharingVisibility.FRIENDS, SharingVisibility.ALL),
+            UserPrivacySettings(SharingVisibility.FRIENDS, SharingVisibility.FRIENDS, SharingVisibility.ALL, null),
             service.privacySettings(user),
         )
     }
 
     @Test
     fun `enum update changes both independent settings`() {
-        val requested = UserPrivacySettings(SharingVisibility.ALL, SharingVisibility.NOBODY, SharingVisibility.ALL)
-        assertEquals(requested, service.updatePrivacySettings(user, requested))
+        val requested = UserPrivacyUpdate(SharingVisibility.ALL, SharingVisibility.NOBODY, SharingVisibility.ALL)
+        assertEquals(
+            UserPrivacySettings(SharingVisibility.ALL, SharingVisibility.NOBODY, SharingVisibility.ALL, null),
+            service.updatePrivacySettings(user, requested),
+        )
         assertEquals(SharingVisibility.ALL, user.settings.scheduleVisibility)
         assertEquals(SharingVisibility.NOBODY, user.settings.sportVisibility)
     }
 
     @Test
     fun `schedule and sport choices can be reversed independently`() {
-        service.updatePrivacySettings(user, UserPrivacySettings(SharingVisibility.ALL, SharingVisibility.NOBODY, SharingVisibility.ALL))
-        val requested = UserPrivacySettings(SharingVisibility.NOBODY, SharingVisibility.FRIENDS, SharingVisibility.ALL)
-        service.updatePrivacySettings(user, requested)
-        assertEquals(requested, service.privacySettings(user))
+        service.updatePrivacySettings(user, UserPrivacyUpdate(SharingVisibility.ALL, SharingVisibility.NOBODY, SharingVisibility.ALL))
+        service.updatePrivacySettings(user, UserPrivacyUpdate(SharingVisibility.NOBODY, SharingVisibility.FRIENDS, SharingVisibility.ALL))
+        assertEquals(
+            UserPrivacySettings(SharingVisibility.NOBODY, SharingVisibility.FRIENDS, SharingVisibility.ALL, null),
+            service.privacySettings(user),
+        )
     }
 
     @Test
     fun `updating privacy does not modify auto sign limit or settings identity`() {
         user.settings.autoSignLimit = 7
-        service.updatePrivacySettings(user, UserPrivacySettings(SharingVisibility.ALL, SharingVisibility.ALL, SharingVisibility.ALL))
+        service.updatePrivacySettings(user, UserPrivacyUpdate(SharingVisibility.ALL, SharingVisibility.ALL, SharingVisibility.ALL))
         assertEquals(7, user.settings.autoSignLimit)
         assertEquals(user.id, user.settings.userId)
     }

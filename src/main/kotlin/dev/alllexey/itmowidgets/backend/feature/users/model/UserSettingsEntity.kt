@@ -47,4 +47,10 @@ class UserSettingsEntity(
     @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "friends_visibility", nullable = false, length = 16, columnDefinition = "varchar(16)")
     var friendsVisibility: SharingVisibility = SharingVisibility.ALL,
+
+    /** FRIENDS or NOBODY, never ALL; null until the owner chooses, and hidden like NOBODY until then. */
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(name = "birthday_visibility", length = 16, columnDefinition = "varchar(16)")
+    var birthdayVisibility: SharingVisibility? = null,
 )

@@ -12,4 +12,9 @@ data class UserData(
     /** The ITMO.ID `family_name` and `given_name`, for initials; null until the owner uploads the id token. */
     val familyName: String? = null,
     val givenName: String? = null,
+    /**
+     * The day and month of birth as `MM-DD`, without the year: for the owner always, for an accepted friend when the
+     * owner shares it. Null when hidden, not chosen yet or not uploaded; the two are not told apart.
+     */
+    val birthday: String? = null,
 )

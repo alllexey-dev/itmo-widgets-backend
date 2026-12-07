@@ -60,7 +60,7 @@ class UserController(
     }
 
     @PutMapping("/me/privacy")
-    fun updateMyPrivacy(@RequestBody privacy: UserPrivacySettings, authentication: Authentication): ApiResponse<UserPrivacySettings> {
+    fun updateMyPrivacy(@RequestBody privacy: UserPrivacyUpdate, authentication: Authentication): ApiResponse<UserPrivacySettings> {
         val user = userService.findUserById(authentication.uuid())
         return ApiResponse.success(userService.updatePrivacySettings(user, privacy))
     }

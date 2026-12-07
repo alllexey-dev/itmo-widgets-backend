@@ -1,9 +1,12 @@
 package dev.alllexey.itmowidgets.backend.feature.users.service
 
+import dev.alllexey.itmowidgets.backend.feature.users.model.SharingVisibility
 import dev.alllexey.itmowidgets.backend.feature.users.model.User
 import dev.alllexey.itmowidgets.backend.feature.users.persistence.UserRepository
 import dev.alllexey.itmowidgets.backend.feature.users.web.UserPrivacySettings
+import dev.alllexey.itmowidgets.backend.feature.users.web.UserPrivacyUpdate
 import dev.alllexey.itmowidgets.backend.platform.error.BusinessRuleException
+import dev.alllexey.itmowidgets.backend.platform.error.InvalidRequestDataException
 import dev.alllexey.itmowidgets.backend.platform.error.NotFoundException
 import dev.alllexey.itmowidgets.backend.platform.security.ItmoJwtVerifier
 import dev.alllexey.itmowidgets.backend.platform.security.ItmoJwtVerifier.Companion.getClaimOrNull
@@ -11,6 +14,7 @@ import dev.alllexey.itmowidgets.backend.platform.security.ItmoJwtVerifier.Compan
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Instant
+import java.time.MonthDay
 import java.util.*
 
 @Service
@@ -37,16 +41,22 @@ class UserService(
         scheduleVisibility = user.settings.scheduleVisibility,
         sportVisibility = user.settings.sportVisibility,
         friendsVisibility = user.settings.friendsVisibility,
+        birthdayVisibility = user.settings.birthdayVisibility,
     )
 
     @Transactional
-    fun updatePrivacySettings(user: User, privacy: UserPrivacySettings): UserPrivacySettings {
+    fun updatePrivacySettings(user: User, privacy: UserPrivacyUpdate): UserPrivacySettings {
+        if (privacy.birthdayVisibility == SharingVisibility.ALL) {
+            throw InvalidRequestDataException("birthdayVisibility is FRIENDS or NOBODY")
+        }
         // Resolve inside this transaction: a caller may pass an entity detached from its read context.
         val managedUser = findUserById(user.id)
         managedUser.settings.apply {
             scheduleVisibility = privacy.scheduleVisibility
             sportVisibility = privacy.sportVisibility
             friendsVisibility = privacy.friendsVisibility
+            // Absent in apps that do not know the field: keep the owner's choice.
+            privacy.birthdayVisibility?.let { birthdayVisibility = it }
         }
         return privacySettings(managedUser)
     }
@@ -67,6 +77,7 @@ class UserService(
             ?: token.getClaimOrNull("name")?.asString()
         managedUser.email = token.getClaimOrNull("email")?.asString()
         managedUser.gender = token.getClaimOrNull("gender")?.asString()
+        managedUser.birthday = birthdayOf(token.getClaimOrNull("birthdate")?.asString())
         userGroupUpdater.updateGroups(managedUser, token)
         return token.getClaimOrNull("sid")?.asString()
     }
@@ -79,6 +90,15 @@ class UserService(
 
     fun findUserById(id: UUID): User = userRepository.findById(id)
         .orElseThrow { NotFoundException("User not found with ID: $id") }
+}
+
+private val BIRTHDATE = Regex("""\d{4}-(\d{2})-(\d{2})""")
+
+/** `MM-DD` of ITMO.ID's `birthdate` (`YYYY-MM-DD`); the year is dropped here and never stored. Null for anything else. */
+internal fun birthdayOf(birthdate: String?): String? {
+    val (month, day) = BIRTHDATE.matchEntire(birthdate?.trim() ?: return null)?.destructured ?: return null
+    // MonthDay accepts 02-29 and refuses 02-30 or month 13.
+    return runCatching { MonthDay.of(month.toInt(), day.toInt()) }.getOrNull()?.let { "$month-$day" }
 }
 
 private fun personName(familyName: String?, givenName: String?): String? =

@@ -16,7 +16,7 @@ nothing.
 
 | Data | Tables |
 |---|---|
-| Identity from the ITMO.ID token | `users` (ISU, name, family and given name, picture, email, gender), `user_study_groups` |
+| Identity from the ITMO.ID token | `users` (ISU, name, family and given name, picture, email, gender, day and month of birth), `user_study_groups` |
 | Settings and roles | `user_settings`, `user_roles`, `user_restrictions` |
 | Devices | `push_devices` (FCM token, device name, install id, last reported app build) |
 | Connected clients | `connections` (agents, MCP servers and web: token hashes, names, scopes, ITMO.ID session ids), `connection_pair_challenges` (opened by the account or renewing its connections), `connection_users` (event sequence, the inert agent beta grant), `connection_events` |

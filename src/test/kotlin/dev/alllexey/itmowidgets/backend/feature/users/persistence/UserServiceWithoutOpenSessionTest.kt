@@ -98,6 +98,28 @@ class UserServiceWithoutOpenSessionTest @Autowired constructor(private val servi
         assertEquals(mapOf("name" to "Синтетический Тест", "family_name" to "Синтетический", "given_name" to "Тест"), row)
     }
 
+    @Test
+    fun `the birthday is the day and month of the ID token's birthdate and a token without it clears it`() {
+        fun upload(birthdate: String?) {
+            val builder = JWT.create().withClaim("isu", ISU).withClaim("name", "Synthetic after")
+            val token = JWT.decode((if (birthdate == null) builder else builder.withClaim("birthdate", birthdate)).sign(Algorithm.none()))
+            `when`(itmoJwtVerifier.verifyAndDecode("synthetic-id-token")).thenReturn(token)
+            `when`(groupService.groupIdsByIdToken(any() ?: token)).thenReturn(null)
+            service.updateDataFromIdToken(service.findUserById(id), "synthetic-id-token")
+        }
+
+        fun stored() = jdbc.queryForObject("SELECT birthday FROM users WHERE id = ?", String::class.java, id)
+
+        upload("2004-02-29")
+        assertEquals("02-29", stored())
+        upload("not a date")
+        assertEquals(null, stored())
+        upload("1999-12-07")
+        assertEquals("12-07", stored())
+        upload(null)
+        assertEquals(null, stored())
+    }
+
     private companion object {
         const val ISU = 961101
     }
