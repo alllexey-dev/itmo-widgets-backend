@@ -16,7 +16,7 @@ import dev.alllexey.itmowidgets.backend.feature.sport.service.SportUpdateService
 import dev.alllexey.itmowidgets.backend.feature.users.model.SharingVisibility
 import dev.alllexey.itmowidgets.backend.feature.users.service.UserRegistrationService
 import dev.alllexey.itmowidgets.backend.feature.users.service.UserService
-import dev.alllexey.itmowidgets.backend.feature.users.web.UserPrivacySettings
+import dev.alllexey.itmowidgets.backend.feature.users.web.UserPrivacyUpdate
 import dev.alllexey.itmowidgets.backend.platform.migration.MigrationScripts
 import dev.alllexey.itmowidgets.backend.platform.security.ClientCookie
 import dev.alllexey.itmowidgets.backend.platform.security.ItmoJwtVerifier
@@ -124,7 +124,7 @@ class BackendStartupTest {
             ownerId = owner.id
             context.getBean(UserService::class.java).updatePrivacySettings(
                 owner,
-                UserPrivacySettings(SharingVisibility.NOBODY, SharingVisibility.ALL, SharingVisibility.ALL),
+                UserPrivacyUpdate(SharingVisibility.NOBODY, SharingVisibility.ALL, SharingVisibility.ALL),
             )
             context.getBean(JdbcTemplate::class.java).update(
                 "UPDATE user_settings SET auto_sign_limit = 7 WHERE user_id = ?",
@@ -221,7 +221,10 @@ class BackendStartupTest {
                 assertEquals(200, response.statusCode())
                 val body = context.getBean(ObjectMapper::class.java).readTree(response.body())
                 assertTrue(body.get("success").asBoolean())
-                assertEquals(setOf("scheduleVisibility", "sportVisibility", "friendsVisibility"), body.get("data").propertyNames().toSet())
+                assertEquals(
+                    setOf("scheduleVisibility", "sportVisibility", "friendsVisibility", "birthdayVisibility"),
+                    body.get("data").propertyNames().toSet(),
+                )
                 assertEquals(1L, users())
                 assertEquals(
                     1,

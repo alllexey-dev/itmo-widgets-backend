@@ -45,7 +45,7 @@ class FcmContractTest {
     private val payloads: Map<String, Any> = mapOf(
         "FRIENDSHIP_EVENT_PAYLOAD" to FriendshipEventPayload(
             FriendshipEvent.REQUEST_RECEIVED,
-            ContractSamples.friendData,
+            ContractSamples.friendData.copy(birthday = null),
             OffsetDateTime.parse("2026-10-05T12:00:00+03:00"),
         ),
         "SPORT_AUTO_SIGN_LESSONS_PAYLOAD" to SportAutoSignLessonsPayload(ContractSamples.fcmLessons),

@@ -303,7 +303,7 @@ class ModerationControllerSecurityTest @Autowired constructor(
         assertEquals(case.targetId.toString(), described["revision"]["id"].stringValue())
         assertEquals(setOf("approved", "rejected", "dismissedReports", "activeRestrictions"), described["submitterHistory"].keys())
         assertEquals(
-            setOf("isu", "name", "pictureUrl", "groups", "capabilities", "gender", "familyName", "givenName"),
+            setOf("isu", "name", "pictureUrl", "groups", "capabilities", "gender", "familyName", "givenName", "birthday"),
             described["author"].keys(),
         )
         assertTrue(described["link"].has("isMine"))

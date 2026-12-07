@@ -48,7 +48,12 @@ class UserPrivacyService(private val friendService: FriendService) {
         gender = owner.gender,
         familyName = owner.familyName,
         givenName = owner.givenName,
+        birthday = owner.birthday?.takeIf { canViewBirthday(viewer, owner, friends) },
     )
+
+    /** The birthday audience has no ALL and starts unchosen: only the owner, or a friend after the owner said FRIENDS. */
+    private fun canViewBirthday(viewer: User, owner: User, friends: Lazy<Boolean>): Boolean =
+        viewer.id == owner.id || (owner.settings.birthdayVisibility == SharingVisibility.FRIENDS && friends.value)
 
     private fun friendship(viewer: User, owner: User): Lazy<Boolean> = lazy { friendService.areFriends(viewer.isu, owner.isu) }
 

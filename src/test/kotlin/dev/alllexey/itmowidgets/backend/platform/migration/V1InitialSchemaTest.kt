@@ -85,7 +85,14 @@ class V1InitialSchemaTest : MigrationTestBase() {
                 ).use {
                     val columns = buildSet { while (it.next()) add(it.getString(1)) }
                     assertEquals(
-                        setOf("user_id", "auto_sign_limit", "schedule_visibility", "sport_visibility", "friends_visibility"),
+                        setOf(
+                            "user_id",
+                            "auto_sign_limit",
+                            "schedule_visibility",
+                            "sport_visibility",
+                            "friends_visibility",
+                            "birthday_visibility",
+                        ),
                         columns,
                     )
                 }

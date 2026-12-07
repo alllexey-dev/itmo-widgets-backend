@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- Birthdays, with `V43__user_birthday.sql`: `PUT /api/users/me/id-token` stores
+  the day and month of the id token's `birthdate` as `users.birthday` (`MM-DD`;
+  the year is never stored). `UserData` has the new optional `birthday`, set
+  for the owner and for accepted friends of an owner who chose to share it,
+  `null` otherwise. `UserPrivacySettings` has the new optional
+  `birthdayVisibility` (`FRIENDS`, `NOBODY`, `null` until the owner chooses,
+  which hides it): absent or `null` on `PUT /api/users/me/privacy` keeps the
+  stored value, so released apps change nothing, and `ALL` is 400
+  `invalid_request_data`. No account shares a birthday before its owner chose
+  to ([privacy](docs/contracts/privacy.md#birthday)), and a friendship push or
+  agent event carries the person without it, so the FCM payload does not
+  change. Operators: the store
+  declarations and the privacy policy name the date of birth before this
+  reaches production. In the OpenAPI document the body of the PUT is now
+  `UserPrivacyUpdate`; the JSON released apps send is unchanged. Contract
+  change: `openapi`, `myPrivacySettings`, `updateMyPrivacySettings`, the new
+  `updateMyPrivacySettingsBirthday` and `UserPrivacySettingsBirthday`,
+  `myUserData`, and every fixture with a `UserData`.
 - Sport attempt reports name the FCM priority, with
   `V42__sport_attempt_priority.sql`: `SportAttemptReportRequest` takes the
   optional `priority` (what the message arrived with) and `originalPriority`

@@ -27,6 +27,7 @@ object ContractRequests {
             "LessonSyncRequest" to sample(lessonSync),
             "UserLookupRequest" to sample(lookupRequest),
             "UserPrivacySettings" to sample(privacyRequest),
+            "UserPrivacySettingsBirthday" to sample(privacyBirthdayRequest),
             "SportLessonIds" to sample(sportLessonIds),
             "SportAttemptReportRequest" to sample(attemptReport),
             "SportAttemptReportRequestAndroid" to sample(attemptReportAndroid),

@@ -8,7 +8,9 @@ import dev.alllexey.itmowidgets.backend.feature.users.service.UserGroupUpdater
 import dev.alllexey.itmowidgets.backend.feature.users.service.UserRegistrationService
 import dev.alllexey.itmowidgets.backend.feature.users.service.UserService
 import dev.alllexey.itmowidgets.backend.feature.users.web.UserPrivacySettings
+import dev.alllexey.itmowidgets.backend.feature.users.web.UserPrivacyUpdate
 import dev.alllexey.itmowidgets.backend.platform.PostgreSqlRepositoryTest
+import dev.alllexey.itmowidgets.backend.platform.error.InvalidRequestDataException
 import dev.alllexey.itmowidgets.backend.platform.security.ItmoJwtVerifier
 import dev.alllexey.itmowidgets.backend.testing.TestClock
 import org.junit.jupiter.api.Test
@@ -18,6 +20,7 @@ import org.springframework.context.annotation.Import
 import org.springframework.test.context.bean.override.mockito.MockitoBean
 import java.util.UUID
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 
 @Import(UserService::class, UserGroupUpdater::class, UserRegistrationService::class)
@@ -37,8 +40,11 @@ class UserPrivacyPersistenceTest @Autowired constructor(
         }
         em.persistAndFlush(owner)
         em.clear()
-        val requested = UserPrivacySettings(SharingVisibility.ALL, SharingVisibility.FRIENDS, SharingVisibility.NOBODY)
-        assertEquals(requested, service.updatePrivacySettings(owner, requested))
+        val requested = UserPrivacyUpdate(SharingVisibility.ALL, SharingVisibility.FRIENDS, SharingVisibility.NOBODY)
+        assertEquals(
+            UserPrivacySettings(SharingVisibility.ALL, SharingVisibility.FRIENDS, SharingVisibility.NOBODY, null),
+            service.updatePrivacySettings(owner, requested),
+        )
         em.flush()
         em.clear()
         val persisted = em.find(User::class.java, owner.id)!!.settings
@@ -46,6 +52,47 @@ class UserPrivacyPersistenceTest @Autowired constructor(
         assertEquals(SharingVisibility.FRIENDS, persisted.sportVisibility)
         assertEquals(SharingVisibility.NOBODY, persisted.friendsVisibility)
         assertEquals(owner.id, persisted.userId)
+    }
+
+    @Test
+    fun `the birthday audience starts unchosen, keeps its value when absent and never takes ALL`() {
+        val owner = User(isu = 100005, pictureUrl = null, name = "Synthetic user", createdAt = TestClock.now()).apply {
+            settings = UserSettingsEntity(user = this)
+        }
+        em.persistAndFlush(owner)
+        em.clear()
+        fun stored(): SharingVisibility? {
+            em.flush()
+            em.clear()
+            return em.find(User::class.java, owner.id)!!.settings.birthdayVisibility
+        }
+        val three = UserPrivacyUpdate(SharingVisibility.ALL, SharingVisibility.FRIENDS, SharingVisibility.NOBODY)
+        assertNull(service.privacySettings(em.find(User::class.java, owner.id)!!).birthdayVisibility)
+
+        // An app that does not know the field sends three values: nothing is chosen for the owner.
+        assertNull(service.updatePrivacySettings(owner, three).birthdayVisibility)
+        assertNull(stored())
+
+        val shared = three.copy(birthdayVisibility = SharingVisibility.FRIENDS)
+        assertEquals(SharingVisibility.FRIENDS, service.updatePrivacySettings(owner, shared).birthdayVisibility)
+        assertEquals(SharingVisibility.FRIENDS, stored())
+        assertEquals(SharingVisibility.FRIENDS, service.updatePrivacySettings(owner, three).birthdayVisibility)
+        assertEquals(SharingVisibility.FRIENDS, stored())
+
+        assertFailsWith<InvalidRequestDataException> {
+            service.updatePrivacySettings(
+                owner,
+                three.copy(scheduleVisibility = SharingVisibility.NOBODY, birthdayVisibility = SharingVisibility.ALL),
+            )
+        }
+        em.clear()
+        val kept = em.find(User::class.java, owner.id)!!.settings
+        assertEquals(SharingVisibility.FRIENDS, kept.birthdayVisibility)
+        assertEquals(SharingVisibility.ALL, kept.scheduleVisibility)
+
+        val hidden = three.copy(birthdayVisibility = SharingVisibility.NOBODY)
+        assertEquals(SharingVisibility.NOBODY, service.updatePrivacySettings(owner, hidden).birthdayVisibility)
+        assertEquals(SharingVisibility.NOBODY, stored())
     }
 
     @Test
@@ -57,6 +104,7 @@ class UserPrivacyPersistenceTest @Autowired constructor(
         assertEquals(SharingVisibility.FRIENDS, settings.scheduleVisibility)
         assertEquals(SharingVisibility.FRIENDS, settings.sportVisibility)
         assertEquals(SharingVisibility.ALL, settings.friendsVisibility)
+        assertNull(settings.birthdayVisibility)
         assertEquals(id, settings.userId)
         assertEquals(0, users.insertSettingsIgnore(id))
     }

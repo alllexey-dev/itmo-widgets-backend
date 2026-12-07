@@ -56,6 +56,21 @@ class FriendshipNotificationServiceTest {
     }
 
     @Test
+    fun `a push never carries the birthday a friend shares`() {
+        val intent = fixture(FriendshipEvent.REQUEST_ACCEPTED)
+        actor.birthday = "03-12"
+        actor.settings = UserSettingsEntity(actor)
+        actor.settings.birthdayVisibility = SharingVisibility.FRIENDS
+        `when`(friends.areFriends(recipient.isu, actor.isu)).thenReturn(true)
+        assertEquals("03-12", UserPrivacyService(friends).userDataFor(recipient, actor).birthday)
+
+        val payload = assertNotNull(payloads.currentPayload(intent))
+
+        assertNull(payload.user.birthday)
+        assertEquals(actor.isu, payload.user.isu)
+    }
+
+    @Test
     fun `an agent live for friends gets the same payload as an event next to the push`() {
         val intent = fixture(FriendshipEvent.REQUEST_ACCEPTED)
         actor.settings = UserSettingsEntity(actor)

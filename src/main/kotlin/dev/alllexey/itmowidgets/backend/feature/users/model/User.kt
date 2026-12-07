@@ -36,6 +36,13 @@ class User(
     @Column(columnDefinition = "TEXT")
     var gender: String? = null,
 
+    /**
+     * The day and month of the id token's `birthdate` as `MM-DD`; the year is never stored. In `UserData` only for
+     * the owner and, when the owner chose so, accepted friends.
+     */
+    @Column(length = 5, columnDefinition = "varchar(5)")
+    var birthday: String? = null,
+
     @ManyToMany(fetch = FetchType.LAZY)
     @JoinTable(
         name = "user_study_groups",

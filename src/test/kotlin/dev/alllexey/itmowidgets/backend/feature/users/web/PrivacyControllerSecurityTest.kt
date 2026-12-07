@@ -247,8 +247,9 @@ class PrivacyControllerSecurityTest @Autowired constructor(private val mvc: Mock
     @ParameterizedTest
     @MethodSource("privacyPairs")
     fun `own privacy round trip has two independent enums`(schedule: SharingVisibility, sport: SharingVisibility) {
-        val privacy = UserPrivacySettings(schedule, sport, SharingVisibility.ALL)
-        `when`(users.updatePrivacySettings(viewer, privacy)).thenReturn(privacy)
+        val privacy = UserPrivacySettings(schedule, sport, SharingVisibility.ALL, null)
+        val update = UserPrivacyUpdate(schedule, sport, SharingVisibility.ALL)
+        `when`(users.updatePrivacySettings(viewer, update)).thenReturn(privacy)
         `when`(users.privacySettings(viewer)).thenReturn(privacy)
         mvc.perform(
             put("/api/users/me/privacy").with(user(viewer.id.toString())).contentType(MediaType.APPLICATION_JSON)
@@ -261,7 +262,7 @@ class PrivacyControllerSecurityTest @Autowired constructor(private val mvc: Mock
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data.scheduleVisibility").value(schedule.name))
             .andExpect(jsonPath("$.data.sportVisibility").value(sport.name))
-        verify(users).updatePrivacySettings(viewer, privacy)
+        verify(users).updatePrivacySettings(viewer, update)
     }
 
     @Test
@@ -302,8 +303,9 @@ class PrivacyControllerSecurityTest @Autowired constructor(private val mvc: Mock
     @ParameterizedTest
     @EnumSource(SharingVisibility::class)
     fun `friends privacy round trips independently`(audience: SharingVisibility) {
-        val privacy = UserPrivacySettings(SharingVisibility.NOBODY, SharingVisibility.FRIENDS, audience)
-        `when`(users.updatePrivacySettings(viewer, privacy)).thenReturn(privacy)
+        val privacy = UserPrivacySettings(SharingVisibility.NOBODY, SharingVisibility.FRIENDS, audience, null)
+        `when`(users.updatePrivacySettings(viewer, UserPrivacyUpdate(SharingVisibility.NOBODY, SharingVisibility.FRIENDS, audience)))
+            .thenReturn(privacy)
         `when`(users.privacySettings(viewer)).thenReturn(privacy)
         mvc.perform(
             put("/api/users/me/privacy").with(user(viewer.id.toString())).contentType(MediaType.APPLICATION_JSON)
@@ -326,6 +328,76 @@ class PrivacyControllerSecurityTest @Autowired constructor(private val mvc: Mock
         verifyNoInteractions(users)
     }
 
+    @ParameterizedTest
+    @MethodSource("birthdayCases")
+    fun `a birthday reaches only its owner and friends the owner chose to share it with`(audience: SharingVisibility?, relation: Relation) {
+        val owner = (if (relation == Relation.SELF) viewer else person(200002, SharingVisibility.ALL)).apply {
+            birthday = "02-29"
+            settings.birthdayVisibility = audience
+        }
+        `when`(users.findUserByIsu(owner.isu)).thenReturn(owner)
+        `when`(friends.areFriends(viewer.isu, owner.isu)).thenReturn(relation == Relation.FRIEND)
+        `when`(friends.relation(viewer.isu, owner.isu)).thenReturn(FriendService.Relation(RelationshipState.NONE, null))
+        // ALL is never stored (the service and the column refuse it); even so it opens nothing.
+        val visible = relation == Relation.SELF || (audience == SharingVisibility.FRIENDS && relation == Relation.FRIEND)
+        mvc.perform(get("/api/users/${owner.isu}").with(user(viewer.id.toString())))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.user.birthday").value(if (visible) "02-29" else null))
+            .andExpect(jsonPath("$.data.user.birthdayVisibility").doesNotExist())
+            .andExpect(jsonPath("$.data.user.capabilities.birthdayVisibility").doesNotExist())
+    }
+
+    @Test
+    fun `own user data carries the birthday whatever the audience and null before the id token`() {
+        mvc.perform(get("/api/users/me/data").with(user(viewer.id.toString())))
+            .andExpect(status().isOk).andExpect(jsonPath("$.data.birthday").value(null as Any?))
+        viewer.birthday = "12-07"
+        viewer.settings.birthdayVisibility = SharingVisibility.NOBODY
+        mvc.perform(get("/api/users/me/data").with(user(viewer.id.toString())))
+            .andExpect(status().isOk).andExpect(jsonPath("$.data.birthday").value("12-07"))
+    }
+
+    @Test
+    fun `the birthday audience is optional on the wire and null until chosen`() {
+        val three = UserPrivacyUpdate(SharingVisibility.NOBODY, SharingVisibility.FRIENDS, SharingVisibility.ALL)
+        val unchosen = UserPrivacySettings(SharingVisibility.NOBODY, SharingVisibility.FRIENDS, SharingVisibility.ALL, null)
+        `when`(users.updatePrivacySettings(viewer, three)).thenReturn(unchosen)
+        `when`(users.privacySettings(viewer)).thenReturn(unchosen)
+        for (field in listOf("", ",\"birthdayVisibility\":null")) {
+            mvc.perform(
+                put("/api/users/me/privacy").with(user(viewer.id.toString())).contentType(MediaType.APPLICATION_JSON)
+                    .content("""{"scheduleVisibility":"NOBODY","sportVisibility":"FRIENDS","friendsVisibility":"ALL"$field}"""),
+            )
+                .andExpect(status().isOk)
+                .andExpect(jsonPath("$.data.birthdayVisibility").value(null as Any?))
+                .andExpect(jsonPath("$.data", org.hamcrest.Matchers.hasKey("birthdayVisibility")))
+        }
+        mvc.perform(get("/api/users/me/privacy").with(user(viewer.id.toString())))
+            .andExpect(jsonPath("$.data", org.hamcrest.Matchers.hasKey("birthdayVisibility")))
+
+        val chosen = three.copy(birthdayVisibility = SharingVisibility.FRIENDS)
+        `when`(users.updatePrivacySettings(viewer, chosen)).thenReturn(unchosen.copy(birthdayVisibility = SharingVisibility.FRIENDS))
+        mvc.perform(
+            put("/api/users/me/privacy").with(user(viewer.id.toString())).contentType(MediaType.APPLICATION_JSON).content(
+                """{"scheduleVisibility":"NOBODY","sportVisibility":"FRIENDS","friendsVisibility":"ALL","birthdayVisibility":"FRIENDS"}""",
+            ),
+        )
+            .andExpect(status().isOk).andExpect(jsonPath("$.data.birthdayVisibility").value("FRIENDS"))
+        verify(users).updatePrivacySettings(viewer, chosen)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["\"UNKNOWN\"", "\"friends\"", "true", "0", "[]"])
+    fun `an invalid birthday audience fails closed without changing settings`(value: String) {
+        mvc.perform(
+            put("/api/users/me/privacy").with(user(viewer.id.toString())).contentType(MediaType.APPLICATION_JSON).content(
+                """{"scheduleVisibility":"ALL","sportVisibility":"ALL","friendsVisibility":"ALL","birthdayVisibility":$value}""",
+            ),
+        )
+            .andExpect(status().isBadRequest)
+        verifyNoInteractions(users)
+    }
+
     enum class Relation { SELF, FRIEND, STRANGER }
 
     companion object {
@@ -343,6 +415,10 @@ class PrivacyControllerSecurityTest @Autowired constructor(private val mvc: Mock
 
         @JvmStatic fun accessCases(): Stream<Arguments> = SharingVisibility.entries.flatMap { visibility ->
             Relation.entries.map { relation -> Arguments.of(visibility, relation) }
+        }.stream()
+
+        @JvmStatic fun birthdayCases(): Stream<Arguments> = (SharingVisibility.entries + null).flatMap { audience ->
+            Relation.entries.map { relation -> Arguments.of(audience, relation) }
         }.stream()
 
         @JvmStatic fun privacyPairs(): Stream<Arguments> = SharingVisibility.entries.flatMap { schedule ->

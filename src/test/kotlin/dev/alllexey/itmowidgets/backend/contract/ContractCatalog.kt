@@ -189,6 +189,7 @@ object ContractCatalog {
         ),
 
         Route("users", "updateConsent", PUT, "/api/users/me/consent", NOT_IN_CORE),
+        Route("users", "updateMyPrivacySettingsBirthday", PUT, "/api/users/me/privacy", NOT_IN_CORE, "UserPrivacySettingsBirthday"),
         Route("connections", "createPairChallenge", POST, "/api/pair/challenges", NOT_IN_CORE),
         Route("connections", "claimPairChallenge", POST, "/api/pair/challenges/{challengeId}/claim", NOT_IN_CORE),
         Route("connections", "claimPairChallengeIdentity", POST, "/api/pair/challenges/{challengeId}/claim", NOT_IN_CORE),
@@ -277,6 +278,7 @@ object ContractCatalog {
         Request("LessonSyncRequest", CORE_120),
         Request("UserLookupRequest", CORE_120),
         Request("UserPrivacySettings", CORE_120),
+        Request("UserPrivacySettingsBirthday", NOT_IN_CORE),
         Request("SportLessonIds", CORE_120),
         Request("SportFreeSignRequest", CORE_120),
         Request("SportAutoSignRequest", CORE_120),

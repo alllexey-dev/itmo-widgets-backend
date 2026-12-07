@@ -2,7 +2,7 @@ package dev.alllexey.itmowidgets.backend.platform.config
 
 import dev.alllexey.itmowidgets.backend.feature.schedule.web.LessonSyncRequest
 import dev.alllexey.itmowidgets.backend.feature.users.model.SharingVisibility
-import dev.alllexey.itmowidgets.backend.feature.users.web.UserPrivacySettings
+import dev.alllexey.itmowidgets.backend.feature.users.web.UserPrivacyUpdate
 import org.junit.jupiter.api.Test
 import org.springframework.boot.autoconfigure.AutoConfigurations
 import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration
@@ -19,9 +19,9 @@ class JacksonConfigTest {
     @Test
     fun `content after the request body is ignored`() {
         withJackson.withUserConfiguration(JacksonConfig::class.java).run { context ->
-            val settings = context.getBean(JsonMapper::class.java).readValue(PRIVACY_WITH_TRAILER, UserPrivacySettings::class.java)
+            val settings = context.getBean(JsonMapper::class.java).readValue(PRIVACY_WITH_TRAILER, UserPrivacyUpdate::class.java)
 
-            assertEquals(UserPrivacySettings(SharingVisibility.FRIENDS, SharingVisibility.ALL, SharingVisibility.NOBODY), settings)
+            assertEquals(UserPrivacyUpdate(SharingVisibility.FRIENDS, SharingVisibility.ALL, SharingVisibility.NOBODY), settings)
         }
     }
 
@@ -39,7 +39,7 @@ class JacksonConfigTest {
         withJackson.run { context ->
             val mapper = context.getBean(JsonMapper::class.java)
 
-            assertFailsWith<MismatchedInputException> { mapper.readValue(PRIVACY_WITH_TRAILER, UserPrivacySettings::class.java) }
+            assertFailsWith<MismatchedInputException> { mapper.readValue(PRIVACY_WITH_TRAILER, UserPrivacyUpdate::class.java) }
             assertFailsWith<MismatchedInputException> { mapper.readValue(LESSON_WITH_NULL_TYPE_ID, LessonSyncRequest::class.java) }
         }
     }

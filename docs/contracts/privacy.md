@@ -8,6 +8,8 @@ Every user owns three independent audiences: schedule, sport and friends:
 - `FRIENDS` — accepted mutual friends only; the schedule and sport default;
 - `NOBODY` — the owner only. Self reads always succeed.
 
+The birthday has a fourth, narrower audience: see [Birthday](#birthday).
+
 There is no reciprocity and no block model yet. A rejected or cancelled friend
 request is not a block; a future block model must be checked before granting
 either `ALL` or `FRIENDS` access.
@@ -15,12 +17,43 @@ either `ALL` or `FRIENDS` access.
 ## Own settings
 
 - `GET /api/users/me/privacy` → `ApiResponse<UserPrivacySettings>` with
-  `scheduleVisibility`, `sportVisibility` and `friendsVisibility`.
-- `PUT /api/users/me/privacy` requires all three fields with exact enum strings and
-  returns the updated settings. Missing, null or unknown values produce HTTP 400
-  without changing anything.
+  `scheduleVisibility`, `sportVisibility`, `friendsVisibility` and
+  `birthdayVisibility`.
+- `PUT /api/users/me/privacy` takes `UserPrivacyUpdate`: it requires the first
+  three fields with exact enum strings and returns the updated
+  `UserPrivacySettings`. Missing, null or unknown values
+  produce HTTP 400 without changing anything. `birthdayVisibility` is optional
+  ([Birthday](#birthday)).
 
 Raw audiences are returned only here, never in another user's data.
+
+## Birthday
+
+`PUT /api/users/me/id-token` stores the day and month of the id token's
+`birthdate` claim (`YYYY-MM-DD` at ITMO.ID) as `MM-DD`. The year is dropped
+before anything is stored and appears in no response, log or statistic; a
+claim that is not a calendar day, or a token without it, clears the value.
+29 February is kept as `02-29`.
+
+- `UserData.birthday` is that `MM-DD` string for the owner always, and for an
+  accepted friend when the owner chose `FRIENDS`. In every other case it is
+  `null`: hidden, not chosen yet and not uploaded are not told apart, and no
+  capability says which.
+- `UserPrivacySettings.birthdayVisibility` is `FRIENDS`, `NOBODY` or `null`.
+  `null` is the state of every account until its owner chooses: nothing is
+  shared, and a client may ask the owner once. There is no `ALL` and no
+  default that shares: an account never shows a birthday its owner did not
+  agree to show.
+- On `PUT /api/users/me/privacy` the field is optional. Absent or `null` keeps
+  the stored value, so an app that does not know the field never changes it;
+  `FRIENDS` and `NOBODY` store the choice; `ALL` is 400
+  `invalid_request_data` and an unknown value 400 `invalid_request`, both
+  without changing any audience. A choice cannot be returned to `null`.
+
+Clients show the day and month only and compute "today" and "tomorrow"
+themselves; Backend sends no birthday notification. A push or an agent event
+about a friendship carries the person without `birthday`, so the value never
+passes through FCM.
 
 ## Viewer capabilities
 
@@ -65,7 +98,9 @@ Enforcement points:
 deleting a user deletes the settings, never the reverse. The persisted choices
 are the required `VARCHAR(16)` columns `schedule_visibility` and
 `sport_visibility`, defaulting to `FRIENDS` in SQL and Kotlin. V3 adds
-`friends_visibility`, defaulting to `ALL`, with a required enum check.
+`friends_visibility`, defaulting to `ALL`, with a required enum check. V43 adds
+the nullable `birthday_visibility` (`FRIENDS` or `NOBODY` by a check, no
+default) and `users.birthday`, a nullable `varchar(5)` checked to be `MM-DD`.
 
 Every bearer request resolves its caller read-first: one `SELECT` of the user
 id joined with its settings row. Only on a miss does registration run, in one

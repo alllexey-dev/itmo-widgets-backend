@@ -108,6 +108,7 @@ import dev.alllexey.itmowidgets.backend.feature.users.web.UserData
 import dev.alllexey.itmowidgets.backend.feature.users.web.UserLookupRequest
 import dev.alllexey.itmowidgets.backend.feature.users.web.UserLookupResponse
 import dev.alllexey.itmowidgets.backend.feature.users.web.UserPrivacySettings
+import dev.alllexey.itmowidgets.backend.feature.users.web.UserPrivacyUpdate
 import dev.alllexey.itmowidgets.backend.feature.users.web.UserProfile
 import dev.alllexey.itmowidgets.backend.testing.TestClients
 import dev.alllexey.itmowidgets.backend.testing.TestKeys
@@ -212,7 +213,7 @@ object ContractSamples {
 
     private val groups = listOf(GroupData("К3240", 2, "ФИТИП"), GroupData("К3240c", 2, "ФИТИП"))
 
-    fun userData(isu: Int, name: String, caps: UserCapabilities, picture: Boolean = true) = UserData(
+    fun userData(isu: Int, name: String, caps: UserCapabilities, picture: Boolean = true, birthday: String? = null) = UserData(
         isu = isu,
         name = name,
         pictureUrl = if (picture) "https://example.org/avatars/$isu.jpg" else null,
@@ -221,14 +222,15 @@ object ContractSamples {
         gender = if (picture) "female" else null,
         familyName = if (picture) name.substringBefore(' ') else null,
         givenName = if (picture) name.substringAfter(' ') else null,
+        birthday = birthday,
     )
 
     private val all = UserCapabilities(canViewSchedule = true, canViewSport = true, canViewFriends = true)
     private val some = UserCapabilities(canViewSchedule = true, canViewSport = false, canViewFriends = true)
     private val none = UserCapabilities(canViewSchedule = false, canViewSport = false, canViewFriends = false)
 
-    val me = userData(VIEWER_ISU, "Студент Тестовый", all)
-    val friendData = userData(FRIEND_ISU, "Друг Первый", all)
+    val me = userData(VIEWER_ISU, "Студент Тестовый", all, birthday = "03-12")
+    val friendData = userData(FRIEND_ISU, "Друг Первый", all, birthday = "02-29")
     private val second = userData(100003, "Друг Второй", some, picture = false)
     private val third = userData(100004, "Однокурсник Третий", none)
     private val fourth = userData(100005, "Однокурсник Четвёртый", some)
@@ -261,8 +263,14 @@ object ContractSamples {
         ),
     )
 
-    val privacy = UserPrivacySettings(SharingVisibility.FRIENDS, SharingVisibility.ALL, SharingVisibility.NOBODY)
-    val privacyRequest = UserPrivacySettings(SharingVisibility.ALL, SharingVisibility.NOBODY, SharingVisibility.FRIENDS)
+    /** An owner who has not chosen the birthday audience yet. */
+    val privacy = UserPrivacySettings(SharingVisibility.FRIENDS, SharingVisibility.ALL, SharingVisibility.NOBODY, null)
+
+    /** What released apps send: three audiences, no birthday field. */
+    val privacyRequest = UserPrivacyUpdate(SharingVisibility.ALL, SharingVisibility.NOBODY, SharingVisibility.FRIENDS)
+    val privacyUpdated = UserPrivacySettings(SharingVisibility.ALL, SharingVisibility.NOBODY, SharingVisibility.FRIENDS, null)
+    val privacyBirthdayRequest = privacyRequest.copy(birthdayVisibility = SharingVisibility.FRIENDS)
+    val privacyBirthdayUpdated = privacyUpdated.copy(birthdayVisibility = SharingVisibility.FRIENDS)
 
     val restrictions = listOf(
         UserRestriction(
