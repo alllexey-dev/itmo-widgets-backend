@@ -376,7 +376,10 @@ answer in time), `auth` (the My ITMO session could not be refreshed),
 `myitmo_error` (My ITMO answered with an unexpected error), `lesson_ended`,
 `signed_out`, `other_account` (`recipient_isu` is not the signed-in user),
 `opt_out` (the user turned sport pushes or auto-sign off), `malformed` (the push
-could not be read). A client may send another code; Backend stores it.
+could not be read), `already_booked` (with `SKIPPED`: My ITMO refused the
+lesson, but the student's personal calendar has it already, booked by another
+device or by hand; the app marks the entry satisfied). A client may send
+another code; Backend stores it.
 
 Answers:
 
