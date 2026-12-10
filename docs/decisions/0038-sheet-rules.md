@@ -17,16 +17,15 @@ again before every call that some link still shares the sheet. Such a sheet is
 already open to that audience, so reading it adds no new reader. A private
 sheet keeps the manual pick on the device.
 
-**Analyzer on the host, Claude Code isolated.** The model runs in
+**Analyzer on the host, Codex CLI isolated.** The model runs in
 `sheet-analyzer/`, a small Python service on the host (`systemd --user`), not
-in Backend. It calls the Claude Code CLI already on the server
-(`claude -p`, Sonnet 5.5, effort low) through the owner's egress proxy, with
-the isolation of the experiment: input on stdin only, no tools
-(`--tools ""`), an empty MCP config, `--setting-sources ""`,
-`--no-session-persistence`, `--max-budget-usd`, an empty temp working
-directory and a timeout of 420 s. Backend reaches it only through a unix socket
-in a directory shared with the backend containers: one JSON line in, one out.
-Backend holds no model key and no egress route for it.
+in Backend. It calls `codex exec` (GPT-6.1 Terra, effort low) through the owner's
+egress proxy. It uses a dedicated login directory, an empty temporary working
+directory, stdin and no saved session. Tool reads are limited to that working
+directory, without tool network access or approvals. Shell, image viewing,
+apps, plugins, hooks and web search are disabled. The timeout is 420 s. Backend reaches it
+only through a unix socket in a directory shared with the backend containers:
+one JSON line in, one out. Backend holds no model key and no egress route for it.
 
 **Pseudonymised input.** The analyzer downloads the XLSX export itself (the
 formulas are needed), replaces names and ISU with pseudonyms before the model
@@ -54,7 +53,7 @@ change it. A request for a rule older than a day first asks for the
 fingerprint and spends a model call only when the structure changed. Model
 calls have a daily budget and a per-user hourly limit; one runs at a time.
 
-**Open risk.** The CLI runs on the owner's Claude subscription while the
-feature serves other users. Before production, check Anthropic's terms for
-this use or switch the analyzer to an API key; until then the feature stays
-off in production (`SHEET_RULES_ENABLED=false`).
+**Deployment and auth.** Dev and production share the host analyzer and each
+have their own Backend call budget. They use the owner's Codex subscription by
+explicit approval, with no per-call spend cap. The analyzer can be switched
+back to the Claude CLI explicitly; it never falls back automatically.
