@@ -24,7 +24,11 @@ data class TargetState(
     @Column(name = "prior_hidden_at") val hiddenAt: Instant?,
     /** The link's or review's `updated_at`: only its owner moves it, a decision never does. */
     @Column(name = "prior_edited_at") val editedAt: Instant,
-    /** The schedule flow a link revision is shown to; null for other targets and revisions without a flow. */
+    /**
+     * The schedule flow a link revision is shown to; null for other targets and revisions without a flow. It also
+     * records a link revision's audience: a FLOW revision always has a flow, so none means ALL (or PRIVATE, which no
+     * decision moves).
+     */
     @Column(name = "prior_flow_id") val flowId: Long? = null,
 ) {
     /**
