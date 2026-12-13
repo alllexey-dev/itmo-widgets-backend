@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- A moderator may approve a pending or approved `ALL` subject-link revision for
+  one of its stored `flowOptions`: `ModerationDecisionRequest.flowId`, until
+  now only valid for a `FLOW` revision, narrows an `ALL` one to that flow, so
+  the revision becomes `FLOW` with that `flowId` and the link row follows while
+  it holds that revision's content. Undo returns both to `ALL`. A `flowId`
+  outside the options, or for a revision without options, stays 400
+  `invalid_request_data`. No migration: the decision snapshot's
+  `prior_flow_id` (null for `ALL`) already tells the audience to restore. The
+  wire is unchanged ([subject links](docs/contracts/subject-links.md#moderation)).
 - Birthdays, with `V43__user_birthday.sql`: `PUT /api/users/me/id-token` stores
   the day and month of the id token's `birthdate` as `users.birthday` (`MM-DD`;
   the year is never stored). `UserData` has the new optional `birthday`, set

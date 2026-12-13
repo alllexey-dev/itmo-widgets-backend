@@ -32,7 +32,7 @@ interface ModerationTarget {
     /**
      * The flow an APPROVE of [targetId] records when a moderator asks to show it to [flowId] instead: null when that is
      * the flow it already has. Throws when [flowId] is not one the target's author could pick; only FLOW link revisions
-     * with stored flow options have any.
+     * and ALL link revisions with stored flow options have any.
      */
     fun approvalFlow(targetId: UUID, flowId: Long): Long? = throw InvalidRequestDataException("The target has no flow to change")
 

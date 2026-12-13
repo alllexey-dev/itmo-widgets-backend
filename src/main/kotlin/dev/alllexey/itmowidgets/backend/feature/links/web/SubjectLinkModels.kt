@@ -67,8 +67,8 @@ data class SaveSubjectLinkRequest(
     /** Required with FLOW and one of the caller's flows of the subject and period; null otherwise. */
     val flowId: Long? = null,
     /**
-     * The `audiences` the client offered for this link, so a moderator may move a FLOW link to another of them; optional,
-     * stored with a FLOW or ALL revision. With FLOW it contains [flowId].
+     * The `audiences` the client offered for this link, so a moderator may move a FLOW link to another of them or narrow
+     * an ALL link to one; optional, stored with a FLOW or ALL revision. With FLOW it contains [flowId].
      */
     val flowOptions: List<LinkAudience>? = null,
 )
@@ -79,7 +79,7 @@ data class PinSubjectLinkRequest(val periodKey: String, val linkId: UUID? = null
 /** -1, 0 (remove the vote) or 1. */
 data class ResourceVoteRequest(val value: Int)
 
-/** Immutable submitted content with its review outcome. */
+/** Submitted content with its review outcome; only a moderator's approval may change its audience ([flowId]). */
 data class SubjectLinkRevision(
     val id: UUID,
     val linkId: UUID,
