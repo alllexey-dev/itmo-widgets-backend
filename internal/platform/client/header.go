@@ -124,7 +124,7 @@ func ParseClientHeader(header string) *ClientHeader {
 		h.Channel = nil
 	}
 	if install, ok := pairs["install"]; ok {
-		if id, ok := javaUUID(install); ok {
+		if id, ok := ParseJavaUUID(install); ok {
 			h.Install = &id
 		}
 	}
@@ -159,11 +159,11 @@ func isWhitespace(b byte) bool {
 	return b == ' ' || (b >= '\t' && b <= '\r') || (b >= 0x1C && b <= 0x1F) || b == 0xA0
 }
 
-// javaUUID is java.util.UUID.fromString, which the Kotlin parser read `install` with. It is more lenient than the
+// ParseJavaUUID is java.util.UUID.fromString, which the Kotlin parser read `install` with. It is more lenient than the
 // canonical form: five hexadecimal groups of any length separated by four dashes, at most 36 characters in all, each
 // group read as a number (a leading `+` is allowed) and cut to the width of its field, so `1-2-3-4-5` is
 // 00000001-0002-0003-0004-000000000005. The 32 digits without dashes are not a UUID here.
-func javaUUID(s string) (uuid.UUID, bool) {
+func ParseJavaUUID(s string) (uuid.UUID, bool) {
 	if len(s) > 36 {
 		return uuid.Nil, false
 	}
