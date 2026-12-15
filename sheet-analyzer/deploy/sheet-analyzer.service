@@ -1,4 +1,4 @@
-# Linux user service for the user that owns ~/.local/bin/claude. Install: sheet-analyzer/README.md.
+# Linux user service for the user that owns ~/.local/bin/codex. Install: sheet-analyzer/README.md.
 # Logs: journalctl --user -u sheet-analyzer -f
 [Unit]
 Description=ITMO.Widgets sheet analyzer (unix socket for Backend)

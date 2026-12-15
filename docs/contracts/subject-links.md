@@ -78,15 +78,16 @@ A `FLOW` or `ALL` revision stores the list as `flow_options` (jsonb) with
 Backend's own `label`, `typeId` and `depth` of each flow; a private save, a
 save without a content change and a save without the field store none.
 Moderators see it as `SubjectLinkRevision.flowOptions` (null when the client
-sent none) and may [approve a `FLOW` revision for another of
-them](#moderation). Account deletion clears the lists of the links the
+sent none) and may [approve a `FLOW` revision for another of them, or an
+`ALL` revision for one of them](#moderation). Account deletion clears the lists of the links the
 placeholder keeps, since they name every flow of the deleted author.
 
 ## Revisions and review
 
 The link row holds the owner's current content. Every change of a non-private
-link's category, URL, title or visibility creates an immutable revision
-(`subject_link_revisions`, sequential `number`); a pending revision of the same
+link's category, URL, title or visibility creates a revision
+(`subject_link_revisions`, sequential `number`) whose content only a
+moderator's [approval for a flow](#moderation) changes; a pending revision of the same
 link is withdrawn first. Content other students see is always the **latest
 approved revision**, never the link row:
 
@@ -216,7 +217,7 @@ restrictions are the shared machinery and know nothing about links.
 
 | Action | Effect on the revision's link |
 |---|---|
-| `APPROVE` | a pending revision becomes the shown content; an approved one stays as is. With `flowId` (a `FLOW` revision only) the revision is shown to that flow instead, see below |
+| `APPROVE` | a pending revision becomes the shown content; an approved one stays as is. With `flowId` (a `FLOW` or `ALL` revision) the revision is shown to that flow instead, see below |
 | `REJECT` | a pending or approved revision is rejected; others fall back to the previous approved content, if any |
 | `HIDE` / `RESTORE` | sets / clears `hidden_at`; a hidden link is shown to nobody but its owner (`HIDDEN`) |
 | `DISMISS` | dismisses the revision's active reports |
@@ -224,17 +225,25 @@ restrictions are the shared machinery and know nothing about links.
 | `HIDE_ALL_BY_USER` | hides every published link of the author and rejects their pending revisions; private links stay; the initiating case stays open, other cases of rejected revisions are withdrawn and name the decision (`withdrawn_by_decision`) |
 
 `ModerationDecisionRequest.flowId` is only valid with `APPROVE` of a `FLOW`
-revision that has [flow options](#flow-options), and must be one of them;
-anything else is 400 `invalid_request_data` and decides nothing. The revision's
-`flow_id` becomes that flow, so its content reaches that flow's members, not
-the submitted one's; the link row follows when it still holds that revision's
-content (the revision is the latest and the link is `FLOW` with the same
-flow), so the owner sees the flow others see. The submitted flow stays in the
-decision's snapshot (`prior_flow_id`) and the chosen one in
+or `ALL` revision that has [flow options](#flow-options), and must be one of
+them; anything else is 400 `invalid_request_data` and decides nothing. The
+revision's `flow_id` becomes that flow, so its content reaches that flow's
+members, not the submitted flow's or everyone's: a `FLOW` revision moves to
+another flow, an `ALL` revision is narrowed and becomes `FLOW`. The link row
+follows when it still holds that revision's content (the revision is the latest
+and the link has the same visibility and flow), so the owner sees the audience
+others see. The submitted flow stays in the decision's snapshot
+(`prior_flow_id`, null for an `ALL` revision) and the chosen one in
 `ModerationDecision.flowId`; the flow the revision already has is a plain
 `APPROVE` with a null `flowId`. A pending revision becomes `APPROVED` as with a
-plain approval; an approved one only changes its flow. Backend decides: the
+plain approval; an approved one only changes its audience. Backend decides: the
 moderator only picks from the stored list, which only has the author's flows.
+
+An undo writes the snapshot back: the revision and, by the same rule, the link
+return to the submitted flow, or to `ALL` when the snapshot has no flow. The
+snapshot needs no visibility of its own: `ck_subject_link_revisions_flow` and
+`ck_subject_links_flow` tie `FLOW` to a non-null `flow_id`, so among the two
+audiences a decision can move between, the flow decides the visibility.
 
 Terminal decisions resolve the case; `RESTRICT_USER` and `HIDE_ALL_BY_USER`
 keep it open, and `RESTORE` may append to a resolved case. At most one case is
@@ -331,8 +340,9 @@ taken before it from their revision.
 
 ## Tests
 
-`SubjectLinkServiceTest` covers visibility by nested flows, flow options and
-approving for another flow with its undo, premoderation,
+`SubjectLinkServiceTest` covers visibility by nested flows, flow options,
+approving for another flow and narrowing a public link to a flow with their
+undo, premoderation,
 edits under review, hiding, duplicates, previous periods, restrictions, limits,
 votes, pins, deletion and author-wide hiding on PostgreSQL.
 `SubjectLinkControllerSecurityTest` pins anonymous denial and the exact JSON

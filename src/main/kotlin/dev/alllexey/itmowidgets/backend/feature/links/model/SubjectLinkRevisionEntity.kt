@@ -32,10 +32,11 @@ class SubjectLinkRevisionEntity(
     @Column(nullable = false, columnDefinition = "text") val url: String,
     @Column(nullable = false, columnDefinition = "text") val normalizedUrl: String,
     @Column(length = 120) val title: String?,
-    @Enumerated(EnumType.STRING) @Column(nullable = false, length = 8) val visibility: LinkVisibility,
+    /** The submitted audience; a moderator's APPROVE may narrow ALL to FLOW (see [flowId]). */
+    @Enumerated(EnumType.STRING) @Column(nullable = false, length = 8) var visibility: LinkVisibility,
     /**
      * The schedule flow of a FLOW revision, null otherwise: the submitted flow until a moderator's APPROVE moves it to
-     * another of [flowOptions] (the decision records both).
+     * another of [flowOptions], or the one of them an APPROVE narrows an ALL revision to (the decision records both).
      */
     var flowId: Long? = null,
     @Enumerated(EnumType.STRING) @Column(nullable = false, length = 16) var status: LinkRevisionStatus = LinkRevisionStatus.PENDING,

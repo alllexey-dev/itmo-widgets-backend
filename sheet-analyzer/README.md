@@ -4,8 +4,8 @@ Host service that turns a public Google Sheet of scores into a validated, saniti
 student's own row is the current total, or which bounded sum of own-row cells computes it. Backend (in Docker)
 asks it over a local unix socket; the app later applies the rule to the CSV it already downloads.
 
-Python 3 (3.11+), stdlib plus `openpyxl`. It runs on the host because it calls the Claude Code CLI that lives
-there (`~/.local/bin/claude`).
+Python 3 (3.11+), stdlib plus `openpyxl`. It runs on the host because it calls Codex CLI (`~/.local/bin/codex`)
+with a dedicated login.
 
 ## What one `analyze` does
 
@@ -21,10 +21,11 @@ there (`~/.local/bin/claude`).
    the formula templates per column. New marks or new students do not change it.
    The analyzer's revision (the prompt's hash and `RULES_REVISION` of `service.py`) is mixed in, so after a
    prompt or validator change Backend sees a new fingerprint and analyses each sheet once more.
-4. Runs `claude -p` with the isolation flags of the experiment (model `claude-sonnet-5-5`, effort `low`,
-   `--tools ""`, empty MCP config, `--setting-sources ""`, `--no-session-persistence`, `--max-budget-usd`,
-   egress proxy `http://127.0.0.1:3181`) in an empty temp cwd, prompt and workbook on stdin, timeout 420 s.
-   A Markdown code fence around the JSON answer is stripped.
+4. Runs `codex exec` (GPT-6.1 Terra, low effort) in an empty temp cwd. It ignores user configuration and
+   rules and disables shell, image viewing, web search, apps, hooks and plugins. The sandbox only allows
+   tool reads in the temporary cwd, with no tool network access or approvals.
+   The prompt and pseudonymised workbook go on stdin, the answer comes back on stdout, and there is no saved
+   session. Only Codex goes through the egress proxy (`http://127.0.0.1:3183`); the timeout is 420 s.
 5. Validates every route against the packed workbook (nothing from the model is executed): schema, the one roster
    tab and every referenced tab exist, columns and identity columns exist and hold pseudonymised students,
    the model's formula examples and example cells match the export, example results match the route, and
@@ -60,7 +61,7 @@ One JSON object per connection, UTF-8, `\n`-terminated each way. Request at most
 | `too_large` | `content_length`, `body_limit`, `http_413`, `unpacked_too_large`, `input_too_large` |
 | `network` | `timeout`, `unreachable`, `io_error`, `offsite_redirect`, `http_<code>` |
 | `busy` | `busy`: the same operation is already running (one `analyze` and one `fingerprint` at a time) |
-| `model_failed` | `cli_missing`, `timeout`, `cli_error`, `bad_envelope`, `bad_json` |
+| `model_failed` | `cli_missing`, `timeout`, `cli_error`, `bad_json`, `bad_envelope` (Claude) |
 | `rejected` | answer: `schema`, `wrong_workbook_key`; request: `bad_request`, `request_too_large`, `bad_version`, `bad_op`, `bad_sheet_id`; workbook: `bad_xlsx`, `bad_formula`, `pack_mismatch`, `redaction_failed`; `internal` |
 | `insufficient` | `no_valid_route` |
 
@@ -69,15 +70,24 @@ One JSON object per connection, UTF-8, `\n`-terminated each way. Request at most
 | Variable | Default |
 | --- | --- |
 | `SHEET_ANALYZER_SOCKET` (or `--socket`) | `/srv/data/sheet-analyzer/run/analyzer.sock` |
-| `SHEET_ANALYZER_CLAUDE` | `~/.local/bin/claude` |
-| `SHEET_ANALYZER_MODEL` | `claude-sonnet-5-5` |
+| `SHEET_ANALYZER_PROVIDER` | `codex`; set `claude` for a manual rollback |
+| `SHEET_ANALYZER_CODEX` | `~/.local/bin/codex` |
+| `SHEET_ANALYZER_CODEX_HOME` | `~/.local/share/sheet-analyzer-codex` |
+| `SHEET_ANALYZER_MODEL` | `gpt-6.1-terra` |
 | `SHEET_ANALYZER_EFFORT` | `low` |
-| `SHEET_ANALYZER_BUDGET_USD` | `5` |
-| `SHEET_ANALYZER_PROXY` | `http://127.0.0.1:3181` (empty: no proxy variables for the CLI) |
+| `SHEET_ANALYZER_PROXY` | `http://127.0.0.1:3183` (empty: no proxy variables for the CLI) |
 | `SHEET_ANALYZER_MODEL_TIMEOUT` | `420` seconds |
 | `SHEET_ANALYZER_MAX_INPUT_BYTES` | `1600000` (packed workbook; larger is `too_large`) |
 
-Google is always reached without a proxy; the proxy applies only to the CLI.
+Google is always reached without a proxy. Backend's daily call budget, the analyzer's timeout and the
+input limit still apply, but they do not cap usage credits per call. Changing the runner alone does not
+invalidate existing rules.
+
+For an explicit rollback, set `SHEET_ANALYZER_PROVIDER=claude` in the user service and restart it. Claude
+uses `SHEET_ANALYZER_CLAUDE` (default `~/.local/bin/claude`), its own login, the previous default model
+`claude-sonnet-5-5`, the proxy on port 3181 and `SHEET_ANALYZER_BUDGET_USD` (default 5). There is no
+automatic retry with another provider. If you have set `SHEET_ANALYZER_MODEL` or `SHEET_ANALYZER_PROXY`
+explicitly, reset them when changing providers.
 
 ## Development
 
@@ -87,7 +97,7 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python -m unittest
 ```
 
-Tests are offline: synthetic workbooks with invented people, a fake HTTP layer and a fake `claude` binary.
+Tests are offline: synthetic workbooks with invented people, a fake HTTP layer and fake `codex` and `claude` binaries.
 
 Modules: `download` (Google), `workbook` (detection, pseudonyms, packing, fingerprint), `evidence` (formula
 interpreter and the calculation AST), `validate` (route checks and the sanitised rule), `model` (CLI call),
@@ -95,7 +105,19 @@ interpreter and the calculation AST), `validate` (route checks and the sanitised
 
 ## Install on the server
 
-As the user that owns `~/.local/bin/claude` (`alllexey`), from a checkout of this repository:
+Install Codex CLI 0.175.0 at `~/.local/bin/codex` as `alllexey`. Sign in once with ChatGPT
+[device authentication](https://learn.chatgpt.com/docs/auth#login-on-headless-devices), using the dedicated
+profile rather than the interactive Codex profile:
+
+```bash
+install -d -m 700 ~/.local/share/sheet-analyzer-codex
+export CODEX_HOME="$HOME/.local/share/sheet-analyzer-codex"
+export HTTPS_PROXY=http://127.0.0.1:3183 HTTP_PROXY=http://127.0.0.1:3183
+~/.local/bin/codex -c 'cli_auth_credentials_store="file"' login --device-auth
+~/.local/bin/codex -c 'cli_auth_credentials_store="file"' login status
+```
+
+From a checkout of this repository:
 
 ```bash
 # once, as root: the socket directory, shared with the group that the backend container's UID is in

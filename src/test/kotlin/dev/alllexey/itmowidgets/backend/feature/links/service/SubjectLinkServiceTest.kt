@@ -709,23 +709,73 @@ class SubjectLinkServiceTest @Autowired constructor(
     }
 
     @Test
-    fun `the flow of an approval must be one of the options of a flow link`() {
+    fun `a moderator narrows a public link to one of its flow options and an undo makes it public again`() {
+        val author = users.next().practice(7002).lecture(7001, "P3119, P3120")
+        val groupmate = users.next().practice(7002)
+        val outsider = users.next()
+        val options = listOf(LinkAudience(7001, "P3119, P3120", 1, 1), LinkAudience(7002, "P3119", 3, 1))
+        val id = save(author, LinkVisibility.ALL, flowOptions = options).id
+        val revisionId = revisions.findPending(id)?.id ?: error("No pending revision")
+        val case = cases.findOpen(ModerationTargetType.SUBJECT_RESOURCE, revisionId) ?: error("No open case")
+
+        val decided = moderation.decide(moderator.id, case.id, ModerationDecisionRequest(ModerationAction.APPROVE, flowId = 7002))
+
+        val decision = decided.decisions.single()
+        assertEquals(7002L, decision.flowId)
+        val approved = revisions.findLatestApproved(id) ?: error("No approved revision")
+        assertEquals(LinkVisibility.FLOW, approved.visibility)
+        assertEquals(7002L, approved.flowId)
+        val mine = links(author).mine.single()
+        assertEquals(LinkVisibility.FLOW, mine.visibility)
+        assertEquals(7002L, mine.flowId)
+        assertEquals(SubjectLinkStatus.PUBLISHED, mine.status)
+        assertEquals(listOf(id), links(groupmate).shared.map { it.id })
+        assertTrue(links(outsider).shared.isEmpty())
+        val stored = policyDecision(revisionId)
+        assertEquals(7002L, stored.flowId)
+        assertNull(stored.prior?.target?.flowId)
+
+        moderation.revert(moderator.id, case.id, decision.id)
+        em.flush()
+        em.clear()
+
+        val reverted = revisions.findById(revisionId).orElseThrow()
+        assertEquals(LinkVisibility.ALL, reverted.visibility)
+        assertNull(reverted.flowId)
+        assertEquals(LinkRevisionStatus.PENDING, reverted.status)
+        val link = links(author).mine.single()
+        assertEquals(LinkVisibility.ALL, link.visibility)
+        assertNull(link.flowId)
+        assertTrue(links(groupmate).shared.isEmpty())
+
+        moderation.decide(moderator.id, case.id, ModerationDecisionRequest(ModerationAction.APPROVE))
+        assertEquals(listOf(id), links(outsider).shared.map { it.id })
+    }
+
+    @Test
+    fun `the flow of an approval must be one of the options of a flow or public link`() {
         val author = users.next().practice(7002).lecture(7001)
+        users.next().practice(7003)
         val options = listOf(LinkAudience(7002, "P3119", 3, 1))
         val flow = save(author, LinkVisibility.FLOW, flowId = 7002, flowOptions = options).id
-        val public = save(author, LinkVisibility.ALL, flowOptions = options + LinkAudience(7001, "P3119", 1, 1)).id
+        val public = save(author, LinkVisibility.ALL, flowOptions = options).id
         val without = save(author, LinkVisibility.FLOW, flowId = 7002).id
+        val publicWithout = save(author, LinkVisibility.ALL).id
         val refused = listOf(
             flow to ModerationDecisionRequest(ModerationAction.APPROVE, flowId = 7001),
             flow to ModerationDecisionRequest(ModerationAction.REJECT, flowId = 7002),
             public to ModerationDecisionRequest(ModerationAction.APPROVE, flowId = 7001),
+            public to ModerationDecisionRequest(ModerationAction.APPROVE, flowId = 7003),
+            public to ModerationDecisionRequest(ModerationAction.REJECT, flowId = 7002),
             without to ModerationDecisionRequest(ModerationAction.APPROVE, flowId = 7001),
+            publicWithout to ModerationDecisionRequest(ModerationAction.APPROVE, flowId = 7002),
         )
         for ((link, request) in refused) {
             val revision = revisions.findPending(link) ?: error("No pending revision")
             val case = cases.findOpen(ModerationTargetType.SUBJECT_RESOURCE, revision.id) ?: error("No open case")
             assertFailsWith<InvalidRequestDataException> { moderation.decide(moderator.id, case.id, request) }
             assertEquals(ModerationCaseStatus.OPEN, cases.findById(case.id).orElseThrow().status)
+            assertEquals(revision.visibility, revisions.findById(revision.id).orElseThrow().visibility)
         }
 
         val revision = revisions.findPending(flow) ?: error("No pending revision")

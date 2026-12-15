@@ -282,10 +282,15 @@ class SubjectLinkService(
         if (decision.action == ModerationAction.DISMISS) reports.restoreDismissedBy(decision)
     }
 
-    /** A FLOW revision may be approved for another flow of the options its author sent. */
+    /**
+     * A FLOW revision may be approved for another flow of the options its author sent, and an ALL revision narrowed to
+     * one of them: it becomes a FLOW revision of that flow.
+     */
     override fun approvalFlow(targetId: UUID, flowId: Long): Long? {
         val revision = revision(targetId)
-        if (revision.visibility != LinkVisibility.FLOW) throw InvalidRequestDataException("Only a FLOW link can move to another flow")
+        if (revision.visibility == LinkVisibility.PRIVATE) {
+            throw InvalidRequestDataException("Only a FLOW or ALL link can be approved for a flow")
+        }
         val options = flowOptions.decode(revision.flowOptions) ?: throw InvalidRequestDataException("The link has no flow options")
         if (options.none { it.flowId == flowId }) throw InvalidRequestDataException("The flow must be one of the link's flow options")
         return flowId.takeIf { it != revision.flowId }
@@ -385,14 +390,20 @@ class SubjectLinkService(
 
     /**
      * A new flow of the revision moves the link row too while the owner's current content is that revision, so the owner
-     * sees the flow others see; a revert moves both back by the same rule.
+     * sees the flow others see; a revert moves both back by the same rule. Only FLOW and ALL revisions change flow, and
+     * the flow decides between them: a flow makes the revision FLOW, none makes it ALL again.
      */
     private fun write(revision: SubjectLinkRevisionEntity, state: TargetState) {
         val link = revision.link
         if (revision.flowId != state.flowId) {
-            val holdsRevision = link.visibility == LinkVisibility.FLOW && link.flowId == revision.flowId &&
+            val visibility = if (state.flowId != null) LinkVisibility.FLOW else LinkVisibility.ALL
+            val holdsRevision = link.visibility == revision.visibility && link.flowId == revision.flowId &&
                 revisions.findLatest(link.id)?.id == revision.id
-            if (holdsRevision) link.flowId = state.flowId
+            if (holdsRevision) {
+                link.visibility = visibility
+                link.flowId = state.flowId
+            }
+            revision.visibility = visibility
             revision.flowId = state.flowId
         }
         revision.status = LinkRevisionStatus.of(state.revisionStatus)

@@ -4,7 +4,7 @@ Backend asks the host's `sheet-analyzer` for an AI rule of a Google Sheet that
 a subject link shares with a flow or everybody, stores it per sheet and serves
 it to the app ([contract](../contracts/sheet-rules.md),
 [ADR 0038](../decisions/0038-sheet-rules.md)). The analyzer itself (download,
-pseudonymisation, the Claude Code call, its own validation) lives in
+pseudonymisation, the Codex CLI call, its own validation) lives in
 `sheet-analyzer/` and has its own docs there.
 
 ## Analyzer protocol
@@ -128,8 +128,10 @@ and in `.env`: `SHEET_RULES_ENABLED=true`,
 `SHEET_ANALYZER_SOCKET=/run/sheet-analyzer/analyzer.sock`,
 `SHEET_RULES_DAILY_BUDGET=<n>`. Development and production may share the one
 analyzer: it takes one sheet at a time and answers `busy` to the other.
-Production stays off until the open risk of the ADR (the CLI on the owner's
-subscription) is settled.
+On alllexey.dev both environments use this socket, with the dedicated Codex
+login and loopback egress on port 3183. Switching providers affects both. The
+Backend model label is independent of the actual model selected by the host
+analyzer.
 
 ## Logs
 

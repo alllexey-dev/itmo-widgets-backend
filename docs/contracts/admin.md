@@ -102,7 +102,8 @@ timeout, not one per row. Null when unknown.
 `GET /api/admin/moderation/cases/{id}` and `POST …/cases/{id}/decisions` (body
 `ModerationDecisionRequest {action, note?, restriction?: {capability, days?},
 flowId?}`; `flowId` approves a flow link for another flow of its
-`revision.flowOptions`, see [subject links](subject-links.md#moderation))
+`revision.flowOptions`, or a public link for one of them, see
+[subject links](subject-links.md#moderation))
 return `ModerationCase {id, targetType, status, reason, openedAt, target,
 decisions}`, decisions oldest first:
 
@@ -113,7 +114,8 @@ ModerationDecision {id: uuid, moderatorId: uuid|null, action, note: string|null,
                     flowId: long|null}
 ```
 
-`flowId` is the flow an `APPROVE` moved a flow link to, null for every other
+`flowId` is the flow an `APPROVE` moved a flow link or narrowed a public link
+to, null for every other
 decision. `revertedAt` is set on a [reverted](#undo-a-decision) decision, which stays in
 the list. `revertibleUntil` is the end of the undo window, set only on the one
 decision the caller may revert right now, so the web shows "Отменить" exactly
