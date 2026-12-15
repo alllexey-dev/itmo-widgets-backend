@@ -1,5 +1,6 @@
-# Pull request CI: `./gradlew build` with no image, deploy or secrets. Pushes to dev are built and deployed by
-# deliver.yml; master only fast-forwards to commits deliver.yml has deployed (its `deploy-dev` check).
+# Pull request CI: `./gradlew build` (job `build`) and gofmt, build, vet and tests of the Go port (job `go`), with no
+# image, deploy or secrets. Pushes to dev are built and deployed by deliver.yml; master only fast-forwards to commits
+# deliver.yml has deployed (its `deploy-dev` check).
 name: ci
 
 on:
@@ -51,3 +52,38 @@ jobs:
             build/test-results/
           if-no-files-found: ignore
           retention-days: 14
+
+  # The Go port lives next to the Kotlin build until the cut-over; both must stay green.
+  go:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The toolchain follows the `go` line of go.mod, so CI and local builds agree on the language version.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      # gofmt exits 0 even when files need formatting; only its file list tells.
+      - name: gofmt
+        run: |
+          unformatted=$(gofmt -l cmd internal migrations.go)
+          if [ -n "$unformatted" ]; then
+            echo "::error::gofmt would reformat these files; run gofmt -w on them:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: Build
+        run: go build ./...
+
+      - name: Vet
+        run: go vet ./...
+
+      # internal/testkit/pgtest starts postgres:17-alpine through testcontainers-go on the runner's Docker engine.
+      - name: Test
+        run: go test -count=1 ./...

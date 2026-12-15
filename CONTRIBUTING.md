@@ -4,6 +4,8 @@
 
 - `dev` is the working branch. Changes reach it through pull requests; CI
   (`.github/workflows/ci.yml`) runs `./gradlew build` on every pull request.
+  Its `go` job checks the Go port next to it: `gofmt -l`, `go build`, `go vet`
+  and `go test` (PostgreSQL through testcontainers).
 - Every push to `dev` is built, published as an image and deployed to
   development (`https://dev.widgets.alllexey.dev`) by
   `.github/workflows/deliver.yml`. Once development is healthy, CI moves
