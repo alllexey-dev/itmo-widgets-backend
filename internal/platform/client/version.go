@@ -48,7 +48,7 @@ func ParseClientVersion(header string) *ClientVersion {
 	}
 	platform := AppPlatformAndroid
 	if match[3] == "ios" {
-		platform = AppPlatformIos
+		platform = AppPlatformIOS
 	}
 	return &ClientVersion{Version: version, Build: build, Platform: platform, Distribution: match[4]}
 }

@@ -1,15 +1,16 @@
 package wire
 
+import "github.com/alllexey-dev/itmo-widgets-backend/internal/platform/client"
+
 // AppPlatform is the client platform whose version metadata is read or set; values are case-sensitive on the wire
-// (the `platform` query parameter of `GET /api/app/version-info`, RegisterDeviceRequest.platform).
-type AppPlatform string
+// (the `platform` query parameter of `GET /api/app/version-info`, RegisterDeviceRequest.platform). The type lives
+// in platform/client, next to the X-Client header it is derived from.
+type AppPlatform = client.AppPlatform
 
 const (
-	AppPlatformAndroid AppPlatform = "ANDROID"
-	AppPlatformIOS     AppPlatform = "IOS"
+	AppPlatformAndroid = client.AppPlatformAndroid
+	AppPlatformIOS     = client.AppPlatformIOS
 )
-
-func (AppPlatform) EnumValues() []string { return []string{"ANDROID", "IOS"} }
 
 // AppVersionInfo is app release metadata. Note is plain text, not HTML or Markdown; it may be empty.
 type AppVersionInfo struct {

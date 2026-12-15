@@ -5,7 +5,7 @@ type AppPlatform string
 
 const (
 	AppPlatformAndroid AppPlatform = "ANDROID"
-	AppPlatformIos     AppPlatform = "IOS"
+	AppPlatformIOS     AppPlatform = "IOS"
 )
 
 func (AppPlatform) EnumValues() []string { return []string{"ANDROID", "IOS"} }

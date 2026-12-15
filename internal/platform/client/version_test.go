@@ -12,8 +12,8 @@ func TestParseClientVersion(t *testing.T) {
 	}{
 		{"2.3.0-beta.1 (20291); android; github", ClientVersion{"2.3.0-beta.1", 20291, AppPlatformAndroid, "github"}},
 		{"2.3.0 (20300); android; play", ClientVersion{"2.3.0", 20300, AppPlatformAndroid, "play"}},
-		{"2.3 (1); ios; appstore", ClientVersion{"2.3", 1, AppPlatformIos, "appstore"}},
-		{"2.3.1.4 (999999999); ios; testflight", ClientVersion{"2.3.1.4", 999_999_999, AppPlatformIos, "testflight"}},
+		{"2.3 (1); ios; appstore", ClientVersion{"2.3", 1, AppPlatformIOS, "appstore"}},
+		{"2.3.1.4 (999999999); ios; testflight", ClientVersion{"2.3.1.4", 999_999_999, AppPlatformIOS, "testflight"}},
 	}
 	for _, c := range accepted {
 		got := ParseClientVersion(c.header)
@@ -83,10 +83,10 @@ func TestParseClientVersionOversized(t *testing.T) {
 
 func TestAppPlatform(t *testing.T) {
 	values := AppPlatform("").EnumValues()
-	if len(values) != 2 || values[0] != string(AppPlatformAndroid) || values[1] != string(AppPlatformIos) {
+	if len(values) != 2 || values[0] != string(AppPlatformAndroid) || values[1] != string(AppPlatformIOS) {
 		t.Errorf("EnumValues() = %v", values)
 	}
-	if AppPlatformAndroid != "ANDROID" || AppPlatformIos != "IOS" {
-		t.Errorf("wire values: %q, %q", AppPlatformAndroid, AppPlatformIos)
+	if AppPlatformAndroid != "ANDROID" || AppPlatformIOS != "IOS" {
+		t.Errorf("wire values: %q, %q", AppPlatformAndroid, AppPlatformIOS)
 	}
 }
