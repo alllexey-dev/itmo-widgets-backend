@@ -1,0 +1,235 @@
+package jsonx
+
+import (
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+)
+
+type color string
+
+func (color) EnumValues() []string { return []string{"RED", "GREEN"} }
+
+type inner struct {
+	Name string `json:"name"`
+}
+
+type sample struct {
+	ID       int64           `json:"id"`
+	Title    *string         `json:"title"`
+	Tags     []string        `json:"tags"`
+	Maybe    *[]string       `json:"maybe"`
+	Extra    map[string]*int `json:"extra"`
+	Inner    inner           `json:"inner"`
+	Opt      *inner          `json:"opt"`
+	Proto    *int            `json:"protocol" jsonx:"omitnull"`
+	Raw      json.RawMessage `json:"raw"`
+	IsMine   bool            `json:"isMine"`
+	hidden   int
+	Internal string `json:"-"`
+}
+
+func TestMarshalKeepsNullsAndWritesEmptyLists(t *testing.T) {
+	got, err := Marshal(sample{ID: 7, Raw: json.RawMessage(`{"a": 0.5, "b": [1, 2]}`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"id":7,"title":null,"tags":[],"maybe":null,"extra":{},"inner":{"name":""},"opt":null,"raw":{"a":0.5,"b":[1,2]},"isMine":false}`
+	if string(got) != want {
+		t.Fatalf("got  %s\nwant %s", got, want)
+	}
+}
+
+func TestMarshalWritesRawUTF8WithoutHTMLEscapes(t *testing.T) {
+	got, _ := Marshal(map[string]string{"k": "Привет <b> & \"q\" \\ \n\t\x01"})
+	want := `{"k":"Привет <b> & \"q\" \\ \n\t\u0001"}`
+	if string(got) != want {
+		t.Fatalf("got %s want %s", got, want)
+	}
+	if strings.HasSuffix(string(got), "\n") {
+		t.Fatal("trailing newline")
+	}
+}
+
+func TestMarshalUnitIsAnEmptyObject(t *testing.T) {
+	got, _ := Marshal(struct{}{})
+	if string(got) != "{}" {
+		t.Fatalf("got %s", got)
+	}
+}
+
+func TestMarshalOmitNullDropsMembersAndMapValuesButNotListElements(t *testing.T) {
+	one := 1
+	v := sample{ID: 1, Extra: map[string]*int{"a": nil, "b": &one}, Raw: json.RawMessage(`{"x":null,"y":[null,{"z":null,"w":1}]}`)}
+	got, err := MarshalOmitNull(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"id":1,"tags":[],"extra":{"b":1},"inner":{"name":""},"raw":{"y":[null,{"w":1}]},"isMine":false}`
+	if string(got) != want {
+		t.Fatalf("got  %s\nwant %s", got, want)
+	}
+}
+
+func TestInstantFractionComesInGroupsOfThree(t *testing.T) {
+	base := time.Date(2026, 10, 5, 9, 0, 0, 0, time.FixedZone("MSK", 3*3600))
+	cases := map[int]string{
+		0:           "2026-10-05T06:00:00Z",
+		120_000_000: "2026-10-05T06:00:00.120Z",
+		123_456_000: "2026-10-05T06:00:00.123456Z",
+		123_456_789: "2026-10-05T06:00:00.123456789Z",
+	}
+	for ns, want := range cases {
+		if got := NewInstant(base.Add(time.Duration(ns))).String(); got != want {
+			t.Errorf("%d ns: got %s want %s", ns, got, want)
+		}
+	}
+}
+
+func TestOffsetDateTimeKeepsItsOffsetAndTrimsTheFraction(t *testing.T) {
+	msk := time.FixedZone("", 3*3600)
+	got := NewOffsetDateTime(time.Date(2026, 9, 30, 10, 0, 0, 120_000_000, msk)).String()
+	if got != "2026-09-30T10:00:00.12+03:00" {
+		t.Fatalf("got %s", got)
+	}
+	if got := NewOffsetDateTime(time.Date(2026, 9, 30, 7, 0, 0, 0, time.UTC)).String(); got != "2026-09-30T07:00:00Z" {
+		t.Fatalf("got %s", got)
+	}
+}
+
+func TestDateTimesReadWithoutSecondsAndNormalizeToUTC(t *testing.T) {
+	var v struct {
+		At   OffsetDateTime `json:"at"`
+		Then Instant        `json:"then"`
+	}
+	if err := Unmarshal([]byte(`{"at":"2026-11-04T10:00+03:00","then":"2026-11-04T07:00Z"}`), &v); err != nil {
+		t.Fatal(err)
+	}
+	if v.At.String() != "2026-11-04T07:00:00Z" || v.Then.String() != "2026-11-04T07:00:00Z" {
+		t.Fatalf("got %s %s", v.At, v.Then)
+	}
+}
+
+func TestLocalTimeAndDate(t *testing.T) {
+	var v struct {
+		Start LocalTime `json:"start"`
+		End   LocalTime `json:"end"`
+		Day   LocalDate `json:"day"`
+	}
+	if err := Unmarshal([]byte(`{"start":"08:20","end":"09:50:00","day":"2026-10-06"}`), &v); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := Marshal(v)
+	if string(got) != `{"start":"08:20:00","end":"09:50:00","day":"2026-10-06"}` {
+		t.Fatalf("got %s", got)
+	}
+	if v.Day.AddDays(26).String() != "2026-11-01" || !v.Day.Before(v.Day.AddDays(1)) {
+		t.Fatal("date arithmetic")
+	}
+}
+
+type request struct {
+	Name   string     `json:"name" jsonx:"required"`
+	Count  int        `json:"count"`
+	Flag   bool       `json:"flag"`
+	Color  color      `json:"color"`
+	Note   *string    `json:"note"`
+	Items  []int64    `json:"items"`
+	Strict StrictBool `json:"strict"`
+	Limit  int        `json:"limit"`
+}
+
+func (r *request) SetDefaults() { r.Limit = 20; r.Color = "RED" }
+
+func TestDecodeIsLenientTheWayJacksonIs(t *testing.T) {
+	var r request
+	body := `{"name":"a","Name":"ignored","count":null,"flag":null,"unknown":{"x":1},"name":"last wins","items":["3",4.9]} trailing`
+	if err := Unmarshal([]byte(body), &r); err != nil {
+		t.Fatal(err)
+	}
+	if r.Name != "last wins" || r.Count != 0 || r.Flag || r.Limit != 20 || r.Color != "RED" || r.Note != nil {
+		t.Fatalf("got %+v", r)
+	}
+	if len(r.Items) != 2 || r.Items[0] != 3 || r.Items[1] != 4 {
+		t.Fatalf("items %v", r.Items)
+	}
+}
+
+func TestDecodeNullForAPrimitiveIsZeroNotTheDefault(t *testing.T) {
+	var r request
+	if err := Unmarshal([]byte(`{"name":"a","limit":null}`), &r); err != nil {
+		t.Fatal(err)
+	}
+	if r.Limit != 0 {
+		t.Fatalf("limit %d", r.Limit)
+	}
+}
+
+func TestDecodeRejects(t *testing.T) {
+	cases := map[string]string{
+		"missing required":    `{}`,
+		"null for a string":   `{"name":null}`,
+		"null for a list":     `{"name":"a","items":null}`,
+		"unknown enum":        `{"name":"a","color":"BLUE"}`,
+		"enum ordinal":        `{"name":"a","color":0}`,
+		"lowercase enum":      `{"name":"a","color":"red"}`,
+		"object for a string": `{"name":{}}`,
+		"string for a list":   `{"name":"a","items":"x"}`,
+		"non-boolean strict":  `{"name":"a","strict":1}`,
+		"text for an int":     `{"name":"a","count":"x"}`,
+		"boolean for an int":  `{"name":"a","count":true}`,
+		"malformed":           `{"name":`,
+		"not an object":       `[1]`,
+		"int overflow":        `{"name":"a","items":[1e40]}`,
+	}
+	for name, body := range cases {
+		var r request
+		err := Unmarshal([]byte(body), &r)
+		var je *Error
+		if !errors.As(err, &je) {
+			t.Errorf("%s: got %v", name, err)
+		}
+	}
+}
+
+func TestDecodeCoercesScalars(t *testing.T) {
+	var r request
+	if err := Unmarshal([]byte(`{"name":12,"count":"7","flag":"true","strict":true}`), &r); err != nil {
+		t.Fatal(err)
+	}
+	if r.Name != "12" || r.Count != 7 || !r.Flag || !bool(r.Strict) {
+		t.Fatalf("got %+v", r)
+	}
+}
+
+func TestStrictRefusesUnknownKeysAndKeepsOffsets(t *testing.T) {
+	var v struct {
+		At OffsetDateTime `json:"at"`
+	}
+	if err := UnmarshalStrict([]byte(`{"at":"2026-09-30T10:00:00+03:00"}`), &v); err != nil {
+		t.Fatal(err)
+	}
+	if v.At.String() != "2026-09-30T10:00:00+03:00" {
+		t.Fatalf("got %s", v.At)
+	}
+	if err := UnmarshalStrict([]byte(`{"at":"2026-09-30T10:00:00+03:00","more":1}`), &v); err == nil {
+		t.Fatal("unknown key accepted")
+	}
+}
+
+type failing struct{}
+
+var errCustom = errors.New("custom")
+
+func (*failing) UnmarshalJSON([]byte) error { return errCustom }
+
+func TestACustomReaderErrorStaysInTheChain(t *testing.T) {
+	var v struct {
+		F failing `json:"f"`
+	}
+	if err := Unmarshal([]byte(`{"f":{}}`), &v); !errors.Is(err, errCustom) {
+		t.Fatalf("got %v", err)
+	}
+}

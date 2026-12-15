@@ -49,3 +49,7 @@ out/
 *.sql.gz
 deploy/*.jar
 deploy/gemini-proxy/config.json
+
+### Go ###
+/backend
+*.test
