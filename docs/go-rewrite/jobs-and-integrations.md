@@ -1,7 +1,7 @@
 # Go rewrite: background work, in-process state, integrations
 
 Inventory for the Kotlin -> Go port, written against branch `go-rewrite-prep`. Target deployment: exactly one
-active backend at a time, a cold standby that may take over at any moment, PostgreSQL with replicas and automatic
+active backend at a time, a warm standby that may take over at any moment, PostgreSQL with replicas and automatic
 failover, features switchable on and off, swappable providers.
 
 Path prefix `K/` = `src/main/kotlin/dev/alllexey/itmowidgets/backend/`. `props:N` = line N of
@@ -259,6 +259,9 @@ All properties from `application.properties` and every `@ConfigurationProperties
 | `itmowidgets.sheet-rules.max-attempts` (`props:119`) | - | `3` | J20 | no |
 | `itmowidgets.sheet-rules.fingerprint-timeout`, `analyze-timeout` (`props:120-121`) | - | `120s`, `480s` | J20 | no |
 
+The Go image reads the same variables and adds `NODE_NAME`, `TRUSTED_PROXIES`, `DB_MAX_CONNS`, `SERVER_PORT` and
+`FEATURE_<NAME>_ENABLED`, all with defaults ([multi-node.md](multi-node.md#configuration)).
+
 Runtime switches stored in the DB (not properties): `app_settings` (app version metadata, admin-edited),
 `moderation_settings` (premoderation per target), `connection_clients.status` (suspend a client), per-user agent
 grant (inert, `ClientAccessService.kt`). Hard-coded constants that look like config: attempt debounce 15 min and max
@@ -269,11 +272,11 @@ rate limits in section 3, event retention 7 d / 1000 per user, notice retention 
 
 Job runner (single active instance):
 
-- Gate the whole scheduler (and the startup hooks that do work: J1/J2 at startup, ISU kick) behind a **leader lease**
-  in PostgreSQL, not behind "I started". Suggested: `job_leader(id, holder, fencing_token bigserial, expires_at)`,
-  renewed every few seconds, plus a session-level `pg_try_advisory_lock` as a fast path. Advisory locks alone are
-  not enough with DB failover: they vanish with the old primary, so keep the row-based lease with expiry and a
-  fencing token checked by side-effect writes.
+- The whole scheduler (and the startup hooks that do work: J1/J2 at startup, ISU kick) is gated by the **leader
+  lease** in PostgreSQL, not by "I started": the row `job_leader(id, holder, fencing_token, expires_at)` of `V44`,
+  renewed every 10 s for 30 s, with a fencing token checked by side-effect writes (`Fence`); no advisory lock, which
+  would vanish with the old primary ([multi-node.md](multi-node.md#leader-lease)). How the jobs map onto the
+  scheduler is in [Go scheduler](#go-scheduler).
 - Replace every "release the lease at startup" (`ReviewsSyncService.kt:34-36`, `TeacherSummaryService.kt:61-62`,
   `SheetRuleJob.kt:37-39`) with expiry-based takeover: leases get a holder id and `expires_at`, are renewed by the
   running process, and are only stolen when expired. Release must be `WHERE holder = me`.
@@ -287,8 +290,9 @@ Job runner (single active instance):
   second 0. Fixed delays: J10, J11, J20 tick (60 s), J18 (300 s, first after 60 s).
 - On failover, missed cron ticks are not caught up today; everything is designed to resume from DB state. Keep that.
 - Every job must tolerate a PostgreSQL failover mid-run: short transactions, retry the tick, never hold a tx across
-  HTTP (the Kotlin code already follows this: `Propagation.NOT_SUPPORTED` on job services). Use a multi-host DSN
-  (`target_session_attrs=read-write`) or a proxy; `DB_URL` is single-host today.
+  HTTP (the Kotlin code already follows this: `Propagation.NOT_SUPPORTED` on job services). `DB_URL` stays one host:
+  each Backend talks only to its local database, and after a failover the instance next to the new primary takes
+  over ([multi-node.md](multi-node.md#backend)).
 
 Where idempotency is missing or weak:
 
@@ -316,8 +320,8 @@ Failover-specific risks:
   restrictions: `LOCATION` errors, `GeminiClient.kt` `FAILED_PRECONDITION`).
 - Firebase key file and `CONNECTIONS_IDENTITY_KEY` must be present on the standby (identity tokens signed by a
   different key break clients holding the old JWKS `kid`).
-- Flyway runs at every start: the standby must run the same image version, or migrations must be applied by a
-  separate step before the switch.
+- Flyway runs at every start in Kotlin. In Go only the active instance migrates, on taking the lease, so a standby
+  with a newer image never touches the schema ([multi-node.md](multi-node.md#migrations)).
 - In-flight agent long-polls and the `FlowReaders` queue are lost; both recover on the next request.
 
 Feature switches and swappable providers:
@@ -334,5 +338,33 @@ Feature switches and swappable providers:
   into the provider.
 - Consider making switches runtime (DB `app_settings` rows with a short cache, like `ModerationSettingsService`)
   so a feature can be turned off during an incident without a redeploy or failover.
-- Jobs must check the switch on every tick (J16, J17, J20 already do); jobs without a switch today (sport J1-J5,
-  ISU J18-J19, moderation pushes J11) should get one, at least "sport automation" and "ISU verification".
+- Switches in Go ([README](README.md#modules)): every module has `FEATURE_<NAME>_ENABLED`, read once at start; a
+  module that is off registers no jobs, so its jobs need no per-tick check. J16, J17 and J20 keep their own switches
+  (`REVIEWS_SYNC_ENABLED`, `AI_SUMMARY_ENABLED`, `SHEET_RULES_ENABLED`) with their Kotlin meaning: the job is
+  registered and does nothing while the switch is off. Sport automation (`sport_automation`) and ISU verification
+  (`isu_verification`) get a switch they lack today.
+
+### Go scheduler
+
+`internal/platform/sched` (its package doc is the reference). What is in the code after wave 0, and how each kind
+of Kotlin job maps onto it:
+
+| Kotlin | Go |
+|---|---|
+| `@Scheduled(cron = ..., zone = "Europe/Moscow")` | `sched.Job{Cron: "<six fields>"}`: Spring's six-field syntax on the Europe/Moscow wall clock |
+| `@Scheduled(fixedDelay = ..., initialDelay = ...)` | `sched.Job{Every: d, InitialDelay: i}`: the delay counts from the end of the previous run; `InitialDelay` only with `Every`, as in Spring |
+| the single scheduler thread and the 1/0 executors | one goroutine per job: a slow job delays no other; a firing while the job's own run is going is skipped, not queued |
+| J2 and J3 on one thread | the same non-empty `Group`: a firing while another job of the group runs is skipped |
+| a job in every process | `Scope: sched.Local`; the zero value `Leader` fires only in the active instance ([multi-node.md](multi-node.md#backend)) |
+| `kick()` (J18 after a submit, J20 after a request) | `Trigger(name)`: runs the job now under the same rules (not while it or its group runs, a Leader job only in the active instance), dropped otherwise; the planned firings do not move |
+| missed ticks after a pause or a long run | not caught up: the next firing is computed from the current time; every job resumes from database state |
+
+- When the lease is lost, the contexts of the running Leader jobs are cancelled at once and the jobs fire again on
+  their schedule once the instance is active again. A job checks its context before every action in the world.
+- A job that returns an error or panics is logged and fires again on its schedule.
+- Local jobs in the code today, both registered by `internal/app`: `metrics.flush` (J15, every 60 s, first after
+  60 s; plus the last flush of the shutdown, bounded by 5 s where Kotlin waited up to 10 s) and `auth.azp-counts`
+  (J14, cron `0 0 * * * *`). Every other job is registered by its module in wave 1. The registry reload J10 works on
+  process memory, so the plan is a Local job of connections.
+- Planned for wave 1, not in the code yet: the catalog module gives J2 and J3 their shared group; the startup runs
+  (J1 and J2 at startup, the ISU kick) become triggers fired when the instance becomes active, not at process start.

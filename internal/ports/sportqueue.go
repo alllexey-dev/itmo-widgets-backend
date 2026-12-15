@@ -11,7 +11,7 @@ import (
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/wire"
 )
 
-// Provider: sportqueue (internal/feature/sportqueue; U5 in features.md): the auto and free queues, sections and
+// Provider: sportqueue (internal/feature/sport/queue; U5 in features.md): the auto and free queues, sections and
 // occurrences, queue rules and order, transitions, notifications, attempts and their controllers. The expiry jobs
 // J4 and J5 (SportUpdateService.cleanupExpired*) and the attempt retention J7
 // (TechnicalLogRetentionService.cleanupSportAttempts) touch only queue tables and move here, so they need no port.

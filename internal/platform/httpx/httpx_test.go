@@ -12,6 +12,8 @@ import (
 	"testing/iotest"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/apierr"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/httpx"
 )
@@ -110,8 +112,8 @@ func TestRouterAnswersLikeSpring(t *testing.T) {
 
 	rec = call(r, "POST", "/api/app/version-info", "", "")
 	expect(t, "wrong method", rec, 405, notHandled)
-	if allow := rec.Header().Get("Allow"); allow != "" {
-		t.Errorf("405 carries Allow: %s", allow)
+	if allow := rec.Header().Get("Allow"); allow != "GET,HEAD,OPTIONS" {
+		t.Errorf("405 Allow: %q", allow)
 	}
 
 	rec = call(r, "HEAD", "/api/app/version-info", "", "")
@@ -310,8 +312,16 @@ func TestOptionsListsEveryMethodOfThePath(t *testing.T) {
 		}
 	}
 	// HEAD follows GET only: a path without GET answers HEAD with 405.
-	expect(t, "HEAD without GET", call(r, "HEAD", "/api/only-post", "", ""), 405, notHandled)
-	expect(t, "PATCH", call(r, "PATCH", "/api/items/1", "", ""), 405, notHandled)
+	rec := call(r, "HEAD", "/api/only-post", "", "")
+	expect(t, "HEAD without GET", rec, 405, notHandled)
+	if allow := rec.Header().Get("Allow"); allow != "POST,OPTIONS" {
+		t.Errorf("HEAD without GET: Allow=%q", allow)
+	}
+	rec = call(r, "PATCH", "/api/items/1", "", "")
+	expect(t, "PATCH", rec, 405, notHandled)
+	if allow := rec.Header().Get("Allow"); allow != "GET,HEAD,POST,PUT,DELETE,OPTIONS" {
+		t.Errorf("PATCH: Allow=%q", allow)
+	}
 }
 
 func TestHeadOnAGetRouteOverTheWire(t *testing.T) {
@@ -455,6 +465,30 @@ func TestReadJSONWithoutABody(t *testing.T) {
 	broken.Header.Set("Content-Type", "application/json")
 	if err := httpx.ReadJSON(broken, &n); apierr.From(err).Message != "Invalid request body" {
 		t.Errorf("unreadable body: %v", err)
+	}
+}
+
+func TestReadJSONTakesOnlyCanonicalUUIDs(t *testing.T) {
+	read := func(body string) error {
+		req := httptest.NewRequest("POST", "/api/items", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		var v struct {
+			ID uuid.UUID `json:"id"`
+		}
+		return httpx.ReadJSON(req, &v)
+	}
+	if err := read(`{"id":"123E4567-e89b-12d3-a456-426614174000"}`); err != nil {
+		t.Errorf("canonical: %v", err)
+	}
+	for _, bad := range []string{
+		"123e4567e89b12d3a456426614174000",
+		"{123e4567-e89b-12d3-a456-426614174000}",
+		"urn:uuid:123e4567-e89b-12d3-a456-426614174000",
+	} {
+		e := apierr.From(read(`{"id":"` + bad + `"}`))
+		if e.Status != 400 || e.Message != "Invalid request body" || e.Code != "invalid_request" {
+			t.Errorf("%s: %d %s %s", bad, e.Status, e.Code, e.Message)
+		}
 	}
 }
 

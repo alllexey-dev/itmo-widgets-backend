@@ -42,7 +42,8 @@ type core struct {
 }
 
 // Router registers routes on a ServeMux and answers what the mux does not know the way Spring does: 404 and 405 in
-// the envelope, no Allow header on 405, no redirects for trailing slashes or unclean paths.
+// the envelope (405 with an Allow header listing the path's methods), no redirects for trailing slashes or unclean
+// paths.
 type Router struct {
 	c      *core
 	module string
@@ -128,8 +129,8 @@ func (r *Router) allowed(req *http.Request) []string {
 var allowOrder = []string{http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete}
 
 // ServeHTTP serves a known route, answers OPTIONS on a known path with its methods, and everything else as Spring's
-// "Request could not be handled": 404 not_found for an unknown path, 405 invalid_request (without Allow) for a
-// known path with another method.
+// "Request could not be handled": 404 not_found for an unknown path, 405 invalid_request for a known path with
+// another method, with the same Allow header as the OPTIONS answer.
 func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	if r.Match(req) != "" {
 		r.c.mux.ServeHTTP(w, req)
@@ -140,20 +141,26 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	case len(methods) == 0:
 		apierr.Write(w, apierr.Unhandled(http.StatusNotFound))
 	case req.Method == http.MethodOptions:
-		if slices.Contains(methods, http.MethodGet) {
-			methods = append(methods, http.MethodHead)
-		}
-		var allow []string
-		for _, m := range allowOrder {
-			if slices.Contains(methods, m) {
-				allow = append(allow, m)
-			}
-		}
-		w.Header().Set("Allow", strings.Join(append(allow, http.MethodOptions), ","))
+		w.Header().Set("Allow", allowHeader(methods))
 		w.WriteHeader(http.StatusOK)
 	default:
+		w.Header().Set("Allow", allowHeader(methods))
 		apierr.Write(w, apierr.Unhandled(http.StatusMethodNotAllowed))
 	}
+}
+
+// allowHeader is the Allow value for a path with methods: HEAD with GET, the methods in allowOrder, then OPTIONS.
+func allowHeader(methods []string) string {
+	if slices.Contains(methods, http.MethodGet) {
+		methods = append(methods, http.MethodHead)
+	}
+	var allow []string
+	for _, m := range allowOrder {
+		if slices.Contains(methods, m) {
+			allow = append(allow, m)
+		}
+	}
+	return strings.Join(append(allow, http.MethodOptions), ",")
 }
 
 func (c *core) fail(w http.ResponseWriter, req *http.Request, pattern string, err error) {

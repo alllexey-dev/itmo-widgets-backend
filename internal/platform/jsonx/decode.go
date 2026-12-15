@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/google/uuid"
 )
 
 // Error is a value that could not be read: malformed JSON, a wrong type, a null or absent non-null field, an unknown
@@ -76,6 +78,7 @@ var (
 	unmarshalerType     = reflect.TypeFor[json.Unmarshaler]()
 	textUnmarshalerType = reflect.TypeFor[encoding.TextUnmarshaler]()
 	enumType            = reflect.TypeFor[Enum]()
+	uuidType            = reflect.TypeFor[uuid.UUID]()
 )
 
 func fail(path, msg string) error { return &Error{Path: path, Msg: msg} }
@@ -106,6 +109,9 @@ func (d decoder) value(raw json.RawMessage, v reflect.Value, path string) error 
 			v.Set(reflect.New(t.Elem()))
 		}
 		return d.value(raw, v.Elem(), path)
+	}
+	if t == uuidType {
+		return d.uuid(raw, v, path)
 	}
 	if v.CanAddr() {
 		pt := reflect.PointerTo(t)
@@ -300,6 +306,25 @@ func (d decoder) str(raw json.RawMessage, v reflect.Value, path string) error {
 		s = string(raw) // Jackson coerces a number or a boolean to its text
 	}
 	v.SetString(s)
+	return nil
+}
+
+// uuid reads a UUID in the canonical form only: 36 characters, hexadecimal groups of 8-4-4-4-12 separated by dashes,
+// in any case (the rule of client.ParseUUID and httpx.PathUUID). uuid.UUID.UnmarshalText would also take 32 bare
+// hex digits, braces and a urn:uuid: prefix.
+func (d decoder) uuid(raw json.RawMessage, v reflect.Value, path string) error {
+	s, ok := stringLiteral(raw)
+	if !ok {
+		return fail(path, "expected a string")
+	}
+	if len(s) != 36 {
+		return fail(path, "expected a canonical UUID")
+	}
+	id, err := uuid.Parse(s)
+	if err != nil {
+		return fail(path, "expected a canonical UUID")
+	}
+	v.Set(reflect.ValueOf(id))
 	return nil
 }
 

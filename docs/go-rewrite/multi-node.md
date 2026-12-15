@@ -65,12 +65,17 @@ under Patroni, etcd, and the AmneziaWG mesh interface.
 
 - Backend talks only to the PostgreSQL on its own node and never to another
   node's database.
-- Backend runs on every node (warm standby). Every few seconds it checks
+- Backend runs on every node (warm standby). Every 3 s a standby checks
   `pg_is_in_recovery()` on the local database and tries to take the leader
-  lease. It is active only while the local database is primary and it holds the
   lease. No Patroni callbacks start or stop it.
+- An instance is active only while all three hold: it holds the lease, its
+  local database was a primary at its last look, and it has finished the
+  migrations in this term of the lease (the term is the fencing token it took
+  the lease with). Only the active instance fires Leader jobs; Local jobs run
+  in every process. Every instance serves HTTP from the start.
 - `GET /api/health` answers 200 only on the active instance and 503 elsewhere;
-  the body names the node. Every response carries `X-Node`.
+  the body names the node. Every response carries `X-Node`
+  ([Health and readiness](#health-and-readiness)).
 
 ### Leader lease
 
@@ -95,18 +100,96 @@ times come from the database clock (`now()`).
   Zero rows means the lease is gone: every job stops at once.
 - Self-demotion: when renewal has failed for 20 s (the database is not
   reachable), the instance stops its jobs by its own monotonic clock, before
-  anyone else can take the lease at 30 s.
+  anyone else can take the lease at 30 s. A failed renewal is retried after
+  2 s; every lease statement has a 5 s deadline. Losing the lease cancels the
+  contexts of the running Leader jobs at once.
+- A replica never takes the lease, and an instance whose database turns into a
+  replica gives it up at once.
 - On SIGTERM: stop jobs, then release with `expires_at = now() WHERE holder =
-  me`, so a planned switch hands over without waiting for expiry.
+  me AND fencing_token = my_token`, so a planned switch hands over without
+  waiting for expiry.
 - Jobs check the lease before every action in the world, not only before
-  writing. A write that starts a side effect checks `fencing_token` in the same
-  transaction.
+  writing: `Held` reads memory (taken or renewed less than 20 s ago) and is
+  cheap enough for every push or call. The transaction that records the
+  decision to act calls `Fence`: it reads the row `FOR SHARE` and fails unless
+  it still names this holder and token and has not expired, so nobody takes
+  the lease before that transaction ends. Such transactions stay short: a
+  renewal waits for them.
 - Work leases (reviews sync, AI summaries, sheet rules) carry a holder and an
   expiry and are never cleared at startup. ISU and My ITMO credential rotation
   lock their `service_credentials` row.
 
 On a single host the lease is always held by the only process; it costs one
 `UPDATE` every 10 s.
+
+The Go side is `internal/platform/leader` (the lease) and `internal/app` (the
+roles, migrations and shutdown below); the row and the work-lease columns are
+`V44__job_leader.sql`.
+
+### Health and readiness
+
+Both probes are answered by the outermost middleware
+(`internal/platform/health`): before the HTTP counter and authentication, so
+they are anonymous and not counted. HEAD is answered like GET; other methods
+on these paths go through the normal chain. The bodies are small plain JSON,
+not the envelope, with `Content-Type: application/json` and
+`Cache-Control: no-store`.
+
+| Probe | 200 | 503 |
+|---|---|---|
+| `GET /api/health` | `{"status":"active","node":"<NODE_NAME>"}` on the active instance | `{"status":"standby","node":"<NODE_NAME>"}` everywhere else, and from the moment shutdown begins |
+| `GET /api/ready` | `{"status":"ready","node":"<NODE_NAME>"}` while the local database answers a ping within 2 s, whatever the role, also during shutdown | `{"status":"unavailable","node":"<NODE_NAME>"}` |
+
+`/api/health` reads memory only and answers at once. Every response, these
+and the security chain's 401 and 404 included, carries `X-Node: <NODE_NAME>`.
+
+### Migrations
+
+- The active instance migrates: on taking the lease it runs the migrations,
+  and only then reports active, so no Leader job fires on a schema it has not
+  checked. This repeats at the start of every term; a migration that fails for
+  another reason than validation is retried every 2 s while the lease is held.
+- Bootstrap: when `job_leader` does not exist yet (a schema older than `V44`,
+  an empty database included), a primary migrates first, under the runner's
+  own session advisory lock, and then takes the lease.
+- A standby never migrates: the lease loop looks at `pg_is_in_recovery()`
+  before it touches the table, so a replica never reaches either path.
+- A history that does not match the scripts (a changed checksum or
+  description, a failed row, a missing or pending-below-max script) is fatal:
+  the instance shuts down in the order below, releases the lease and exits
+  non-zero.
+
+### Shutdown
+
+On SIGTERM (or SIGINT) the process shuts down in a fixed order:
+
+1. `/api/health` turns 503 at once and the scheduler's gate holds no Leader
+   job.
+2. The scheduler stops: running jobs are cancelled and waited for up to 10 s.
+3. The lease loop stops (a lease statement in flight ends within its 5 s
+   deadline) and the lease is released (one statement, 5 s deadline).
+4. The HTTP server drains the requests in flight for up to 20 s, then closes
+   what is left.
+5. The daily counters are flushed one last time (up to 5 s).
+6. The database pool closes.
+
+The bounds add up to about 45 s. The container's stop grace period must be at
+least that (Docker's default of 10 s kills the process in the middle of the
+drain), or requests in flight are cut and the last minute of counts is lost.
+`/api/ready` stays 200 during shutdown while the database answers.
+
+### Configuration
+
+Variables the Go image adds; all have defaults, so a single host needs none of
+them.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `NODE_NAME` | the host name (`node` if it is not 1-64 characters of `A-Za-z0-9._-`) | the `X-Node` value, the probe bodies and the lease holder `<NODE_NAME>/<random>` |
+| `TRUSTED_PROXIES` | `127.0.0.0/8,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fec0::/10` | peers whose `X-Real-IP` is believed (CIDRs or addresses, comma-separated) |
+| `DB_MAX_CONNS` | `20` (at least 4) | the pool size; nested `InNewTx` transactions need spare connections |
+| `SERVER_PORT` | `8080` | the listener |
+| `FEATURE_<NAME>_ENABLED` | on | a module switch ([README](README.md#modules)); `true`/`false` (also `on`/`off`, `yes`/`no`, `1`/`0`) |
 
 ## Mesh
 
@@ -232,10 +315,12 @@ then the smoke URL). With several nodes the same action loops over the nodes:
    involved.
 3. Smoke checks through every slot.
 
-- Migrations run only in the instance that holds the lease, on the primary;
-  replicas get the schema through WAL. Migrations stay expand-only, so the old
-  version runs on the new schema and a standby with the new version never
-  touches the schema.
+- Migrations run only in the instance that holds the lease, on the primary
+  ([Migrations](#migrations)); replicas get the schema through WAL. Migrations
+  stay expand-only, so the old version runs on the new schema and a standby
+  with the new version never touches the schema.
+- The stop grace period of the Backend container is at least 45 s
+  ([Shutdown](#shutdown)).
 - A node that is down during a deploy is skipped; the deploy succeeds when the
   active node is updated. When the node comes back, a timer takes the image tag
   from the node that runs the active instance and deploys it.
@@ -275,7 +360,9 @@ home and by anyone who runs Backend themselves:
 
 ## What the Go port builds in
 
-Tonight, as part of the port:
+As part of the port (wave 0 has the lease, the probes, migrations under the
+lease, `NODE_NAME`, `X-Node` and `TRUSTED_PROXIES`; the work leases and the
+credential row locks come with their features):
 
 - Backend uses only the local database (one DSN);
 - warm standby: active only while the local database is primary and the lease

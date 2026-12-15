@@ -10,7 +10,7 @@ import (
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/wire"
 )
 
-// Provider: reviewssync (internal/feature/reviewssync; part of U9 in features.md): the Reviews project client and the
+// Provider: reviewssync (internal/feature/reviews/sync; part of U9 in features.md): the Reviews project client and the
 // sync job (J16) that keeps `external_teacher_reviews` and `external_review_sync_state`. The copies are read and
 // voted on by reviews, read by reviewssummary, and named by reviews' TeacherNames; in Kotlin all of them use
 // ExternalTeacherReviewRepository directly.

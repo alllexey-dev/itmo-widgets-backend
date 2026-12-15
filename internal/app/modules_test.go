@@ -1,10 +1,13 @@
 package app
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"net/http"
 	"os"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -98,6 +101,30 @@ func TestOwnSwitchesWin(t *testing.T) {
 		if w, ok := want[m.Name]; ok && m != w {
 			t.Fatalf("%+v, want %+v", m, w)
 		}
+	}
+}
+
+// A FEATURE_<NAME>_ENABLED that names no module, or a module with its own switch, is a warning, one per variable.
+func TestSwitchesThatNameNoModuleAreWarnedAbout(t *testing.T) {
+	cfg := testConfig(t, noDatabase, "n-test")
+	cfg.SetFeature("user", false)
+	cfg.SetFeature("sport_queue", true)
+	cfg.SetFeature("ai_summary", true)
+	cfg.SetFeature("links", false)
+	var out bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&out, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	build(t, cfg, newWorld(t).options(cfg, Options{Log: log}))
+	var got []string
+	for line := range strings.Lines(out.String()) {
+		got = append(got, strings.TrimSpace(line[strings.Index(line, "level="):]))
+	}
+	want := []string{
+		`level=WARN msg="feature switch ignored: this module has its own" variable=FEATURE_AI_SUMMARY_ENABLED use=AI_SUMMARY_ENABLED`,
+		`level=WARN msg="feature switch matches no module" variable=FEATURE_SPORT_QUEUE_ENABLED`,
+		`level=WARN msg="feature switch matches no module" variable=FEATURE_USER_ENABLED`,
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("warnings:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
 

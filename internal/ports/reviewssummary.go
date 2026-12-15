@@ -10,7 +10,7 @@ import (
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/wire"
 )
 
-// Provider: reviewssummary (internal/feature/reviewssummary; part of U9 in features.md): the AI summaries of teachers
+// Provider: reviewssummary (internal/feature/reviews/summary; part of U9 in features.md): the AI summaries of teachers
 // (`teacher_summaries`, `teacher_summary_state`), the Summarizer provider (Gemini today) behind its own interface
 // inside the feature, and the summary job (J17).
 

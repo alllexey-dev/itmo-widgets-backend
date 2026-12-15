@@ -7,6 +7,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"net/netip"
 	"net/url"
 	"os"
@@ -338,6 +339,11 @@ func (c *Config) FeatureEnabled(name string) bool {
 	on, set := c.features[strings.ToLower(name)]
 	return !set || on
 }
+
+// Features lists the FEATURE_<NAME>_ENABLED switches that were set (and the ones SetFeature put in), by <name> in
+// lower snake case, with their values. App compares the names with its modules, so a switch that names no module
+// (a typo such as FEATURE_USER_ENABLED) is reported instead of passing silently.
+func (c *Config) Features() map[string]bool { return maps.Clone(c.features) }
 
 // SetFeature turns a module switch on or off in code; tests use it.
 func (c *Config) SetFeature(name string, on bool) {

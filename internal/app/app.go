@@ -30,8 +30,10 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -245,6 +247,7 @@ func (a *App) addModules() error {
 	}
 	mods = append(mods, a.opt.Modules...)
 
+	features := a.cfg.Features()
 	seen := map[string]bool{}
 	for _, m := range mods {
 		name := m.Name()
@@ -258,7 +261,7 @@ func (a *App) addModules() error {
 
 		state := ModuleState{Name: name, Enabled: a.cfg.FeatureEnabled(name), Switch: config.FeatureEnv(name)}
 		if own, ok := m.(module.OwnSwitch); ok {
-			if !state.Enabled {
+			if _, set := features[name]; set {
 				a.log.Warn("feature switch ignored: this module has its own", "variable", config.FeatureEnv(name), "use", own.Switch())
 			}
 			state.Enabled, state.Switch = true, own.Switch()
@@ -278,6 +281,12 @@ func (a *App) addModules() error {
 			a.hooks = append(a.hooks, hp.Hooks()...)
 		}
 		a.log.Info("module on", "module", name, "switch", state.Switch)
+	}
+	unknown := slices.Sorted(maps.Keys(features))
+	for _, name := range unknown {
+		if !seen[name] {
+			a.log.Warn("feature switch matches no module", "variable", config.FeatureEnv(name))
+		}
 	}
 	return nil
 }

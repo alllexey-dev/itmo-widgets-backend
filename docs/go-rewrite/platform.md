@@ -52,14 +52,15 @@ The only customization is `P/config/JacksonConfig.kt:17-19`. No `spring.jackson.
 | Absent field | Kotlin default parameter value; absent non-null field without default -> 400 `invalid_request` | kotlin module; request fixtures are Gson output with nulls omitted (`contract/README.md`) |
 | `null` for non-null reference type (`String`, `List`, enum) | 400 `invalid_request` "Invalid request body" | kotlin module (unpinned) |
 | Key matching | Case-sensitive; duplicate keys: last wins | Jackson default (unpinned) |
-| Enums | Exact constant name (or `@JsonValue` wire string), case-sensitive; unknown -> 400 `invalid_request`. Numeric ordinals are accepted by default; `SharingVisibility`, `LinkCategory`, `LinkVisibility` refuse non-strings via delegating creators | `F/users/model/SharingVisibility.kt:13-21` (comment "Jackson normally accepts enum ordinals"), `F/links/model/SubjectLinkEntity.kt:26-50` |
+| Enums | Exact constant name (or `@JsonValue` wire string), case-sensitive; unknown -> 400 `invalid_request`. Numeric ordinals are accepted by default; `SharingVisibility`, `LinkCategory`, `LinkVisibility` refuse non-strings via delegating creators. Go refuses ordinals for every enum ([Go differences](#go-differences)) | `F/users/model/SharingVisibility.kt:13-21` (comment "Jackson normally accepts enum ordinals"), `F/links/model/SubjectLinkEntity.kt:26-50` |
+| UUID | Jackson's `UUID` reader: `UUID.fromString` leniency (groups shorter than 8-4-4-4-12) and 24-character base64 of the 16 bytes. Go reads only the canonical form ([Go differences](#go-differences)) | Jackson default (unpinned) |
 | Booleans | Default coercion accepts numbers/strings (unpinned); `StrictBooleanDeserializer` accepts only `true`/`false` on `SaveTeacherReviewRequest.anonymous` and an admin reviews field | `F/reviews/web/TeacherReviewModels.kt:96,135-142`, `F/admin/web/AdminReviewsModels.kt:94` |
 | Scalar coercion | Jackson defaults (unpinned): `"123"` -> 123, `1.5` -> 1 for ints | - |
 | `OffsetDateTime` in | ISO with or without seconds (`"2026-11-04T07:00Z"`, Gson writes `OffsetDateTime.toString()`); offset normalized to UTC (`ADJUST_DATES_TO_CONTEXT_TIME_ZONE`, context zone UTC; unpinned) | `requests/SportSectionOccurrenceRequest.json`, `requests/SportAttemptReportRequestAndroid.json` |
 | `LocalTime` in | `"08:20"` and `"08:20:00"` | `requests/LessonSyncRequest.json` |
 | `UserLookupRequest` | Custom deserializer: `isus` must be an array of at most 50 positive ints, else 400 `invalid_request_data` "Lookup requires at most 50 positive ISUs" (the exception escapes Jackson unwrapped) | `F/users/web/UserLookupRequest.kt:10-33` |
 | Bare list body | `POST /api/sport/sign/sync` takes a bare `List<Long>` | `requests/SportLessonIds.json` |
-| Request Content-Type | `@RequestBody` needs `application/json` (or `+json`); otherwise 415 `invalid_request` "Request could not be handled" | `P/error/GlobalExceptionHandler.kt:95-100` |
+| Request Content-Type | `@RequestBody` needs `application/json` (or `+json`); otherwise 415 `invalid_request` "Request could not be handled". An empty body without `Content-Type` was 400 "Invalid request body"; Go answers 415 for it ([Go differences](#go-differences)) | `P/error/GlobalExceptionHandler.kt:95-100` |
 | Bean validation | None: no `@Valid`/`@Validated`/`@field:` constraints in main code, so `validation_error` is unreachable today | grep |
 
 ## 2. Envelope and error model
@@ -113,7 +114,8 @@ null message (never happens: the constructors take non-null).
 | Any framework `ErrorResponse` with 4xx: unknown route (authenticated), 405, 415, missing required param, ... | same status | `not_found` if 404 else `invalid_request` | Request could not be handled | `:95-100`; Live (404 `/api/app/nope`, 405 `POST /api/app/version-info`) |
 | Anything else (incl. 5xx `ErrorResponse` such as the 60 s `DeferredResult` timeout of `GET /api/client/events`) | 500 | `internal_server_error` | An internal server error occurred | `:89-103`; `ClientController.kt:66-72,86` |
 
-- 405 carries no `Allow` header (the handler drops the exception's headers; Live).
+- 405 carries no `Allow` header (the handler drops the exception's headers; Live). Go sends `Allow` with the
+  path's methods, the same list as its OPTIONS answer ([Go differences](#go-differences)).
 - Expected unique constraints (`SafeDiagnostics.kt:17-22`): `uq_auto_sign_not_cancelled`, `uq_free_sign_not_cancelled`,
   `uq_devices_fcm_token`, `uq_friendships_pair`, `uq_users_isu`, `uq_subject_link_revisions_pending`,
   `uq_subject_link_revisions_number`, `uq_moderation_reports_reporter`, `uq_moderation_cases_open`.
@@ -130,7 +132,7 @@ null message (never happens: the constructors take non-null).
 | Connection's client type off for the user/globally | 403 | `permission_denied` | This kind of client is turned off for this account | - | `:109-114` |
 | Connection route/scope not allowed | 403 | `access_denied` | Access denied | - | `:116-121` |
 | Agent/MCP over its rate limit | 429 | `rate_limited` | Too many requests | - | `:123-128` |
-| Connection lookup threw | 500 | `internal_server_error` | An internal server error occurred | - | `:75-85` |
+| Connection lookup threw | 500 | `internal_server_error` | An internal server error occurred | - | `:75-85`; Go also for a failed `decide` ([Go differences](#go-differences)) |
 | ITMO.ID token of a connected client's own session | 403 | `client_session` | This ITMO.ID session belongs to a connected client; call with its connection token | - | `P/security/JwtAuthFilter.kt:55-64` |
 | ITMO.ID token of a user who has not enrolled | 403 | `not_enrolled` | Turn the ITMO.Widgets services on in the app first | - | `JwtAuthFilter.kt:66-77` |
 | User lookup for a verified token threw | 500 | `internal_server_error` | An internal server error occurred | - | `JwtAuthFilter.kt:79-87` |
@@ -247,9 +249,9 @@ On the wire these are compact (Live): `{"success":false,"data":null,"error":{"me
 | Audience | not checked | - |
 | Token type | payload claim `typ` equals `Bearer`, case-insensitive (rejects ID tokens, missing `typ`) | `:42-46`; `BackendStartupTest.kt:241-261` |
 | Client | `azp` in `id.itmo.allowed-clients` = `student-personal-cabinet`; mode `enforce` (prod) rejects others and missing `azp`; `log` accepts all | `ItmoClientPolicy.kt:19-33`; `application.properties` |
-| JWKS cache | up to 10 keys for 7 days; library defaults (unpinned): fetch rate limit 10/min, no explicit HTTP timeouts | `ItmoJwtVerifier.kt:31-35` (jwks-rsa `JwkProviderBuilder`) |
+| JWKS cache | up to 10 keys for 7 days; library defaults (unpinned): fetch rate limit 10/min, no explicit HTTP timeouts. Go: 10 fetches in any sliding 60 s, a 10 s fetch timeout, unpadded base64url key values only ([Go differences](#go-differences)) | `ItmoJwtVerifier.kt:31-35` (jwks-rsa `JwkProviderBuilder`) |
 | JWKS unreachable / unknown `kid` | anonymous (401 on protected routes) | `platform/security/JwtAuthFilterTest.kt:83` |
-| Claims used | `isu` (int), `sid`, `auth_time` (epoch s), `azp`, `typ` | `ItmoJwtVerifier.kt:72-77`, `JwtAuthFilter.kt:53,89` |
+| Claims used | `isu` (int), `sid`, `auth_time` (epoch s), `azp`, `typ`. Go reads `isu` and `auth_time` only as JSON integers, `isu` within 32 bits ([Go differences](#go-differences)) | `ItmoJwtVerifier.kt:72-77`, `JwtAuthFilter.kt:53,89` |
 | `azp` metrics | per-client counters, logged hourly (cron `0 0 * * * *`, Europe/Moscow), max 32 labels, label <= 64 chars, `(none)`/`(other)` | `ItmoClientPolicy.kt:35-62` |
 
 ### Principal and roles
@@ -353,12 +355,12 @@ not from Backend.
 | `Cookie: iw_client` | `ConnectionAuthFilter.kt:156` | web credential |
 | `X-Web-Request` | `ConnectionAuthFilter.kt:97` | must equal `1` for cookie non-GET/HEAD |
 | `X-App-Version` | `F/push/web/ClientVersionFilter.kt:45`, `F/clients/web/ClientActivityFilter.kt:53`, `F/push/web/DeviceController.kt:27`, `F/sport/web/SportAttemptController.kt:41` | `<version> (<code>); <android\|ios>; <distribution>`, regex `F/push/model/ClientVersion.kt:17-19`, max 100 chars, version max 32; invalid -> ignored |
-| `X-Client` | `ClientActivityFilter.kt:40`, `DeviceController.kt:26`, `SportAttemptController.kt:36`, `F/connections/web/ConnectionsController.kt:61`, `F/users/web/UserController.kt:77` | `key=value; ...` parser `F/clients/model/ClientHeader.kt:54-74`: max 512 chars, key `[a-z]+`, value `[A-Za-z0-9._/+-]{1,64}`, first duplicate wins, needs known `kind` (`android/ios/web/agent/mcp`) and `version`; bad `channel` (`[a-z0-9-]{1,16}`) or `install` (UUID) dropped; never fails a request |
+| `X-Client` | `ClientActivityFilter.kt:40`, `DeviceController.kt:26`, `SportAttemptController.kt:36`, `F/connections/web/ConnectionsController.kt:61`, `F/users/web/UserController.kt:77` | `key=value; ...` parser `F/clients/model/ClientHeader.kt:54-74`: max 512 chars, key `[a-z]+`, value `[A-Za-z0-9._/+-]{1,64}`, first duplicate wins, needs known `kind` (`android/ios/web/agent/mcp`) and `version`; bad `channel` (`[a-z0-9-]{1,16}`) or `install` (UUID) dropped; never fails a request. Go trims ASCII whitespace only and takes only a canonical `install` ([Go differences](#go-differences)) |
 | `User-Agent` | `ClientActivityFilter.kt:45` | agent fallback `^itmo-widgets-agent/([A-Za-z0-9._+-]{1,64})` (`ClientHeader.kt:76-80`) |
 | `X-Real-IP` | `P/http/ClientAddress.kt:18` | see section 5 |
 | `Accept-Language` | `F/connections/service/ScopeTexts.kt:25-39` | scope/grant texts; default locale `ru` (`spring.web.locale=ru`) |
 | `Content-Length` | `RequestBodyLimitFilter.kt:32` | 413 over 2 MiB |
-| `Content-Type` | Spring MVC | JSON body routes need `application/json` |
+| `Content-Type` | Spring MVC | JSON body routes need `application/json` (or `+json`); Go: 415 without it for any method and body |
 
 `X-Forwarded-For` and `X-Forwarded-*` are never used.
 
@@ -417,19 +419,23 @@ Service limiters run inside `@Transactional` methods, so a slot is consumed even
   address, truncated to 64 chars.
 - Used by `POST /api/pair/challenges` (`PairingController.kt:27`) and `POST /api/client/pair/renew`
   (`ClientController.kt:51`); stored as the challenge's client IP. `server.forward-headers-strategy` is unset.
+- Go (`httpx.ClientAddress`): the same regex checks and the same 64-character cut, but the trusted peers are the
+  networks of `TRUSTED_PROXIES` (comma-separated CIDRs or addresses). Its default is exactly the set above:
+  `127.0.0.0/8,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fec0::/10`. An IPv4-mapped IPv6 peer is unwrapped
+  before the check.
 
 ## 6. `OutboundHttpClient` (`P/http/OutboundHttpClient.kt`, `P/http/OutboundMessages.kt`, `P/http/HttpRedaction.kt`)
 
 | Setting | Behavior | Source |
 |---|---|---|
 | Connect timeout | per client, > 0 | `OutboundHttpClient.kt:38,46,59` |
-| Request timeout | per hop (each manual redirect gets its own) | `:39,47,94` |
+| Request timeout | per hop (each manual redirect gets its own); the JDK timeout ends when the response headers arrive. Go's hop timeout also covers reading the body | `:39,47,94` |
 | Body limit | reads up to `max+1` bytes; over -> `ResponseBody.TooLarge`, nothing kept; `readBody(status)` false -> stream closed, `NotRead` | `:40,48,83-88,101-106` |
 | Redirects `Never` | every 3xx returned to caller | `:17,60` |
-| Redirects `Normal` | JDK follows, except https -> http | `:20,60` |
+| Redirects `Normal` | JDK follows, except https -> http; the JDK returns the 5th 3xx of a chain to the caller. Go follows up to 10 requests per chain, then `TOO_MANY_REDIRECTS`, and drops `Authorization` and `Cookie` on a redirect to another host ([Go differences](#go-differences)) | `:20,60` |
 | Redirects `Manual(max)` | GET only; on 301/302/303/307/308 follow `Location` (trimmed, relative resolved against the current URI), same headers; missing/invalid `Location` -> `BAD_REDIRECT`; more than `max` hops -> `TOO_MANY_REDIRECTS`; response carries last URI | `:26-30,69-82,120-130` |
 | Proxy / cookies | passed to the JDK client as given | `:42-43,61-64` |
-| Failures | `IOException`/interrupt -> `OutboundHttpFailure(NETWORK)`; message `<ERROR> <METHOD> <redacted target> [<CauseSimpleName>]`, cause not attached | `:110-117`, `OutboundMessages.kt:39-48` |
+| Failures | `IOException`/interrupt -> `OutboundHttpFailure(NETWORK)`; message `<ERROR> <METHOD> <redacted target> [<CauseSimpleName>]`, cause not attached. Go keeps the shape with its own cause names: `timeout`, `connect timeout`, `connect`, `tls`, `canceled`, `io` | `:110-117`, `OutboundMessages.kt:39-48` |
 | Redaction | target `scheme://host[:port]/rawPath` + `?<redacted>` if any query; headers by name only; body as `N bytes` | `HttpRedaction.kt:13-22`, `OutboundMessages.kt:13-22` |
 
 | Caller | Redirects | Body limit | Timeouts (connect/request) | Extra |
@@ -484,6 +490,43 @@ and the JWKS fetch (jwks-rsa).
 - Logs never contain tokens, bodies, query strings or exception messages of rejected credentials (`SafeDiagnostics`,
   `JwtAuthFilter.kt:102-107`); `logging.level.org.hibernate.engine.jdbc.spi.SqlExceptionHelper=OFF`.
 
+## Go differences
+
+Every place where the Go runtime deliberately does not reproduce the Kotlin/JVM behavior: accidents of the JVM and
+of Spring that no released client depends on ([README](README.md#rules-for-the-port), "not ported"), and what the
+multi-node design adds. Everything not listed here is ported as the sections above describe. A new difference is
+added here in the change that makes it.
+
+| Area | Kotlin | Go | Who could notice |
+|---|---|---|---|
+| UUID in a path segment | `UUID.fromString` leniency: shorter groups (`1-2-3-4-5`) read as a UUID | canonical form only: 36 characters, 8-4-4-4-12 hex digits, any case (`httpx.PathUUID`); anything else is 400 `invalid_request` "Invalid request parameter" | a client that sends a non-canonical id; no released one does |
+| `install` in `X-Client` | `UUID.fromString` leniency | the same canonical rule (`client.ParseUUID`); a non-canonical `install` is dropped like any bad one | the same |
+| UUID in a JSON body | Jackson: `UUID.fromString` leniency, also 24-character base64 of the 16 bytes | canonical form only, also behind a pointer, in a list or as a map value (`jsonx`); anything else is 400 `invalid_request` "Invalid request body". Writing is unchanged (lowercase canonical) | the same |
+| `X-Client` trimming | Kotlin `trim()`: any Unicode whitespace around keys and values | ASCII whitespace only (space, tab, CR, LF, VT, FF); a value with other whitespace fails its pattern and is dropped | nobody in practice |
+| Admin audit `target` (200) and `details` (1000) | cut in UTF-16 units (`take`), which can split a surrogate pair | cut in characters (Unicode code points), as PostgreSQL counts `varchar(n)` (`internal/platform/audit`) | admins reading the audit, only for text with characters outside the BMP (emoji) |
+| Outbound failure text | `<KIND> <METHOD> <redacted target> [<CauseSimpleName>]` with JDK class names (`HttpTimeoutException`, `ConnectException`, ...) | the same shape with the cause names `timeout`, `connect timeout`, `connect`, `tls`, `canceled`, `io` (`outbound.Cause*`) | operators reading logs; callers branch on the kind, never on the text |
+| Outbound redirects, `Normal` policy (reviews sync) | the JDK client returns the 5th 3xx of a chain to the caller | up to 10 requests per chain (`outbound.NormalRedirectLimit`), then a `TOO_MANY_REDIRECTS` failure; https -> http is still returned to the caller | operators, only if the Reviews project redirects in a loop |
+| Outbound headers on a redirect, `Normal` policy | the JDK client's own rule | net/http's rule: `Authorization` and `Cookie` are dropped on a redirect to a host that is neither the original one nor its subdomain | nobody today: reviews sync sends neither |
+| Outbound hop timeout | the JDK request timeout ends when the response headers arrive; reading the body is not bounded by it | the per-hop timeout also covers reading the body (up to the body limit) | operators: a body that trickles in fails as `timeout` instead of hanging |
+| ITMO.ID `isu` and `auth_time` claims | java-jwt `asInt` / `asLong` | JSON integers only (no fraction, exponent or string), `isu` within 32 bits; anything else counts as no claim (no `isu`: anonymous; no `auth_time`: recent sign-in required) | nobody: ITMO.ID writes integers |
+| JWKS | jwks-rsa: key values decoded with a padding-tolerant base64url decoder; its default fetch limit of 10 a minute | unpadded base64url only (RFC 7518); 10 fetches in any sliding 60 s window; a fetch times out after 10 s | nobody unless ITMO.ID changes its key encoding |
+| Request bodies | a body route without a JSON media type is 415, except an empty body without `Content-Type`, which was 400 "Invalid request body" | without a JSON media type 415 "Request could not be handled" for any method and any body; with one, an empty or unreadable body is 400 "Invalid request body" (`httpx.ReadJSON`) | a client that posts no body and no `Content-Type` |
+| 405 | no `Allow` header (the handler drops the exception's headers) | `Allow` lists the path's methods, as the OPTIONS answer does | HTTP tools; no client reads it |
+| OPTIONS `Allow` order | the order of Spring's method set for the path | fixed: GET, HEAD (with GET), POST, PUT, PATCH, DELETE, then OPTIONS | nobody |
+| Enum ordinals in request bodies | Jackson accepts a number as an ordinal, except for `SharingVisibility`, `LinkCategory`, `LinkVisibility` | refused for every enum: 400 "Invalid request body" | a client that sends numbers; none does |
+| Kotlin `Int` fields in request bodies | a value outside 32 bits is 400 "Invalid request body" | wire types declare them as Go `int`, which `jsonx` reads as a 64-bit integer: a value over 2^31-1 is accepted and reaches the feature. Path and query values stay 32-bit (`httpx.PathInt`, `QueryInt`) | a client that sends such numbers; a 32-bit `integer` column then refuses the value in the database |
+| Map keys in responses | `EnumMap` and `LinkedHashMap` in declaration or insertion order | sorted by key (`jsonx`); struct fields keep declaration order | nobody: key order is not part of the contract and the fixture comparison ignores it |
+| `Int` and `Long` path and query values | Spring's `NumberUtils.parseNumber`: whitespace trimmed, hex (`0x1F`, `#1F`) accepted | decimal digits with an optional sign only; anything else is 400 "Invalid request parameter" | nobody |
+| Connection filter failures | only a failed token lookup is caught (500 in the envelope) | a failed lookup or a failed `decide` both answer 500 `internal_server_error` in the envelope (`auth.ConnectionAuth`) | nobody in normal operation |
+| Scheduler | one Spring scheduler thread for every job: a slow job delays all others | one goroutine per job; a firing that would overlap the job's own run (or a run of its exclusive group, J2 and J3) is skipped; missed firings are not caught up ([jobs](jobs-and-integrations.md#go-scheduler)) | operators reading job timings |
+| Probes | none | `GET`/`HEAD` `/api/health` and `/api/ready`, anonymous, answered before the HTTP counter and authentication, small plain JSON instead of the envelope ([multi-node](multi-node.md#health-and-readiness)) | Caddy, deploys, clients probing the slots |
+| Node header | none | `X-Node: <NODE_NAME>` on every response, the security chain's 401 and 404 included | clients, operators |
+| Connection limits | Tomcat defaults (`server.*` unset), request headers up to 8 KiB | request line and headers within 10 s, a request body within 60 s (the deadline is lifted once the body is read, so long answers such as the long-poll are not limited), idle keep-alive connections closed after 2 min, request headers up to 64 KiB | a very slow client; a request with 8-64 KiB of headers, which Tomcat refused |
+| Logs | Logback text lines | `log/slog` JSON lines on stdout | operators and anything that parses the logs |
+| Database pool | HikariCP default of 10 connections | `DB_MAX_CONNS`, default 20 (nested `InNewTx` transactions need spare connections) | the database: up to 20 connections per instance |
+| Migrations | Flyway at every start of every process | only the active instance migrates, on taking the lease; a schema older than V44 is bootstrapped first ([multi-node](multi-node.md#migrations)) | operators; the database sees the same history rows and checksums |
+| Feature switches | `AI_SUMMARY_ENABLED`, `REVIEWS_SYNC_ENABLED`, `SHEET_RULES_ENABLED` and the connection switches only | plus `FEATURE_<NAME>_ENABLED` for every module ([README](README.md#modules)); a name that matches no module is a startup warning | operators |
+
 ## Go porting notes
 
 ### Recommendations
@@ -520,12 +563,14 @@ and the JWKS fetch (jwks-rsa).
   (track presence with `json.RawMessage`/pointers) and answer 400 `invalid_request` "Invalid request body". `null` into
   an `int`/`bool` leaves zero (matches); `null` into a required string must be rejected explicitly. Reject a
   missing/non-JSON `Content-Type` on body routes with 415.
-- Enums: string types with an explicit allowed set; unknown -> 400 `invalid_request`. Decide per field whether to keep
-  Jackson's ordinal acceptance (released clients send names; the three privacy/link enums must stay string-only).
+- Enums: string types with an explicit allowed set (`jsonx.Enum`); unknown -> 400 `invalid_request`. Ordinals are
+  refused for every enum, not only the three privacy/link enums (released clients send names).
 - Error mapping: Go error types mirroring each `ServiceException` (status, code, message); a router `NotFound`/`MethodNotAllowed`
-  that answers "Request could not be handled" with `not_found` / `invalid_request`, no `Allow` header; path/query parse
-  failures -> 400 "Invalid request parameter"; panics/unknown -> 500 with the fixed text, details only in logs.
-- Middleware order: counter -> 2 MiB body limit (413 on declared length, `http.MaxBytesReader` for chunked -> 400) ->
+  that answers "Request could not be handled" with `not_found` / `invalid_request` (405 with an `Allow` header);
+  path/query parse failures -> 400 "Invalid request parameter"; panics/unknown -> 500 with the fixed text, details
+  only in logs.
+- Middleware order: (Go only: body read deadline -> node header and probes, see [Go differences](#go-differences)) ->
+  counter -> 2 MiB body limit (413 on declared length, `http.MaxBytesReader` for chunked -> 400) ->
   security headers -> connection auth -> JWT auth -> authorization (route table of `SecurityConfig`, then 401 entry
   point) -> recording middlewares (version, client activity, active week) -> router. Authorization must run before
   routing to keep "anonymous unknown route = 401".
@@ -534,8 +579,8 @@ and the JWKS fetch (jwks-rsa).
   `jwt.WithLeeway(60*time.Second)`, `jwt.WithIssuedAt()`. The original checks `exp`/`nbf`/`iat` only when present
   (java-jwt behavior, unpinned; ITMO.ID always sends `exp`), so `jwt.WithExpirationRequired()` would be a tightening.
   Then: `strings.EqualFold(claims["typ"], "Bearer")`,
-  `azp` in the allowlist (enforce), `isu` must be a JSON number (else anonymous). Any failure -> anonymous, never 401
-  directly.
+  `azp` in the allowlist (enforce), `isu` must be a JSON integer within 32 bits (else anonymous). Any failure ->
+  anonymous, never 401 directly.
 - Rate limiter: `map[key]struct{start int64; count int}` under a mutex, `start = nowMs - nowMs % windowMs` (epoch-aligned),
   prune when > 10 000 keys. Keep the call position inside each service identical (before or after the 404 checks).
 - Clock: inject a clock; load `Europe/Moscow` with `time/tzdata` embedded (distroless images lack zoneinfo).
@@ -571,10 +616,12 @@ and the JWKS fetch (jwks-rsa).
    routes create the user inside the auth filter; both must stay in the auth path, not in handlers.
 9. Rate-limit windows are epoch-aligned fixed windows, in memory per instance; some limiters run before validation
    (open, claim) and so count failed calls; pairing creation is a DB count per client address instead.
-10. `ClientAddress` uses Java's `isSiteLocalAddress`: `net.IP.IsPrivate` differs (includes `fc00::/7`); IPv4-mapped
-    IPv6 peers must be unwrapped with `To4()`. `X-Forwarded-For` is never trusted.
-11. 405 has no `Allow` header; framework 4xx keep their status with code `invalid_request` (or `not_found` for 404)
-    and the single message "Request could not be handled"; the long-poll backstop timeout becomes 500.
+10. `ClientAddress` uses Java's `isSiteLocalAddress`: `net.IP.IsPrivate` differs (includes `fc00::/7`), so Go does
+    not use it; the trusted networks are `TRUSTED_PROXIES`, whose default lists Java's site-local set explicitly.
+    IPv4-mapped IPv6 peers are unwrapped. `X-Forwarded-For` is never trusted.
+11. Framework 4xx keep their status with code `invalid_request` (or `not_found` for 404) and the single message
+    "Request could not be handled" (Go's 405 adds an `Allow` header, Spring's had none); the long-poll backstop
+    timeout becomes 500.
 12. `RestrictedException` carries capability and expiry but the body has only `message` and `code`.
 13. `ApiResponse<String>` routes return English sentences as `data`; they are part of the wire for released apps that
     show them. Copy them verbatim per module.

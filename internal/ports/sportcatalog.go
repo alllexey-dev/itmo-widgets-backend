@@ -9,7 +9,7 @@ import (
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/wire"
 )
 
-// Provider: sportcatalog (internal/feature/sportcatalog; U4 in features.md): the My ITMO catalog refresh (jobs J1, J2,
+// Provider: sportcatalog (internal/feature/sport/catalog; U4 in features.md): the My ITMO catalog refresh (jobs J1, J2,
 // J3), lessons, sections, teachers, slots, buildings, the users' confirmed bookings (`sport_bookings`), update logs
 // and SportController. In Kotlin catalog and queue are one package; the Go split needs the ports below and in
 // sportqueue.go.

@@ -6,11 +6,13 @@
 // Switches. A module is on unless FEATURE_<NAME>_ENABLED=false (config.FeatureEnabled, NAME is Name in upper
 // case). A module that is off registers no routes, no jobs and no hooks: its routes answer exactly like unknown
 // routes (security runs before routing, so 401 to an anonymous caller and 404 not_found to an authenticated one)
-// and its jobs never fire. The configuration is read once at start, so a switch changes on the next start.
+// and its jobs never fire. The configuration is read once at start, so a switch changes on the next start. A
+// FEATURE_<NAME>_ENABLED whose name matches no module is logged as a warning at start (a typo never passes silently).
 //
 // A few features had a switch before FEATURE_<NAME>_ENABLED existed (AI_SUMMARY_ENABLED, REVIEWS_SYNC_ENABLED,
 // SHEET_RULES_ENABLED). Their switch keeps its name and its Kotlin meaning: the routes stay and refuse with 409, the
-// jobs do nothing. Such a module implements OwnSwitch; it is always registered and reads its switch itself.
+// jobs do nothing. Such a module implements OwnSwitch; it is always registered and reads its switch itself, and a
+// FEATURE_<NAME>_ENABLED set for it is ignored with a warning.
 package module
 
 import (

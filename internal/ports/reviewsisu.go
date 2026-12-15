@@ -6,7 +6,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// Provider: reviewsisu (internal/feature/reviewsisu; part of U9 in features.md): the ISU client and session, the
+// Provider: reviewsisu (internal/feature/reviews/isu; part of U9 in features.md): the ISU client and session, the
 // flow caches (`isu_flows`, `isu_flow_members`, `isu_flow_teachers`) and the ISU job (J18, J19). It also implements
 // credentials' CredentialReplacedListener for ISU_KEYCLOAK_IDENTITY (see credentials.go).
 //

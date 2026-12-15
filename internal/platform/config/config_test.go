@@ -75,6 +75,13 @@ func TestFeatureSwitches(t *testing.T) {
 	if FeatureEnv("sport_automation") != "FEATURE_SPORT_AUTOMATION_ENABLED" {
 		t.Fatal(FeatureEnv("sport_automation"))
 	}
+	if got := c.Features(); len(got) != 2 || got["sport_automation"] || !got["links"] {
+		t.Fatalf("features %v", got)
+	}
+	c.Features()["users"] = false
+	if !c.FeatureEnabled("users") {
+		t.Fatal("Features returned the map itself")
+	}
 	if _, err := Load(env("FEATURE_LINKS_ENABLED", "maybe")); err == nil {
 		t.Fatal("a bad switch was accepted")
 	}

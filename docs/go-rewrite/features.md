@@ -7,7 +7,8 @@ Snapshot: branch `go-rewrite-prep` with `dev` merged at `a94f74c` (2026-12-13, b
 - main: 28,319 Kotlin lines (features 26,428, platform 1,853, `Application.kt` 38), 130 routes
   (`docs/openapi.json`), 51 JPA entities over 66 tables, 246 `@Query` (70 native, 23 `SELECT new`),
   ~90 derived finders, 20 files on `JdbcTemplate`/`NamedParameterJdbcTemplate`, 21 `@Scheduled` jobs.
-- migrations: 42 files `V1`..`V43` (no `V23`), 1,867 lines.
+- migrations: 43 files `V1`..`V44` (no `V23`), 1,902 lines; `V44__job_leader.sql` (35 lines) is the one the Go
+  port adds (the leader lease and the work-lease columns, expand-only).
 - tests: 47,040 lines (`src/test` 46,333, compat suites 493, architecture 214), 1,275 `@Test`.
 
 ## 1. Features
@@ -46,9 +47,31 @@ Re-homing needed to break them (do it in wave 0, not in feature agents):
 - `admin/service/AdminAccess.kt` (role checks used by users, moderation, admin) -> users port `Roles`.
 - `admin/service/AdminAuditService.kt` (writer used by credentials, reviews, admin) -> `internal/platform/audit`.
 - `admin/service/AdminModerationService.kt` used by `moderation/web/ModerationController.kt` -> case listing and decisions move into moderation; the admin page calls moderation.
-- `admin/persistence/AdminRows.kt` rows built by users, social, sport, links, reviews, push, moderation -> `internal/wire/adminrows.go`.
+- `admin/persistence/AdminRows.kt` rows built by users, social, sport, links, reviews, push, moderation -> the provider's `internal/ports` file (`LabelCount`, returned by several providers, in `internal/ports/shared.go`).
 - Direct foreign repositories (reviews -> schedule `LessonRepository`, `UserSubjectFlowRepository`, sport `SportLessonRepository`; sport -> push `DeviceRepository`; links -> reviews ISU repositories; admin -> 18 repositories) -> methods on the owner's port.
 - `ClientHeader`, `ClientKind` (clients), `AppPlatform` (app), `ClientVersion` (push), used by 5 features and 3 filters -> `internal/platform/client`.
+
+What `internal/ports` settled in wave 0 where the table above follows the Kotlin packages (the doc comments of
+`internal/ports/*.go` and `internal/ports/doc.go` are the reference):
+
+- Sport is two modules: `sport` (catalog, `internal/feature/sport/catalog`, U4) and `sport_automation` (queues,
+  `internal/feature/sport/queue`, U5). They never import each other: the queue reads lessons through
+  `SportLessons`, the catalog jobs J2 and J3 run the queue passes through `SportQueueRuns`, and the catalog reads
+  queue entries through `SportQueueEntries`. The expiry jobs J4 and J5 and the attempt retention J7 touch only queue
+  tables and belong to the queue module; so do the sport statistics (`SportQueueAdmin`), which read the queue
+  tables. J1, J2, J3 and J6 stay in the catalog.
+- Reviews is four modules that reach each other only through ports: `reviews` (own reviews, U8), `isu_verification`
+  (`reviews/isu`), `reviews_sync` (`reviews/sync`) and `ai_summary` (`reviews/summary`), the last three U9.
+- `links/service/FlowReaders.kt` (who may read FLOW links, with its queue of flows waiting for a member fetch) moves
+  to the ISU unit behind `IsuFlowMembers`, so links no longer reads the ISU tables; the ISU job reaches the FLOW-link
+  checks of links through `FlowLinkIsuQueue`, and links and reviews kick the ISU job through `IsuVerificationKick`.
+- The `ServiceCredentialReplaced` event becomes `CredentialReplacedListener`, a port of credentials that the ISU unit
+  implements: credentials calls its listeners after the replacement commits, so the dependency points from
+  credentials to the listener, not from reviews to credentials.
+- The moderator part of `AdminModerationService` moves into moderation as `ModerationAdmin`; the legacy
+  `PUT /api/moderation/settings` of `ModerationController` calls it inside moderation instead of calling admin.
+- Reviews' direct reads of schedule and sport repositories become `TeacherLessons` (schedule) and `SportCoaches`
+  (catalog).
 
 ## 2. Shared wire types
 
@@ -66,7 +89,7 @@ never each other.
 | `internal/wire/links.go` | `SubjectLink`, `SubjectLinkRevision`, `SubjectLinkStatus`, `ResourceVoteRequest` | links, moderation, reviews, admin |
 | `internal/wire/reviews.go` | `ModeratedTeacherReview`, `TeacherReviewRevision`, `TeacherSummary`, `StrictBool` (`StrictBooleanDeserializer`, `reviews/web/TeacherReviewModels.kt:136`) | reviews, moderation, admin |
 | `internal/wire/admin.go` | `AdminLinkSummary`, `AdminReviewSummary`, `AdminDevice`, `AdminAppVersion` | links, reviews, moderation, push, app, admin |
-| `internal/wire/adminrows.go` | `LabelCount`, `UserSummaryRow`, `GraphUserRow`, `GraphLinkRow`, `UserGroupRow`, `AdminRestrictionRow`, `TargetCountRow`, `UserCountRow`, `CaseOutcomeRow`, `SportOutcomeRow`, `SportErrorRow` | admin and the providers |
+| `internal/ports/<provider>.go` (not `internal/wire`: they never reach the wire) | `UserSummaryRow`, `GraphUserRow`, `UserGroupRow` (`users.go`), `GraphLinkRow` (`social.go`), `UserCountRow`, `AdminRestrictionRow` (`moderation.go`), `SportOutcomeRow`, `SportErrorRow` (`sportcatalog.go`), `LabelCount` (`shared.go`); `TargetCountRow` and `CaseOutcomeRow` have no port type of their own (the admin case outcome is `wire.AdminCaseOutcome`) | admin and the providers |
 | `internal/wire/connections.go` | `ConnectionScope` (wire strings via `@get:JsonValue`) | connections, social, sport |
 | `internal/platform/client` | `ClientHeader`, `ClientKind`, `AppPlatform`, `ClientVersion` | clients, push, connections, sport, users, admin |
 
@@ -163,14 +186,15 @@ JSON conventions (wave 0 implements them once in `internal/platform/jsonx`):
 
 ### Today
 
-- Files `src/main/resources/db/migration/V<n>__<description>.sql`; `V1`..`V43`, `V23` absent, no repeatable or undo scripts, no callbacks, no `${` placeholders, no `CONCURRENTLY`, no explicit `BEGIN`/`COMMIT`; `V21` and `V39` contain non-ASCII (UTF-8) text.
+- Files `src/main/resources/db/migration/V<n>__<description>.sql`; `V1`..`V44`, `V23` absent, no repeatable or undo scripts, no callbacks, no `${` placeholders, no `CONCURRENTLY`, no explicit `BEGIN`/`COMMIT`; `V21` and `V39` contain non-ASCII (UTF-8) text.
 - Settings (`application.properties`): `validate-on-migrate=true`, `validate-migration-naming=true`, `baseline-on-migrate=false`, `clean-disabled=true`, no `outOfOrder`; Spring's default `ignoreMigrationPatterns=*:future`, so an image runs against a database migrated by a newer one (image-only rollback, `docs/ops/database.md`).
 - `flyway_schema_history` (public): `installed_rank int PK`, `version varchar(50)`, `description varchar(200)`, `type varchar(20)` (`SQL`), `script varchar(1000)` (file name), `checksum int`, `installed_by varchar(100)` (`current_user`), `installed_on timestamp default now()`, `execution_time int` (ms), `success boolean`; index `flyway_schema_history_s_idx` on `success`. `description` is the part after `__` with `_` -> space.
 - Checksum (verified with `flyway-core-12.4.0` `ChecksumCalculator` against a Python port for all 42 files): CRC32 over the UTF-8 bytes of each line without its terminator, lines split on `\n`, `\r\n` or `\r` (Java `BufferedReader.readLine`), BOM removed from the first line, stored as signed int32. Not Python `splitlines()` (it also splits on `\x0b`, `\x0c`, `\u2028`).
 - Flyway runs each PostgreSQL migration in its own transaction, under a session advisory lock.
 - Tests: `src/test/.../platform/migration/` (42 classes `V<n><Name>Test`, 87 tests, plus `FlywaySchemaTest`: no baseline, clean disabled, checksum tamper fails, failed row fails).
 
-Golden checksums (Go runner test data):
+Golden checksums (Go runner test data). `V1`..`V43` are Flyway's; `V44` is computed by the Go runner
+(`migrate.Embedded().Scripts()`), whose algorithm reproduces all 42 Flyway values:
 
 ```text
 V1 2141784825    V2 1413684701    V3 -1417092174   V4 1569685034    V5 -931902261
@@ -181,7 +205,7 @@ V21 -2016512937  V22 -1388758274  V24 -661145745   V25 691295798    V26 13019055
 V27 1927704445   V28 -1632223415  V29 704347694    V30 1566763683   V31 1545984651
 V32 -1504047617  V33 -2036756537  V34 -91238154    V35 1379401005   V36 -1201622293
 V37 2114205931   V38 843408855    V39 -115470765   V40 1864904193   V41 -2116792248
-V42 636955585    V43 -739277631
+V42 636955585    V43 -739277631   V44 747923740
 ```
 
 ### Options
@@ -251,25 +275,48 @@ Language-neutral assets and how Go uses them (`internal/testkit/contract`, wave 
 ```text
 go.mod, migrations.go                  repo root (embeds src/main/resources/db/migration)
 cmd/backend/main.go                    wave 0
-internal/app/app.go                    composition root, wave 0
-internal/app/wire_<feature>.go         one stub per unit; only that unit's agent edits it
+internal/app/app.go, modules.go        composition root: modules, HTTP chain, lease, migrations, shutdown
+internal/app/wire_<module>.go          one per module (19); only that module's unit edits it
 internal/platform/{config,db,migrate,jsonx,apierr,httpx,auth,client,metrics,stats,outbound,ratelimit,clock,sched,audit}
+internal/platform/{module,health,leader}  module shape, /api/health and /api/ready, leader lease
 internal/wire/<origin>.go              shared wire types (section 2)
 internal/ports/<provider>.go           interfaces each feature offers others; owner edits only
-internal/feature/<feature>/...         implementation; imports platform, wire, ports only
-internal/testkit/{pgtest,contract,fakes,clock}
+internal/feature/<module dir>/...      implementation; imports platform, wire, ports only
+                                       (sport/catalog, sport/queue, reviews, reviews/{isu,sync,summary} are separate modules)
+internal/archtest                      package-rule test
+internal/testkit/{pgtest,contract,fakes,clock}   fakes: in-memory security ports and an ITMO.ID realm
 ```
 
-Rules: a feature package never imports another feature package (an
-architecture test in wave 0 checks it with `go list -deps`); `platform` imports
-no feature; time only from the injected clock; a unit that needs a new port
+Rules: a feature package never imports another feature package (the
+package-rule test in `internal/archtest` checks it by parsing the imports of
+every non-test file, so it needs no build); `platform` imports no feature;
+only `internal/app` and `cmd` import features; the test kit is for tests only;
+time only from the injected clock; a unit that needs a new port
 method adds it to the provider's `internal/ports` file and tells that unit's
 agent, who implements it.
 
-### Wave 0: skeleton (2 agents in parallel, ~5k Go lines; blocks everything)
+### Wave 0: skeleton
 
-- 0a runtime (reads `platform/**`, `Application.kt`, `application.properties`, `docs/architecture.md`, `docs/ops/database.md`, `docs/contracts/compatibility.md`, `docs/contracts/server-statistics.md`): config from the same env names; pgx pool and the tx helpers of section 3; the Flyway-compatible runner with the golden checksums; HTTP server on stdlib `ServeMux` and the filter chain in Kotlin order (HTTP counters, body limit 2 MiB -> 413, connection auth, JWT auth, authorization, then the post-auth filter hooks for clients, activity and push); `apierr` (the 20 `ErrorCode`s, `ServiceException` kinds, mapping of `GlobalExceptionHandler`); `jsonx` (section 2 conventions, required-field and enum checks); auth (`ItmoJwtVerifier` JWKS RS256, issuer, `azp` policy `ItmoClientPolicy`, `client_session`, `not_enrolled`, enrollment routes, connection bearer and `iw_client` cookie with `X-Web-Request` CSRF, `reauth_required`, recent sign-in) against ports `UserIdentity`, `ConnectionResolver`, `ClientSessions`; daily counters with after-commit adds and the minute flush; `StatsPeriod`, `UsageSource`; outbound HTTP client with redaction; `WindowLimiter`; scheduler with Europe/Moscow cron; `audit` writer for `admin_audit`; testkit (PG template harness, contract comparison, fake clock); the 4 `errors/*` fixtures pass.
-- 0b contracts (reads the allowlists, the import graph of section 1, every feature's `web` package): `internal/wire/*` and `internal/platform/client` types with JSON tags and the fixture round-trip test for every fixture; `internal/ports/*` interfaces covering every cross-feature call in section 1 (incl. the re-homings); `internal/feature/<f>` and `internal/app/wire_<f>.go` stubs; the route-set test against `docs/openapi.json` (expected to fail until wave 2); the package-rule test.
+Done: it compiles, and `go build`, `go vet` and `go test ./...` pass (PostgreSQL tests included).
+
+- 0a runtime: `internal/platform/*` as listed above. Config from the same env names; the pgx pool and the tx
+  helpers of section 3; the Flyway-compatible runner with the golden checksums; the router on `ServeMux` and the
+  chain in Kotlin order (body read deadline, node and probes, HTTP counter, 2 MiB body limit, security headers,
+  connection auth, ITMO.ID auth, authorization, recording hooks); `apierr`, `jsonx`, auth against the ports
+  `UserIdentity`, `ConnectionResolver`, `ClientSessions`; daily counters and the minute flush; `StatsPeriod`,
+  `UsageSource`; the outbound client; `WindowLimiter`; the scheduler; the admin audit writer; the leader lease and
+  the probes; `cmd/backend` and `internal/app` (modules, switches, migrations under the lease, ordered shutdown);
+  migration `V44`. The deliberate differences from Kotlin are in
+  [platform.md](platform.md#go-differences).
+- 0b contracts: `internal/wire/*` and `internal/platform/client` with the fixture round-trip tests;
+  `internal/ports/*` with the re-homings of section 1; one stub per module under `internal/feature` (it registers
+  no routes and no jobs) and its `internal/app/wire_<module>.go`; the package-rule test; the route-set test.
+- Route-set test (`internal/app/routes_test.go`): every registered route must be an operation of
+  `docs/openapi.json`, and every operation must be registered or listed in
+  `internal/app/testdata/routes_pending.txt`. An entry can only be removed: one that is registered, or not an
+  operation, fails, so the change that registers a route removes its line. The two Go-only probes are allowlisted.
+  The test is green by default; `ROUTE_SET_STRICT=1` also fails while the list is not empty (130 entries after
+  wave 0), which is the definition of done of wave 2.
 
 ### Wave 1: features (10 agents in parallel)
 
@@ -279,13 +326,13 @@ Each unit: port its stores, services, jobs, handlers and its `<F>Statistics` + `
 |---|---|---|---|---|---|---|---|
 | U1 users+social | `feature/users` except `AccountDeletionService`, `feature/social` | everyone (`UserIdentity`, `Users`, `Privacy`, `Profiles`, `Roles`), schedule, sport, users (`Friends`) | moderation, push, connections, clients | 1,934 | 2.5k | L | `privacy.md`, `friendships.md`, ADR 0004-0006 |
 | U2 devices and clients | `feature/push`, `feature/app`, `feature/clients`, `feature/activity` | social, sport, moderation, connections, users, admin | users, connections (last seen) | 2,254 | 2.8k | M | `notifications.md`, `app-version.md`, `clients.md`, ADR 0007, 0040 |
-| U3 credentials+schedule | `feature/credentials` (+ Go MyITMO/ITMO.ID client for the 5 calls), `feature/schedule` | sport, reviews (`MyItmo`, `Credentials`, `Flows`, `Lessons`), links | users, social | 1,509 | 2.3k | M | `docs/ops/service-credentials.md`, `schedule.md`, `my-itmo-api` 2.5.1 sources |
-| U4 sport catalog | `sport` catalog refresh, lessons, sections, teachers, slots, buildings, bookings, update logs, retention, `SportController`, statistics -> `internal/feature/sport/catalog` | U5, reviews, admin | credentials, push | ~1,700 | 2.1k | L | `sport-automation.md` (catalog), `database.md` (retention) |
-| U5 sport automation | auto/free queues, sections and occurrences, queue rules and order, transitions, notifications, attempts, 4 controllers -> `internal/feature/sport/queue` | admin | U4 (package API), push, connections, app, users, social | ~2,850 | 3.6k | XL | `sport-automation.md`, ADR 0037 |
+| U3 credentials+schedule | `feature/credentials` (+ Go MyITMO/ITMO.ID client for the 5 calls), `feature/schedule` | sport, reviews (`MyItmo`, `CredentialStore`, `TeacherLessons`), links (`FlowMembership`) | users, social | 1,509 | 2.3k | M | `docs/ops/service-credentials.md`, `schedule.md`, `my-itmo-api` 2.5.1 sources |
+| U4 sport catalog | `sport` catalog refresh (J1, J2, J3), lessons, sections, teachers, slots, buildings, bookings, update logs and their retention (J6), `SportController` -> `internal/feature/sport/catalog` | U5 (`SportLessons`), reviews (`SportCoaches`), admin | credentials, push, U5 (`SportQueueRuns`, `SportQueueEntries`) | ~1,700 | 2.1k | L | `sport-automation.md` (catalog), `database.md` (retention) |
+| U5 sport automation | auto/free queues, sections and occurrences, queue rules and order, transitions, notifications, attempts, expiry (J4, J5) and attempt retention (J7), the sport statistics, 4 controllers -> `internal/feature/sport/queue` | U4 (`SportQueueRuns`, `SportQueueEntries`), admin | U4 (`SportLessons`), push, connections, app, users, social | ~2,850 | 3.6k | XL | `sport-automation.md`, ADR 0037 |
 | U6 links+sheets | `feature/links`, `feature/sheets` | moderation (target impl), reviews (`FlowLinks`), admin | moderation, reviews ISU, schedule, users | 2,867 | 3.5k | L | `subject-links.md`, `sheet-rules.md`, `docs/ops/sheet-rules.md`, ADR 0038 |
 | U7 moderation | `feature/moderation` + the moderator part of `AdminModerationService` | links, reviews, users, admin (`Moderation`, `Reports`, `Restrictions`, target SPI) | users, push, reviews names | 2,110 (+195) | 2.8k | L | `docs/ops/moderation.md`, `subject-links.md` (moderation), ADR 0008 |
 | U8 reviews own | own reviews, revisions, votes, flows, external review reads and votes, views, moderation target, controller -> `internal/feature/reviews` | moderation, admin | U9, moderation, links, schedule, sport, users | ~1,900 | 2.4k | L | `teacher-reviews.md`, ADR 0010, 0011 |
-| U9 reviews integrations | ISU client and cache, verification, Reviews sync, Gemini summaries -> `internal/feature/reviews/{isu,sync,summary}` | U8, links (`IsuFlows`), admin | credentials, schedule, sport | ~2,600 | 3.2k | XL | `docs/ops/isu-verification.md`, `reviews-sync.md`, `ai-summaries.md` |
+| U9 reviews integrations | ISU client and cache, verification, Reviews sync, Gemini summaries -> `internal/feature/reviews/{isu,sync,summary}` | U8, links (`IsuFlowMembers`, `IsuVerificationKick`), credentials (`CredentialReplacedListener`), admin | credentials, schedule, sport, links (`FlowLinkIsuQueue`) | ~2,600 | 3.2k | XL | `docs/ops/isu-verification.md`, `reviews-sync.md`, `ai-summaries.md` |
 | U10 connections | `feature/connections` | auth (`ConnectionResolver`, `ClientSessions`), social, sport, activity, admin | push, users, clients | 3,382 | 4.2k | XL | `connections.md` (641 lines) |
 
 Dependency order (who must land first for real wiring; compile-time needs only ports):

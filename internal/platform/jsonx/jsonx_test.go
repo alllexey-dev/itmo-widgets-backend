@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 type color string
@@ -231,5 +233,71 @@ func TestACustomReaderErrorStaysInTheChain(t *testing.T) {
 	}
 	if err := Unmarshal([]byte(`{"f":{}}`), &v); !errors.Is(err, errCustom) {
 		t.Fatalf("got %v", err)
+	}
+}
+
+type ids struct {
+	ID    uuid.UUID            `json:"id"`
+	Ref   *uuid.UUID           `json:"ref"`
+	List  []uuid.UUID          `json:"list"`
+	ByKey map[string]uuid.UUID `json:"byKey"`
+}
+
+func TestDecodeUUIDOnlyInTheCanonicalForm(t *testing.T) {
+	const canonical = "123e4567-e89b-12d3-a456-426614174000"
+	want := uuid.MustParse(canonical)
+	var v ids
+	body := `{"id":"123E4567-E89B-12D3-A456-426614174000","ref":"` + canonical + `","list":["` + canonical +
+		`"],"byKey":{"a":"` + canonical + `"}}`
+	if err := Unmarshal([]byte(body), &v); err != nil {
+		t.Fatal(err)
+	}
+	if v.ID != want || v.Ref == nil || *v.Ref != want || len(v.List) != 1 || v.List[0] != want || v.ByKey["a"] != want {
+		t.Errorf("decoded %+v", v)
+	}
+	if err := Unmarshal([]byte(`{"ref":null}`), &v); err != nil || v.Ref != nil {
+		t.Errorf("null pointer: %v %v", err, v.Ref)
+	}
+
+	for _, bad := range []string{
+		"123e4567e89b12d3a456426614174000",
+		"{123e4567-e89b-12d3-a456-426614174000}",
+		"urn:uuid:123e4567-e89b-12d3-a456-426614174000",
+		" 123e4567-e89b-12d3-a456-426614174000",
+		"123e4567-e89b-12d3-a456-42661417400g",
+		"123e4567+e89b-12d3-a456-426614174000",
+		"",
+	} {
+		for _, body := range []string{
+			`{"id":"` + bad + `"}`,
+			`{"ref":"` + bad + `"}`,
+			`{"list":["` + canonical + `","` + bad + `"]}`,
+			`{"byKey":{"a":"` + bad + `"}}`,
+		} {
+			var v ids
+			var je *Error
+			if err := Unmarshal([]byte(body), &v); !errors.As(err, &je) {
+				t.Errorf("%s: got %v", body, err)
+			}
+		}
+	}
+	for _, body := range []string{`{"id":12}`, `{"id":null}`, `{"id":{}}`} {
+		var v ids
+		var je *Error
+		if err := Unmarshal([]byte(body), &v); !errors.As(err, &je) {
+			t.Errorf("%s: got %v", body, err)
+		}
+	}
+}
+
+func TestMarshalUUIDIsItsCanonicalText(t *testing.T) {
+	id := uuid.MustParse("123E4567-E89B-12D3-A456-426614174000")
+	got, err := Marshal(ids{ID: id, Ref: &id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const c = `"123e4567-e89b-12d3-a456-426614174000"`
+	if want := `{"id":` + c + `,"ref":` + c + `,"list":[],"byKey":{}}`; string(got) != want {
+		t.Errorf("got %s, want %s", got, want)
 	}
 }

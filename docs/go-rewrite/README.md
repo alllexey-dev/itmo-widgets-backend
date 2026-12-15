@@ -52,19 +52,37 @@ Decided before the night so parallel agents do not each pick their own.
 | Layout | `go.mod` at the repository root next to the Kotlin build (so `//go:embed` reaches `src/main/resources/db/migration`); `cmd/backend`, `internal/app`, `internal/platform/...`, `internal/wire`, `internal/ports`, `internal/feature/<name>/...`, `internal/testkit`; details and rules in [features.md](features.md#go-layout-fixed-by-wave-0) |
 | HTTP | standard `net/http` with `ServeMux` method patterns; middleware as plain `func(http.Handler) http.Handler` |
 | Database | `pgx/v5` with `pgxpool`; hand-written SQL in each feature's store package; no ORM, no code generation |
-| Migrations | a Flyway-compatible runner in Go (option A in [features.md](features.md#4-migrations)): the same `V*.sql` files, the same `flyway_schema_history` table and checksums, applied future versions ignored. Kotlin and Go then validate each other's history, so rollback stays image-only in both directions. Fallback if the runner is not ready: the Flyway CLI as a one-shot container |
-| JSON | `encoding/json` behind one `jsonx` package from wave 0 that reproduces Jackson: nulls written, empty lists `[]`, no trailing newline, no HTML escaping, the time formats per field type, lenient input (unknown keys and trailing content ignored, `08:20` and `...T07:00Z` accepted), case-sensitive keys, null rejected for non-null fields. Every trap is listed in [platform.md](platform.md#traps); no unit encodes JSON on its own |
+| Migrations | a Flyway-compatible runner in Go (option A in [features.md](features.md#4-migrations)): the same `V*.sql` files, the same `flyway_schema_history` table and checksums, applied future versions ignored. Kotlin and Go then validate each other's history, so rollback stays image-only in both directions. Only the active instance migrates, on taking the leader lease ([multi-node.md](multi-node.md#migrations)) |
+| JSON | `encoding/json` behind one `jsonx` package from wave 0 that reproduces Jackson: nulls written, empty lists `[]`, no trailing newline, no HTML escaping, the time formats per field type, lenient input (unknown keys and trailing content ignored, `08:20` and `...T07:00Z` accepted), case-sensitive keys, null rejected for non-null fields. Every trap is listed in [platform.md](platform.md#traps), the deliberate differences (UUIDs, enum ordinals, `Int` width, map key order) in [platform.md](platform.md#go-differences); no unit encodes JSON on its own |
 | Auth | ITMO.ID JWT with `golang-jwt/jwt/v5` and a JWKS cache; connection tokens and the `iw_client` cookie as in [platform.md](platform.md) |
 | Push | `firebase.google.com/go/v4/messaging` |
 | Logging | `log/slog`, JSON to stdout; no tokens or user data (same rule as now) |
-| Config | environment variables with the same names and defaults as `application.properties`; only `DB_URL`, `DB_USER` and `DB_PASSWORD` are required (as in Kotlin today, where the other 39 have defaults), files such as the Firebase key are optional, the startup log lists which features are on and which are off for missing keys |
+| Config | environment variables with the same names and defaults as `application.properties`; only `DB_URL`, `DB_USER` and `DB_PASSWORD` are required (as in Kotlin today, where the other 39 have defaults), files such as the Firebase key are optional, the startup log lists which modules are on and which are off. Go adds `NODE_NAME`, `TRUSTED_PROXIES`, `DB_MAX_CONNS`, `SERVER_PORT` and `FEATURE_<NAME>_ENABLED`, all with defaults ([multi-node.md](multi-node.md#configuration)) |
 | Tests | `go test`; PostgreSQL tests with `testcontainers-go`; fixture tests read `src/test/resources/contract/` directly |
 | Image | static binary on a distroless or Alpine base; same port 8080 and the same container contract as `stacks/itmowidgets/compose.yaml` |
 
 ## Rules for the port
 
 - Port behavior, not structure: internals may be organized differently, wire and
-  side effects may not.
+  side effects may not. The Kotlin code is the specification of what a feature
+  does, not a model of how to lay it out:
+  - frozen: what a released client or the database can see. Request and response
+    JSON, statuses and error codes, the order of the auth checks (it decides 401
+    or 404), push payloads, rate-limit windows, the schema and the shared Flyway
+    history;
+  - free: everything inside. A feature is written as normal Go (handler, service,
+    store; SQL for the queries it needs, not entity by entity). Kotlin class
+    names are kept only for wire types. Accidental complexity is dropped while
+    porting: the `running_since` flags become leases, the recording filters
+    become hooks, home-made executors become scheduler jobs, a port that copies
+    a repository call by call becomes one coarser view;
+  - not ported: accidents of the JVM and of Spring that no client depends on,
+    such as `java.util.UUID.fromString` leniency, UTF-16 string lengths, JDK
+    class names in error texts, Jackson enum ordinals. Go's ordinary behavior is
+    used instead and the difference is listed in
+    [platform.md](platform.md#go-differences);
+  - a change of behavior is never part of the port: it gets its own issue after
+    the cut-over, so the replay in wave 3 compares like with like.
 - One unit owns its directory; touching another unit's files or the shared
   skeleton goes through the coordinator.
 - Never run the Kotlin and the Go backend against the same database at the same
@@ -84,15 +102,16 @@ next to the primary is the one active instance; the others stay warm. The port
 builds in only what the application needs, and all of it must also work on a
 single host with no cluster around it:
 
-1. **Leader lease.** Background work (jobs and the startup hooks that do work)
+1. **Leader lease.** Background work (jobs and the startup runs that do work)
    runs only under a lease in PostgreSQL: a `job_leader` row with the holder, a
    fencing token and `expires_at`, taken only after expiry, renewed every 10 s
    for 30 s. The instance stops its jobs by itself after 20 s without a
    successful renewal, and on SIGTERM it stops jobs and releases the lease.
-   Jobs check the lease before every action in the world (a push, a My ITMO
-   call, an agent event), not only before writing; writes that start a side
-   effect check the fencing token in the same transaction. Details and the
-   reasons are in [multi-node.md](multi-node.md#leader-lease).
+   Jobs check the lease in memory (`Held`) before every action in the world (a
+   push, a My ITMO call, an agent event), not only before writing; the
+   transaction that records the decision to act calls `Fence`, which checks the
+   holder and the fencing token in the row. Details and the reasons are in
+   [multi-node.md](multi-node.md#leader-lease).
 2. **Leases instead of startup cleanup.** Kotlin clears the leases of reviews
    sync, AI summaries and sheet rules at every start, which is safe only with
    one process. In Go every lease has a holder and an expiry, is renewed by its
@@ -100,40 +119,52 @@ single host with no cluster around it:
    me`. ISU login and My ITMO token refresh lock their `service_credentials`
    row around the rotation.
 3. **Local database, warm standby.** Backend connects only to the database of
-   its own node (one DSN, as today). It is active only while
-   `pg_is_in_recovery()` is false and it holds the lease; otherwise it serves
-   health with 503 and runs no jobs, checking again every few seconds. No
-   outside hook starts or stops it. Jobs and requests survive a reconnect:
-   short transactions, no transaction across HTTP, a failed tick is retried on
-   the next one.
-4. **Health.** `GET /api/health` (anonymous, cheap): answers 200 only when the
-   local database is writable and this instance holds the lease, 503
-   otherwise; the body names the node and its role. Caddy on every entry uses
-   it to pick the upstream, and clients probe it through each entry to measure
-   the whole path. Answers in under 2 s or fails. `GET /api/ready` answers 200
-   whenever the process is up and the local database answers, whatever the
-   role; deploys wait for it. Migrations run only in the instance that holds
-   the lease.
-5. **Node identity.** `NODE_NAME` from the environment; every response carries
-   `X-Node`.
-6. **Client address.** Forwarded headers are trusted only from configured
-   proxy networks (`TRUSTED_PROXIES`), since entry nodes sit in front.
-7. **State.** Nothing that matters lives only in memory. The in-process state
+   its own node (one DSN, as today). It is active only while it holds the
+   lease, `pg_is_in_recovery()` was false at its last look, and it has run the
+   migrations in this term of the lease; otherwise it answers health with 503
+   and runs no Leader jobs. A standby looks at the row every 3 s. No outside
+   hook starts or stops it. Jobs and requests survive a reconnect: short
+   transactions, no transaction across HTTP, a failed tick is retried on the
+   next one.
+4. **Health.** `GET /api/health` (anonymous, reads memory only, so it answers
+   at once): 200 `{"status":"active","node":"<NODE_NAME>"}` only on the active
+   instance, 503 `{"status":"standby",...}` elsewhere and from the moment
+   shutdown begins. Caddy on every entry uses it to pick the upstream, and
+   clients probe it through each entry to measure the whole path.
+   `GET /api/ready` is 200 `{"status":"ready",...}` whenever the process is up
+   and the local database answers a ping within 2 s, whatever the role (also
+   during shutdown), else 503 `{"status":"unavailable",...}`; deploys wait for
+   it. Exact rules in [multi-node.md](multi-node.md#health-and-readiness).
+5. **Migrations.** Only the active instance migrates: on taking the lease,
+   before it reports active and before any Leader job fires. A database older
+   than `V44` (no `job_leader`) is bootstrapped by a primary first, under the
+   runner's advisory lock; a standby never migrates; a history that does not
+   match the scripts stops the process
+   ([multi-node.md](multi-node.md#migrations)).
+6. **Node identity.** `NODE_NAME` from the environment (default: the host
+   name); every response carries `X-Node`.
+7. **Client address.** Forwarded headers are trusted only from configured
+   proxy networks (`TRUSTED_PROXIES`, default loopback and the site-local
+   ranges Kotlin trusts), since entry nodes sit in front.
+8. **State.** Nothing that matters lives only in memory. The in-process state
    listed in [jobs-and-integrations.md](jobs-and-integrations.md#3-in-process-state)
    is either rebuilt at start, kept in the database, or explicitly allowed to
    reset on failover (rate-limit windows, short caches). The sport alternation
    phase is derived from the tick time. The in-memory queue of friendship
    pushes goes away.
-8. **Side effects.** Backend only reads from My ITMO; devices and agents book.
+9. **Side effects.** Backend only reads from My ITMO; devices and agents book.
    Its own effects in the world are pushes and agent events that start a
    booking, rotations of service credentials, and paid AI calls. The sport
    reservations J2 and J3 are mutually exclusive and run under the lease; the
    attempt key stays the idempotency key. Pushes stay at most once for the
    port; a `push_outbox` is a later change
    ([jobs-and-integrations.md](jobs-and-integrations.md#5-side-effects-that-must-never-happen-twice)).
-9. **Start and stop.** Ready in seconds; on SIGTERM stop jobs first, then drain
-   requests for up to 20 s.
-10. **Host-local dependencies** (the `sheet-analyzer` unix socket and its Codex
+10. **Start and stop.** Ready in seconds. On SIGTERM: health 503, jobs stop
+    (up to 10 s), the lease is released, requests drain (up to 20 s), the
+    counters are flushed one last time, the pool closes. The bounds add up to
+    about 45 s, so the container's stop grace period must be at least that
+    ([multi-node.md](multi-node.md#shutdown)).
+11. **Host-local dependencies** (the `sheet-analyzer` unix socket and its Codex
     login, the egress proxy for Gemini, the Firebase key,
     `CONNECTIONS_IDENTITY_KEY`) are per node: a module whose dependency is
     absent on this node reports itself unavailable instead of failing the
@@ -142,25 +173,39 @@ single host with no cluster around it:
 
 ## Modules
 
-Each feature is a module with the same shape:
+Each feature is a module (`internal/platform/module`) with the same shape:
 
 ```go
 type Module interface {
-    Name() string
-    Routes(mux *http.ServeMux)
-    Jobs() []job.Job // run only by the instance that holds the guard
+    Name() string             // lower snake case; also the switch name
+    Routes(r *httpx.Router)   // registers its routes
+    Jobs() []sched.Job        // Scope Leader (the zero value) unless a job says Local
 }
 ```
 
-- `FEATURE_<NAME>_ENABLED` switches a module off: its routes answer exactly
-  like an unknown route does today (security runs before routing: 401 to an
-  anonymous caller, 404 `not_found` to an authenticated one, see
+Two optional interfaces: `HookProvider` (`Hooks() []httpx.Hook`, the recording
+hooks that run after authentication: client versions, client activity, active
+weeks) and `OwnSwitch` (`Switch() string`, below). `internal/app` builds every
+module from the configuration, registers the ones that are on and composes the
+HTTP chain around their routes; a feature package never imports `internal/app`.
+
+- `FEATURE_<NAME>_ENABLED=false` switches a module off. A module that is off
+  registers no routes, no jobs and no hooks: its routes answer exactly like an
+  unknown route does today (security runs before routing: 401 to an anonymous
+  caller, 404 `not_found` to an authenticated one, see
   [platform.md](platform.md#unknown-routes-security-runs-before-routing)), so
-  no contract change, and its jobs do not run. Jobs check their switch on every
-  tick. Sport automation and ISU verification get a switch they lack today.
-  Existing switches (`AI_SUMMARY_ENABLED`, `REVIEWS_SYNC_ENABLED`,
-  `SHEET_RULES_ENABLED`, `AGENT_ENABLED`, `MCP_ENABLED`) keep their names and
-  meaning.
+  no contract change, and its jobs never fire. The configuration is read once
+  at start, so there is no per-tick check: a switch changes on the next start.
+  Sport automation and ISU verification get a switch they lack today.
+- `AI_SUMMARY_ENABLED`, `REVIEWS_SYNC_ENABLED` and `SHEET_RULES_ENABLED` are the
+  switches of the `ai_summary`, `reviews_sync` and `sheets` modules
+  (`OwnSwitch`) and keep their Kotlin meaning: the module is always registered,
+  its routes stay and answer as Kotlin does with the switch off, its jobs do
+  nothing. There is no `FEATURE_` variable for them: one that is set is ignored
+  with a warning. `AGENT_ENABLED` and `MCP_ENABLED` stay settings of the
+  connections module.
+- A `FEATURE_<NAME>_ENABLED` whose name matches no module (a typo such as
+  `FEATURE_USER_ENABLED`) is logged as a warning at start.
 - Outside services sit behind small interfaces owned by the feature: the AI
   summary provider (`Summarizer`, Gemini today), the sheet analyzer, push
   delivery, My ITMO, ISU. A provider is picked by config
@@ -168,6 +213,31 @@ type Module interface {
   change to the feature.
 - Budgets, delays and timeouts belong to the provider config, not to the feature
   code.
+
+The 19 modules, in build order (`internal/app/modules.go`; a provider before
+its consumers, admin last). Each has its own `internal/app/wire_<name>.go`.
+
+| Module | Directory | Package | Switch |
+|---|---|---|---|
+| `app` | `internal/feature/app` | `app` | `FEATURE_APP_ENABLED` |
+| `push` | `internal/feature/push` | `push` | `FEATURE_PUSH_ENABLED` |
+| `clients` | `internal/feature/clients` | `clients` | `FEATURE_CLIENTS_ENABLED` |
+| `activity` | `internal/feature/activity` | `activity` | `FEATURE_ACTIVITY_ENABLED` |
+| `credentials` | `internal/feature/credentials` | `credentials` | `FEATURE_CREDENTIALS_ENABLED` |
+| `schedule` | `internal/feature/schedule` | `schedule` | `FEATURE_SCHEDULE_ENABLED` |
+| `users` | `internal/feature/users` | `users` | `FEATURE_USERS_ENABLED` |
+| `social` | `internal/feature/social` | `social` | `FEATURE_SOCIAL_ENABLED` |
+| `connections` | `internal/feature/connections` | `connections` | `FEATURE_CONNECTIONS_ENABLED` |
+| `moderation` | `internal/feature/moderation` | `moderation` | `FEATURE_MODERATION_ENABLED` |
+| `sport` | `internal/feature/sport/catalog` | `catalog` | `FEATURE_SPORT_ENABLED` |
+| `isu_verification` | `internal/feature/reviews/isu` | `isu` | `FEATURE_ISU_VERIFICATION_ENABLED` |
+| `reviews_sync` | `internal/feature/reviews/sync` | `reviewsync` | `REVIEWS_SYNC_ENABLED` (own) |
+| `ai_summary` | `internal/feature/reviews/summary` | `summary` | `AI_SUMMARY_ENABLED` (own) |
+| `links` | `internal/feature/links` | `links` | `FEATURE_LINKS_ENABLED` |
+| `sheets` | `internal/feature/sheets` | `sheets` | `SHEET_RULES_ENABLED` (own) |
+| `reviews` | `internal/feature/reviews` | `reviews` | `FEATURE_REVIEWS_ENABLED` |
+| `sport_automation` | `internal/feature/sport/queue` | `queue` | `FEATURE_SPORT_AUTOMATION_ENABLED` |
+| `admin` | `internal/feature/admin` | `admin` | `FEATURE_ADMIN_ENABLED` |
 
 ## Checking parity
 
@@ -202,7 +272,8 @@ The slicing, sizes and dependencies are in
 | 2 | admin ops; admin stats; account deletion, real wiring, startup test, Kotlin/Go migration cross-check | the image |
 | 3 | not tonight: replay against Kotlin on one database snapshot, then development | |
 
-Nothing starts before wave 0 compiles and its tests pass. Units talk only
+Wave 0 is in place: it compiles and its tests pass
+([features.md](features.md#wave-0-skeleton)). Units talk only
 through `internal/ports`; a unit that needs a new port method asks the owner of
 that port.
 

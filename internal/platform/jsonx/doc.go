@@ -19,6 +19,8 @@
 //   - an absent key keeps what [Defaulter.SetDefaults] put there, or the zero value; `jsonx:"required"` makes an
 //     absent key fail (a Kotlin non-null reference parameter without a default);
 //   - a string kind whose type implements [Enum] accepts only its listed values; ordinals are not accepted;
+//   - a uuid.UUID (also behind a pointer, in a slice or as a map value) accepts only the canonical form: 36
+//     characters, 8-4-4-4-12 hex digits in any case; 32 bare digits, braces and urn:uuid: fail;
 //   - scalars coerce the way Jackson's defaults do: "12" and 12.9 read as the int 12, "true" and 1 as true, 12 and
 //     true as the strings "12" and "true". [StrictBool] accepts only true and false.
 //
