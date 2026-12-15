@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 	"time"
-	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -59,7 +59,7 @@ func actor(t *testing.T, d *db.DB, isu int) uuid.UUID {
 
 func str(s string) *string { return &s }
 
-func units(s string) int { return len(utf16.Encode([]rune(s))) }
+func units(s string) int { return utf8.RuneCountInString(s) }
 
 func TestRecord(t *testing.T) {
 	d := pgtest.New(t)
@@ -157,10 +157,9 @@ func TestRecordCutsTargetAndDetails(t *testing.T) {
 		{name: "over the widths", target: strings.Repeat("t", 201), details: str(strings.Repeat("d", 1001)), wantTarget: strings.Repeat("t", 200), wantDetails: str(strings.Repeat("d", 1000))},
 		// Characters, not bytes: Cyrillic is two bytes a character.
 		{name: "cyrillic", target: strings.Repeat("ц", 250), details: str(strings.Repeat("я", 1200)), wantTarget: strings.Repeat("ц", 200), wantDetails: str(strings.Repeat("я", 1000))},
-		// UTF-16 units, as Kotlin counts: an emoji is two, so 100 of them fill the target.
-		{name: "outside the BMP", target: strings.Repeat("\U0001F600", 150), details: str(strings.Repeat("\U0001F600", 600)), wantTarget: strings.Repeat("\U0001F600", 100), wantDetails: str(strings.Repeat("\U0001F600", 500))},
-		// The 200th unit would be the first half of the emoji: it is dropped whole.
-		{name: "a pair on the cut", target: strings.Repeat("t", 199) + "\U0001F600", details: str(strings.Repeat("d", 999) + "\U0001F600tail"), wantTarget: strings.Repeat("t", 199), wantDetails: str(strings.Repeat("d", 999))},
+		// Code points, as PostgreSQL varchar(n) counts: an emoji is one character.
+		{name: "outside the BMP", target: strings.Repeat("\U0001F600", 250), details: str(strings.Repeat("\U0001F600", 1200)), wantTarget: strings.Repeat("\U0001F600", 200), wantDetails: str(strings.Repeat("\U0001F600", 1000))},
+		{name: "an emoji as the last character", target: strings.Repeat("t", 199) + "\U0001F600", details: str(strings.Repeat("d", 999) + "\U0001F600tail"), wantTarget: strings.Repeat("t", 199) + "\U0001F600", wantDetails: str(strings.Repeat("d", 999) + "\U0001F600")},
 		{name: "empty", target: "", details: str(""), wantTarget: "", wantDetails: str("")},
 		{name: "no details", target: "app", details: nil, wantTarget: "app", wantDetails: nil},
 	}
@@ -255,10 +254,10 @@ func TestTake(t *testing.T) {
 		{"abc", 0, ""},
 		{"ёжик", 2, "ёж"},
 		{"a\U0001F600b", 1, "a"},
-		{"a\U0001F600b", 2, "a"},
-		{"a\U0001F600b", 3, "a\U0001F600"},
-		{"a\U0001F600b", 4, "a\U0001F600b"},
-		{"\U0001F600", 1, ""},
+		{"a\U0001F600b", 2, "a\U0001F600"},
+		{"a\U0001F600b", 3, "a\U0001F600b"},
+		{"\U0001F600", 1, "\U0001F600"},
+		{"\U0001F600", 0, ""},
 		{"a\xffb", 2, "a\xff"},
 	}
 	for _, tt := range tests {
@@ -266,7 +265,7 @@ func TestTake(t *testing.T) {
 			t.Errorf("take(%q, %d) = %q, want %q", tt.in, tt.n, got, tt.want)
 		}
 		if got := units(take(tt.in, tt.n)); got > tt.n {
-			t.Errorf("take(%q, %d) is %d units long", tt.in, tt.n, got)
+			t.Errorf("take(%q, %d) is %d characters long", tt.in, tt.n, got)
 		}
 	}
 }

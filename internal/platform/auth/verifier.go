@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -16,7 +18,8 @@ import (
 )
 
 // Token is a verified ITMO.ID token with the claims Backend reads. A claim that is absent or of another JSON type
-// is nil, as java-jwt's asInt/asString/asLong answer.
+// is nil: `isu` must be a JSON integer that fits 32 bits, `auth_time` a JSON integer (epoch seconds), `sid`, `azp`
+// and `typ` strings.
 type Token struct {
 	ISU      *int
 	SID      *string
@@ -66,11 +69,11 @@ func (v *Verifier) VerifyAndDecode(ctx context.Context, raw string) (*Token, err
 		return nil, err
 	}
 	token := &Token{Claims: claims}
-	if n, ok := number(claims["isu"]); ok {
-		isu := int(int32(n)) // Jackson's asInt narrows a long the same way
+	if n, ok := integer(claims["isu"]); ok && n >= math.MinInt32 && n <= math.MaxInt32 {
+		isu := int(n)
 		token.ISU = &isu
 	}
-	if n, ok := number(claims["auth_time"]); ok {
+	if n, ok := integer(claims["auth_time"]); ok {
 		at := time.Unix(n, 0).UTC()
 		token.AuthTime = &at
 	}
@@ -96,18 +99,14 @@ func (v *Verifier) VerifyAccessToken(ctx context.Context, raw string) (*Token, e
 	return token, nil
 }
 
-func number(v any) (int64, bool) {
+// integer is a claim written as a JSON integer (no fraction, no exponent) that fits 64 bits.
+func integer(v any) (int64, bool) {
 	n, ok := v.(json.Number)
 	if !ok {
 		return 0, false
 	}
-	if i, err := n.Int64(); err == nil {
-		return i, true
-	}
-	if f, err := n.Float64(); err == nil {
-		return int64(f), true
-	}
-	return 0, false
+	i, err := strconv.ParseInt(string(n), 10, 64)
+	return i, err == nil
 }
 
 func text(v any) *string {

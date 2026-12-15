@@ -3,8 +3,8 @@
 // request: a header that does not follow its format is ignored (docs/go-rewrite/platform.md, "Request headers and
 // filters").
 //
-// A header value is the bytes the client sent. The Kotlin code read it through a servlet container that decodes
-// headers as ISO-8859-1, one char per byte, so lengths here are byte lengths and whitespace is trimmed by byte.
+// A header value is the bytes the client sent: the limits are byte lengths, and keys and values are trimmed of ASCII
+// whitespace only.
 //
 // The package imports nothing from internal/wire or a feature; the wire package aliases [AppPlatform] and
 // [ClientKind] where a response carries them.

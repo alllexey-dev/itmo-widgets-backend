@@ -37,16 +37,15 @@ const (
 	redirectManual
 )
 
-// NormalRedirectLimit bounds RedirectNormal the way the JDK client bounds Redirect.NORMAL with its default
-// jdk.httpclient.redirects.retrylimit of 5 (`++numberOfRedirects < max`): at most 5 requests, so 4 redirects are
-// followed and the 5th 3xx response goes back to the caller.
-const NormalRedirectLimit = 5
+// NormalRedirectLimit is the most requests of one RedirectNormal chain, the limit of a default http.Client: a
+// redirect from the last of them is a TOO_MANY_REDIRECTS failure (on the target the caller asked for).
+const NormalRedirectLimit = 10
 
 var (
 	// RedirectNever returns every 3xx response to the caller.
 	RedirectNever = RedirectPolicy{kind: redirectNever}
-	// RedirectNormal follows redirects like the JDK's HttpClient.Redirect.NORMAL: never from https to http (that
-	// 3xx goes back to the caller), and at most NormalRedirectLimit requests in all.
+	// RedirectNormal follows redirects inside net/http, except from https to http: that 3xx goes back to the
+	// caller. A chain longer than NormalRedirectLimit requests is a TOO_MANY_REDIRECTS failure.
 	RedirectNormal = RedirectPolicy{kind: redirectNormal}
 )
 
@@ -84,7 +83,7 @@ type Options struct {
 	// UserAgent is sent when a request has no User-Agent header of its own; "" leaves Go's default.
 	UserAgent string
 	// Proxy picks the proxy of a request (http.ProxyURL for a fixed one); nil connects directly. The proxy host is
-	// resolved per connection, as the Kotlin unresolved InetSocketAddress was.
+	// resolved per connection.
 	Proxy func(*http.Request) (*url.URL, error)
 	// Jar keeps cookies between requests and redirect hops (ISU); nil keeps none.
 	Jar http.CookieJar
@@ -135,9 +134,12 @@ func New(opts Options) *Client {
 	return &Client{http: client, timeout: opts.Timeout, maxBody: opts.MaxBody, redirects: opts.Redirects, userAgent: opts.UserAgent}
 }
 
+// errTooManyRedirects stops a RedirectNormal chain; exchange turns it into a TOO_MANY_REDIRECTS failure.
+var errTooManyRedirects = errors.New("outbound: too many redirects")
+
 func normalRedirect(next *http.Request, via []*http.Request) error {
 	if len(via) >= NormalRedirectLimit {
-		return http.ErrUseLastResponse
+		return errTooManyRedirects
 	}
 	if strings.EqualFold(via[len(via)-1].URL.Scheme, "https") && strings.EqualFold(next.URL.Scheme, "http") {
 		return http.ErrUseLastResponse
@@ -209,6 +211,9 @@ func (c *Client) exchange(ctx context.Context, req Request, method string, targe
 	}
 
 	resp, err := c.http.Do(httpReq)
+	if errors.Is(err, errTooManyRedirects) {
+		return hop{}, failure(TooManyRedirects, method, target)
+	}
 	if err != nil {
 		return hop{}, networkFailure(ctx, err, method, target)
 	}
@@ -239,10 +244,10 @@ func (c *Client) exchange(ctx context.Context, req Request, method string, targe
 	return hop{Response: out}, nil
 }
 
-// Resolve is location (trimmed of control characters and spaces, as Java's String.trim) resolved against base;
+// Resolve is location (trimmed of whitespace) resolved against base;
 // false when it is no URL or not an http(s) one.
 func Resolve(base *url.URL, location string) (*url.URL, bool) {
-	location = strings.TrimFunc(location, func(r rune) bool { return r <= ' ' })
+	location = strings.TrimSpace(location)
 	if location == "" {
 		return nil, false
 	}

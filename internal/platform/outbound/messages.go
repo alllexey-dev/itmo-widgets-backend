@@ -97,7 +97,7 @@ type ErrorKind string
 const (
 	// Network is an I/O problem: no connection, a timeout, a reset, a TLS failure, a cancelled context.
 	Network ErrorKind = "NETWORK"
-	// TooManyRedirects is a manual redirect chain longer than its limit.
+	// TooManyRedirects is a redirect chain longer than the limit of the policy.
 	TooManyRedirects ErrorKind = "TOO_MANY_REDIRECTS"
 	// BadRedirect is a manual redirect without a usable Location.
 	BadRedirect ErrorKind = "BAD_REDIRECT"
@@ -106,19 +106,18 @@ const (
 	TooLarge ErrorKind = "TOO_LARGE"
 )
 
-// The cause names of a Network failure: the JDK exception classes the Kotlin text carried, so log searches keep
-// working across the port.
+// The cause names of a Network failure, the last word of its text.
 const (
-	CauseTimeout        = "HttpTimeoutException"
-	CauseConnectTimeout = "HttpConnectTimeoutException"
-	CauseConnect        = "ConnectException"
-	CauseTLS            = "SSLHandshakeException"
-	CauseInterrupted    = "InterruptedException" // the caller's context was cancelled or ran out
-	CauseIO             = "IOException"
+	CauseTimeout        = "timeout"         // the request timeout of a hop ran out
+	CauseConnectTimeout = "connect timeout" // the connect timeout ran out before a connection was open
+	CauseConnect        = "connect"         // no connection: refused, unreachable, or the host did not resolve
+	CauseTLS            = "tls"             // the TLS handshake or the certificate failed
+	CauseInterrupted    = "canceled"        // the caller's context was cancelled or ran out
+	CauseIO             = "io"              // any other I/O error: a reset, a broken response
 )
 
 // Failure is an outbound request that produced no usable response. Its text names the kind, the method, the
-// redacted target and, for Network, the class of the cause. The cause itself is not attached, because the errors
+// redacted target and, for Network, the cause name. The cause itself is not attached, because the errors
 // of net/http quote the full URL; Unwrap gives only context.Canceled or context.DeadlineExceeded when the context
 // ended the request.
 type Failure struct {

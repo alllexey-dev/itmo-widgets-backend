@@ -16,7 +16,7 @@ import (
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/jsonx"
 )
 
-// Unit is the data of a route that returns Kotlin's Unit: it is written as {}.
+// Unit is the data of a route that answers no data: it is written as {}.
 var Unit = struct{}{}
 
 // OK answers 200 with data in the envelope.
@@ -25,7 +25,7 @@ func OK(w http.ResponseWriter, data any) error { return Respond(w, http.StatusOK
 // Accepted answers 202 with data in the envelope (a pending pairing claim, a queued sheet rule).
 func Accepted(w http.ResponseWriter, data any) error { return Respond(w, http.StatusAccepted, data) }
 
-// Respond answers status with {"success":true,"data":<data>,"error":null}, written as Jackson writes it.
+// Respond answers status with {"success":true,"data":<data>,"error":null}, written by jsonx.
 func Respond(w http.ResponseWriter, status int, data any) error {
 	body, err := jsonx.Marshal(apierr.Response[any]{Success: true, Data: data})
 	if err != nil {
@@ -49,28 +49,22 @@ func Raw(w http.ResponseWriter, v any) error {
 	return nil
 }
 
-// ReadJSON reads the request body into v with the Jackson rules of jsonx. The failures are Spring's:
-//   - a body in another media type, or a body without a Content-Type, on POST, PUT or PATCH: 415;
-//   - no body at all, bad JSON, a wrong type, an unknown enum value, a missing or null required field, a body over
-//     the size limit: 400 invalid_request "Invalid request body";
+// ReadJSON reads the request body into v with the rules of jsonx:
+//   - a Content-Type that is not a JSON media type (application/json or application/*+json), or none: 415
+//     "Request could not be handled", whatever the method and whether or not there is a body;
+//   - an empty or unreadable body, bad JSON, a wrong type, an unknown enum value, a missing or null required field, a
+//     body over the size limit: 400 invalid_request "Invalid request body";
 //   - an *apierr.Error raised by a type's own reader (a documented rule of that body) is answered as it is.
 func ReadJSON(r *http.Request, v any) error {
+	if !isJSON(r.Header.Get("Content-Type")) {
+		return apierr.Unhandled(http.StatusUnsupportedMediaType)
+	}
 	var src io.Reader = http.NoBody
 	if r.Body != nil {
 		src = r.Body
 	}
 	body := bufio.NewReader(src)
-	_, peekErr := body.Peek(1)
-	empty := errors.Is(peekErr, io.EOF)
-	contentType := r.Header.Get("Content-Type")
-	if !isJSON(contentType) {
-		bodyMethod := r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodPatch
-		if bodyMethod && !(contentType == "" && empty) {
-			return apierr.Unhandled(http.StatusUnsupportedMediaType)
-		}
-		return apierr.InvalidBody()
-	}
-	if empty {
+	if _, err := body.Peek(1); err != nil {
 		return apierr.InvalidBody()
 	}
 	if err := jsonx.Decode(body, v); err != nil {
@@ -91,7 +85,8 @@ func isJSON(contentType string) bool {
 	return media == "application/json" || (strings.HasPrefix(media, "application/") && strings.HasSuffix(media, "+json"))
 }
 
-// PathInt is a path segment read as Kotlin's Int. A value that is not one is 400 "Invalid request parameter".
+// PathInt is a path segment read as a decimal 32-bit integer. A value that is not one is 400 "Invalid request
+// parameter".
 func PathInt(r *http.Request, name string) (int, error) {
 	n, err := strconv.ParseInt(r.PathValue(name), 10, 32)
 	if err != nil {
@@ -100,7 +95,7 @@ func PathInt(r *http.Request, name string) (int, error) {
 	return int(n), nil
 }
 
-// PathInt64 is a path segment read as Kotlin's Long.
+// PathInt64 is a path segment read as a decimal 64-bit integer.
 func PathInt64(r *http.Request, name string) (int64, error) {
 	n, err := strconv.ParseInt(r.PathValue(name), 10, 64)
 	if err != nil {
@@ -109,16 +104,17 @@ func PathInt64(r *http.Request, name string) (int64, error) {
 	return n, nil
 }
 
-// PathUUID is a path segment read as java.util.UUID.fromString reads it.
+// PathUUID is a path segment read as a canonical UUID (client.ParseUUID). Anything else is 400 "Invalid request
+// parameter".
 func PathUUID(r *http.Request, name string) (uuid.UUID, error) {
-	id, ok := client.ParseJavaUUID(r.PathValue(name))
+	id, ok := client.ParseUUID(r.PathValue(name))
 	if !ok {
 		return uuid.Nil, apierr.InvalidParameter()
 	}
 	return id, nil
 }
 
-// Query is an optional query parameter: nil when it is absent. The first value wins, as in Spring.
+// Query is an optional query parameter: nil when it is absent. Of a repeated parameter the first value wins.
 func Query(r *http.Request, name string) *string {
 	values, ok := r.URL.Query()[name]
 	if !ok || len(values) == 0 {
@@ -127,8 +123,8 @@ func Query(r *http.Request, name string) *string {
 	return &values[0]
 }
 
-// RequiredQuery is a query parameter that must be present; without it the answer is Spring's 400 invalid_request
-// "Request could not be handled".
+// RequiredQuery is a query parameter that must be present; without it the answer is 400 invalid_request "Request
+// could not be handled".
 func RequiredQuery(r *http.Request, name string) (string, error) {
 	v := Query(r, name)
 	if v == nil {

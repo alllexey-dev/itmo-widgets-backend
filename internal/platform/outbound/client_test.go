@@ -132,7 +132,7 @@ func TestASlowAnswerAndAClosedPortAreNetworkFailures(t *testing.T) {
 	if slow.Kind != Network || !slow.Timeout() {
 		t.Errorf("failure = %+v, want a NETWORK timeout", slow)
 	}
-	if want := "NETWORK GET " + up.URL + "/slow HttpTimeoutException"; slow.Error() != want {
+	if want := "NETWORK GET " + up.URL + "/slow timeout"; slow.Error() != want {
 		t.Errorf("message = %q, want %q", slow.Error(), want)
 	}
 	if !errors.Is(err, context.DeadlineExceeded) {
@@ -147,7 +147,7 @@ func TestASlowAnswerAndAClosedPortAreNetworkFailures(t *testing.T) {
 	_ = listener.Close()
 	_, err = client(RedirectNever).Send(context.Background(), get(t, "http://127.0.0.1:"+strconv.Itoa(closedPort)+"/closed"))
 	closed := asFailure(t, err)
-	if want := "NETWORK GET http://127.0.0.1:" + strconv.Itoa(closedPort) + "/closed ConnectException"; closed.Error() != want {
+	if want := "NETWORK GET http://127.0.0.1:" + strconv.Itoa(closedPort) + "/closed connect"; closed.Error() != want {
 		t.Errorf("message = %q, want %q", closed.Error(), want)
 	}
 	if errors.Unwrap(closed) != nil {
@@ -165,11 +165,11 @@ func TestACancelledCallerIsANetworkFailureThatUnwrapsToItsContextError(t *testin
 
 	f := asFailure(t, err)
 	if f.Kind != Network || f.Cause != CauseInterrupted || f.Timeout() || !errors.Is(err, context.Canceled) {
-		t.Errorf("failure = %+v (%v), want NETWORK InterruptedException unwrapping to context.Canceled", f, err)
+		t.Errorf("failure = %+v (%v), want NETWORK canceled unwrapping to context.Canceled", f, err)
 	}
 }
 
-func TestTheCauseOfANetworkFailureIsNamedTheWayTheJDKNamesIt(t *testing.T) {
+func TestTheCauseOfANetworkFailureIsNamed(t *testing.T) {
 	timeout := &net.OpError{Op: "dial", Net: "tcp", Err: timeoutError{}}
 	cases := []struct {
 		err  error
@@ -295,6 +295,23 @@ func TestRedirectsAreReturnedFollowedNormallyOrFollowedUpToTheManualLimit(t *tes
 	}
 }
 
+func TestNormalRedirectsFollowTheLimit(t *testing.T) {
+	up := newUpstream(t, false)
+	up.setRoute(func(target string) reply {
+		if len(target) < len("/r")+NormalRedirectLimit-1 {
+			return reply{status: 302, location: target + "x"}
+		}
+		return reply{status: 200, body: "end"}
+	})
+	resp, err := client(RedirectNormal).Send(context.Background(), get(t, up.URL+"/r"))
+	if err != nil || resp.Status != 200 || string(resp.Body) != "end" {
+		t.Fatalf("a chain of %d requests = %v, %v, want the 200", NormalRedirectLimit, resp, err)
+	}
+	if seen := up.takeSeen(); len(seen) != NormalRedirectLimit {
+		t.Errorf("seen %v, want %d requests", seen, NormalRedirectLimit)
+	}
+}
+
 func TestNormalRedirectsNeverGoFromHTTPSToHTTPAndStopAtTheLimit(t *testing.T) {
 	plain := newUpstream(t, false)
 	secure := newUpstream(t, true)
@@ -311,8 +328,12 @@ func TestNormalRedirectsNeverGoFromHTTPSToHTTPAndStopAtTheLimit(t *testing.T) {
 
 	plain.setRoute(func(target string) reply { return reply{status: 302, location: target + "x"} })
 	endless, err := client(RedirectNormal).Send(context.Background(), get(t, plain.URL+"/r"))
-	if err != nil || endless.Status != 302 {
-		t.Fatalf("endless = %v, %v, want the last 302", endless, err)
+	var f *Failure
+	if !errors.As(err, &f) || f.Kind != TooManyRedirects || f.Cause != "" {
+		t.Fatalf("endless = %v, %v, want a TOO_MANY_REDIRECTS failure", endless, err)
+	}
+	if want := "TOO_MANY_REDIRECTS GET " + plain.URL + "/r"; f.Error() != want {
+		t.Errorf("text = %q, want %q", f.Error(), want)
 	}
 	if seen := plain.takeSeen(); len(seen) != NormalRedirectLimit {
 		t.Errorf("seen %v, want %d requests", seen, NormalRedirectLimit)
@@ -409,7 +430,7 @@ func TestTextFormsCarryNeitherQueryStringsNorHeaderValuesNorBodies(t *testing.T)
 	if want := "OutboundResponse(200 http://127.0.0.1:" + strconv.Itoa(port) + "/page?<redacted>, headers=[Content-Length, Content-Type, Date], body=Bytes(22))"; response.String() != want {
 		t.Errorf("response = %s, want %s", response, want)
 	}
-	if want := "NETWORK POST http://127.0.0.1:" + strconv.Itoa(port) + "/pls/apex/f?<redacted> HttpTimeoutException"; failed.Error() != want {
+	if want := "NETWORK POST http://127.0.0.1:" + strconv.Itoa(port) + "/pls/apex/f?<redacted> timeout"; failed.Error() != want {
 		t.Errorf("failure = %s, want %s", failed, want)
 	}
 }

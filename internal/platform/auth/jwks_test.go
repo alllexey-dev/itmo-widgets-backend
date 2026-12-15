@@ -99,7 +99,7 @@ func TestKeySetEmptyKidMeansTheOnlyKey(t *testing.T) {
 	}
 }
 
-func TestKeySetAcceptsPaddedBase64(t *testing.T) {
+func TestKeySetRejectsPaddedBase64(t *testing.T) {
 	key, _ := keys(t)
 	padded := jwkOf("p", &key.PublicKey)
 	n := padded["n"].(string)
@@ -109,8 +109,8 @@ func TestKeySetAcceptsPaddedBase64(t *testing.T) {
 	padded["n"], padded["e"] = n, "AQAB"
 	srv := newJWKS(t, padded)
 	ks, _ := keySet(t, srv)
-	if got, err := ks.Key(context.Background(), "p"); err != nil || !got.Equal(&key.PublicKey) {
-		t.Fatalf("padded: %v", err)
+	if got, err := ks.Key(context.Background(), "p"); err == nil {
+		t.Fatalf("a padded modulus was read as %v", got)
 	}
 }
 

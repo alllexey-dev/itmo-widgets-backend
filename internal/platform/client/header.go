@@ -3,7 +3,6 @@ package client
 import (
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/google/uuid"
@@ -124,7 +123,7 @@ func ParseClientHeader(header string) *ClientHeader {
 		h.Channel = nil
 	}
 	if install, ok := pairs["install"]; ok {
-		if id, ok := ParseJavaUUID(install); ok {
+		if id, ok := ParseUUID(install); ok {
 			h.Install = &id
 		}
 	}
@@ -141,51 +140,20 @@ func ClientHeaderFromAgentUserAgent(userAgent string) *ClientHeader {
 	return &ClientHeader{Kind: ClientKindAgent, Version: match[1]}
 }
 
-// trim is Kotlin's String.trim over a header decoded as ISO-8859-1: it drops the leading and trailing bytes that
-// Char.isWhitespace accepts there, which besides the ASCII whitespace are the separators 0x1C to 0x1F and the
-// no-break space 0xA0.
+// trim drops the leading and trailing ASCII whitespace (space, tab, CR, LF, VT, FF) around a key or a value.
 func trim(s string) string {
-	start, end := 0, len(s)
-	for start < end && isWhitespace(s[start]) {
-		start++
-	}
-	for end > start && isWhitespace(s[end-1]) {
-		end--
-	}
-	return s[start:end]
+	return strings.Trim(s, " \t\r\n\v\f")
 }
 
-func isWhitespace(b byte) bool {
-	return b == ' ' || (b >= '\t' && b <= '\r') || (b >= 0x1C && b <= 0x1F) || b == 0xA0
-}
-
-// ParseJavaUUID is java.util.UUID.fromString, which the Kotlin parser read `install` with. It is more lenient than the
-// canonical form: five hexadecimal groups of any length separated by four dashes, at most 36 characters in all, each
-// group read as a number (a leading `+` is allowed) and cut to the width of its field, so `1-2-3-4-5` is
-// 00000001-0002-0003-0004-000000000005. The 32 digits without dashes are not a UUID here.
-func ParseJavaUUID(s string) (uuid.UUID, bool) {
-	if len(s) > 36 {
+// ParseUUID reads a UUID in the canonical form only: 36 characters, hexadecimal groups of 8-4-4-4-12 separated by
+// dashes, in any case. Anything else (no dashes, braces, a urn: prefix, shorter groups) is no UUID.
+func ParseUUID(s string) (uuid.UUID, bool) {
+	if len(s) != 36 {
 		return uuid.Nil, false
 	}
-	groups := strings.Split(s, "-")
-	if len(groups) != 5 {
+	id, err := uuid.Parse(s)
+	if err != nil {
 		return uuid.Nil, false
-	}
-	var n [5]uint64
-	for i, group := range groups {
-		// Long.parseLong(group, 16): an optional sign, one or more digits, no more than Long.MAX_VALUE.
-		v, err := strconv.ParseInt(group, 16, 64)
-		if err != nil {
-			return uuid.Nil, false
-		}
-		n[i] = uint64(v)
-	}
-	most := (n[0]&0xffffffff)<<32 | (n[1]&0xffff)<<16 | (n[2] & 0xffff)
-	least := (n[3]&0xffff)<<48 | (n[4] & 0xffffffffffff)
-	var id uuid.UUID
-	for i := range 8 {
-		id[i] = byte(most >> (56 - 8*i))
-		id[8+i] = byte(least >> (56 - 8*i))
 	}
 	return id, true
 }

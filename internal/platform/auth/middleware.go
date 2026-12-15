@@ -65,7 +65,7 @@ func internalError(w http.ResponseWriter) { apierr.WriteFilter(w, apierr.Interna
 func ConnectionAuth(resolver ConnectionResolver, log *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			path := r.URL.EscapedPath() // raw, as Spring's requestURI
+			path := r.URL.EscapedPath() // the path as sent, not decoded
 			header, hasHeader := authorization(r)
 			token, hasToken, fromCookie := "", false, false
 			if strings.HasPrefix(header, connectionBearer) {
@@ -253,7 +253,7 @@ func Authorize() func(http.Handler) http.Handler {
 const cookieMaxAge = 400 * 24 * time.Hour
 
 // IssueCookie is the Set-Cookie value that gives the web its connection token: Path=/api, never readable by
-// JavaScript, written as Spring's ResponseCookie writes it. now is the wall clock.
+// JavaScript, with the attributes in the order the Kotlin backend wrote them. now is the wall clock.
 func IssueCookie(token string, now time.Time) string {
 	return fmt.Sprintf("%s=%s; Path=/api; Max-Age=%d; Expires=%s; Secure; HttpOnly; SameSite=Strict",
 		CookieName, token, int64(cookieMaxAge/time.Second), now.Add(cookieMaxAge).UTC().Format(http.TimeFormat))

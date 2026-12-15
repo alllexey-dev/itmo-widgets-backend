@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/apierr"
@@ -147,7 +148,10 @@ func TestReadJSON(t *testing.T) {
 	expect(t, "bad json", call(r, "POST", "/api/notes", "application/json", `{"text":`), 400, badBody)
 	expect(t, "wrong type", call(r, "POST", "/api/notes", "application/json", `{"text":"a","count":"x"}`), 400, badBody)
 	expect(t, "empty body", call(r, "POST", "/api/notes", "application/json", ""), 400, badBody)
-	expect(t, "no content type and no body", call(r, "POST", "/api/notes", "", ""), 400, badBody)
+	expect(t, "no content type and no body", call(r, "POST", "/api/notes", "", ""), 415, notHandled)
+	expect(t, "a malformed content type", call(r, "POST", "/api/notes", "application/json; =", `{"text":"hi"}`), 415, notHandled)
+	expect(t, "a json suffix outside application", call(r, "POST", "/api/notes", "text/x+json", `{"text":"hi"}`), 415, notHandled)
+	expect(t, "media type in upper case", call(r, "POST", "/api/notes", "Application/JSON", `{"text":"hi"}`), 202, ok)
 	expect(t, "no content type", call(r, "POST", "/api/notes", "", `{"text":"hi"}`), 415, notHandled)
 	expect(t, "other content type", call(r, "POST", "/api/notes", "text/plain", `{"text":"hi"}`), 415, notHandled)
 	expect(t, "other content type without a body", call(r, "POST", "/api/notes", "text/plain", ""), 415, notHandled)
@@ -421,6 +425,11 @@ func TestPathAndQueryReaders(t *testing.T) {
 	expect(t, "bad Long path", call(r, "GET", "/api/q/x/"+id+"?name=n", "", ""), 400, badParam)
 	expect(t, "Long path overflow", call(r, "GET", "/api/q/9223372036854775808/"+id+"?name=n", "", ""), 400, badParam)
 	expect(t, "bad UUID path", call(r, "GET", "/api/q/1/not-a-uuid?name=n", "", ""), 400, badParam)
+	expect(t, "UUID path in upper case", call(r, "GET", "/api/q/9000000000/"+strings.ToUpper(id)+"?name=", "", ""), 200,
+		`{"success":true,"data":{"after":null,"day":null,"id":"`+id+`","limit":null,"long":9000000000,"name":"","platform":null,"tag":null},"error":null}`)
+	for _, lenient := range []string{"1-2-3-4-5", strings.ReplaceAll(id, "-", ""), "{" + id + "}", "urn:uuid:" + id} {
+		expect(t, "UUID path not canonical: "+lenient, call(r, "GET", "/api/q/1/"+lenient+"?name=n", "", ""), 400, badParam)
+	}
 	expect(t, "Int query overflow", call(r, "GET", base+"?name=n&limit=2147483648", "", ""), 400, badParam)
 	expect(t, "bad Int query", call(r, "GET", base+"?name=n&limit=x", "", ""), 400, badParam)
 	expect(t, "bad Long query", call(r, "GET", base+"?name=n&after=1.5", "", ""), 400, badParam)
@@ -439,8 +448,13 @@ func TestReadJSONWithoutABody(t *testing.T) {
 	}
 	get := httptest.NewRequest("GET", "/api/notes", strings.NewReader(`{"text":"a"}`))
 	get.Header.Set("Content-Type", "text/plain")
-	if err := httpx.ReadJSON(get, &n); apierr.From(err).Status != 400 {
+	if err := httpx.ReadJSON(get, &n); apierr.From(err).Status != 415 {
 		t.Errorf("GET with another content type: %v", err)
+	}
+	broken := httptest.NewRequest("POST", "/api/notes", iotest.ErrReader(errors.New("reset")))
+	broken.Header.Set("Content-Type", "application/json")
+	if err := httpx.ReadJSON(broken, &n); apierr.From(err).Message != "Invalid request body" {
+		t.Errorf("unreadable body: %v", err)
 	}
 }
 

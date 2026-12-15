@@ -160,8 +160,8 @@ func BodyLimit() Middleware {
 	}
 }
 
-// SecurityHeaders writes what Spring Security's header writer adds to every answer of the security chain. The three
-// cache headers are left out when the handler set its own Cache-Control (GET /api/pair/jwks).
+// SecurityHeaders writes the security headers of every answer (the set the Kotlin backend sent: nosniff, DENY, a
+// disabled XSS filter and no caching). The three cache headers are left out when the handler set its own Cache-Control (GET /api/pair/jwks).
 func SecurityHeaders() Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -224,7 +224,7 @@ func ClientAddress(r *http.Request, trusted []netip.Prefix) string {
 		peer = addrPort.Addr().WithZone("").String()
 	}
 	if values, ok := r.Header["X-Real-Ip"]; ok && len(values) > 0 {
-		forwarded := strings.TrimFunc(values[0], func(c rune) bool { return c <= ' ' })
+		forwarded := strings.TrimSpace(values[0])
 		if addressLiteral.MatchString(forwarded) && isTrusted(peer, trusted) {
 			return forwarded
 		}

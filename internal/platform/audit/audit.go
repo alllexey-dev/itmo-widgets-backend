@@ -5,11 +5,10 @@
 // Rules:
 //
 //   - A record is written in the transaction of the change itself: Record fails with db.ErrNoTransaction when ctx
-//     carries none (Spring Propagation.MANDATORY), and a rolled-back change leaves no record.
+//     carries none, and a rolled-back change leaves no record.
 //   - The actor is a users row (foreign key); the action is one of the Action constants, stored by its name.
-//   - The target is cut to 200 and the details to 1000 characters, the widths of their columns. A character is a
-//     UTF-16 code unit, as in Kotlin String.take; a character outside the Basic Multilingual Plane is two units and
-//     is never cut in half (Kotlin would keep a lone surrogate there, which PostgreSQL cannot store).
+//   - The target is cut to 200 and the details to 1000 characters, the widths of their varchar columns. A character
+//     is a Unicode code point, as PostgreSQL counts varchar(n).
 //   - Details are short plain text, never a payload, token or JSON; nil details are stored as NULL.
 //   - The id is a random UUID and created_at is the clock's instant.
 package audit
@@ -109,20 +108,14 @@ func (w *Writer) Record(ctx context.Context, actorID uuid.UUID, action Action, t
 	return nil
 }
 
-// take is Kotlin String.take(n) over UTF-16 code units, except that it never splits a surrogate pair: the result
-// is the longest prefix of whole characters that is at most n units long. A byte that is not valid UTF-8 counts as
-// one unit.
+// take is the prefix of s of at most n code points. A byte that is not valid UTF-8 counts as one.
 func take(s string, n int) string {
-	units := 0
-	for i, r := range s {
-		width := 1
-		if r > 0xFFFF {
-			width = 2
-		}
-		if units+width > n {
+	count := 0
+	for i := range s {
+		if count == n {
 			return s[:i]
 		}
-		units += width
+		count++
 	}
 	return s
 }

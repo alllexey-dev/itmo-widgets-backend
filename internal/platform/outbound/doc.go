@@ -10,9 +10,9 @@
 //   - A body longer than the limit is BodyTooLarge and none of it is kept; a body the caller did not ask for
 //     (Request.ReadBody returns false for the status) is BodyNotRead and is closed unread. An HTTP status is never an
 //     error: the caller maps it.
-//   - What produced no usable response is a *Failure with the Kotlin kinds and text: NETWORK (with the cause named
-//     the way the JDK names it, for example HttpTimeoutException or ConnectException), TOO_MANY_REDIRECTS and
-//     BAD_REDIRECT. The text is "<KIND> <METHOD> <redacted target> [<cause>]".
+//   - What produced no usable response is a *Failure with the Kotlin kinds: NETWORK (with a cause name, for example
+//     timeout or connect), TOO_MANY_REDIRECTS and BAD_REDIRECT. The text is "<KIND> <METHOD> <redacted target>
+//     [<cause>]"; callers branch on Kind, never on the text.
 //   - No error, log line or text form of this package carries a secret: a URL is reduced to Target (query string,
 //     user info and fragment dropped), headers to their names (HeaderNames), a body to its size. The error of the
 //     standard library (which quotes the full URL) is never kept or wrapped.

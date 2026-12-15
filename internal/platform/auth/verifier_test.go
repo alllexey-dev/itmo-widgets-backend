@@ -3,9 +3,11 @@ package auth
 import (
 	"context"
 	"crypto/x509"
+	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -164,7 +166,7 @@ func TestVerifierTokenType(t *testing.T) {
 	}
 }
 
-func TestVerifierReadsClaimsAsJavaJWTDoes(t *testing.T) {
+func TestVerifierReadsClaimsOfTheirJSONType(t *testing.T) {
 	r := newRealm(t, "log")
 	ctx := context.Background()
 	intPtr := func(v int) *int { return &v }
@@ -173,9 +175,15 @@ func TestVerifierReadsClaimsAsJavaJWTDoes(t *testing.T) {
 		isu  any
 		want *int
 	}{
-		{"a number", 409100, intPtr(409100)},
-		{"a fractional number", 409100.0, intPtr(409100)},
-		{"a long narrowed as Jackson's asInt", int64(1)<<32 + 5, intPtr(5)},
+		{"an integer", 409100, intPtr(409100)},
+		{"the largest int32", math.MaxInt32, intPtr(math.MaxInt32)},
+		{"the smallest int32", math.MinInt32, intPtr(math.MinInt32)},
+		{"over 32 bits", int64(1)<<32 + 5, nil},
+		{"one over int32", int64(math.MaxInt32) + 1, nil},
+		{"over 64 bits", json.Number("18446744073709551621"), nil},
+		{"a fraction", 409100.5, nil},
+		{"an integral number with a fraction part", json.Number("409100.0"), nil},
+		{"an exponent", json.Number("4091e2"), nil},
 		{"a string", "409100", nil},
 		{"a boolean", true, nil},
 		{"missing", nil, nil},
@@ -197,6 +205,10 @@ func TestVerifierReadsClaimsAsJavaJWTDoes(t *testing.T) {
 	tok, err = r.verifier.VerifyAccessToken(ctx, r.token(t, map[string]any{"auth_time": "yesterday"}))
 	if err != nil || tok.AuthTime != nil {
 		t.Errorf("auth_time as a string: %v %+v", err, tok)
+	}
+	tok, err = r.verifier.VerifyAccessToken(ctx, r.token(t, map[string]any{"auth_time": 1767225600.5}))
+	if err != nil || tok.AuthTime != nil {
+		t.Errorf("auth_time with a fraction: %v %+v", err, tok)
 	}
 }
 

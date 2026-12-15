@@ -55,8 +55,10 @@ func TestParseClientHeader(t *testing.T) {
 		{"a value of 64 characters", "kind=ios; version=" + strings.Repeat("1", 64), ios(strings.Repeat("1", 64))},
 		{"a value of 65 characters", "kind=ios; version=" + strings.Repeat("1", 65), nil},
 		{"tabs and spaces around keys and values", "\tkind = ios ;\t version\t=\t1 ", ios("1")},
-		{"a no-break space byte is trimmed, as Kotlin trims U+00A0", "kind=ios\xa0;\xa0version=1", ios("1")},
-		{"a no-break space in UTF-8 leaves its first byte", "kind=ios\u00a0; version=1", nil},
+		{"CR, LF, VT and FF are trimmed", "\r\nkind=ios\v;\fversion=1\r\n", ios("1")},
+		{"a no-break space byte is no whitespace", "kind=ios\xa0; version=1", nil},
+		{"a no-break space in UTF-8 is no whitespace", "kind=ios\u00a0; version=1", nil},
+		{"a separator control byte is no whitespace", "kind=ios\x1f; version=1", nil},
 		{"a next-line byte is no whitespace", "kind=ios\x85; version=1", nil},
 		{"exactly the longest header", short + strings.Repeat(" ", MaxClientHeaderLength-len(short)), ios("1")},
 		{"one over the longest header", short + strings.Repeat(" ", MaxClientHeaderLength+1-len(short)), nil},
@@ -77,8 +79,7 @@ func TestParseClientHeader(t *testing.T) {
 	}
 }
 
-// java.util.UUID.fromString read `install` in Kotlin; it takes more than the canonical form and less than
-// uuid.Parse.
+// `install` is a UUID in the canonical 8-4-4-4-12 form, in any case; nothing else is.
 func TestParseClientHeaderInstall(t *testing.T) {
 	cases := []struct {
 		install string
@@ -86,21 +87,16 @@ func TestParseClientHeaderInstall(t *testing.T) {
 	}{
 		{"3f2b8c1e-5d47-4a90-b6e1-0c9d8e7f6a5b", "3f2b8c1e-5d47-4a90-b6e1-0c9d8e7f6a5b"},
 		{"3F2B8C1E-5D47-4A90-B6E1-0C9D8E7F6A5B", "3f2b8c1e-5d47-4a90-b6e1-0c9d8e7f6a5b"},
-		{"1-2-3-4-5", "00000001-0002-0003-0004-000000000005"},
-		{"+1-+2-+3-+4-+5", "00000001-0002-0003-0004-000000000005"},
-		{"123456789-12345-12345-12345-1234567", "23456789-2345-2345-2345-000001234567"},
-		{"0-0-0-0-7fffffffffffffff", "00000000-0000-0000-0000-ffffffffffff"},
-		{"0-0-0-0-8000000000000000", ""},
+		{"00000000-0000-0000-0000-000000000000", "00000000-0000-0000-0000-000000000000"},
+		{"1-2-3-4-5", ""},
+		{"+1-+2-+3-+4-+5", ""},
 		{"3f2b8c1e5d474a90b6e10c9d8e7f6a5b", ""},
+		{"{3f2b8c1e-5d47-4a90-b6e1-0c9d8e7f6a5b}", ""},
+		{"urn:uuid:3f2b8c1e-5d47-4a90-b6e1-0c9d8e7f6a5b", ""},
 		{"3f2b8c1e-5d47-4a90-b6e1-0c9d8e7f6a5b0", ""},
+		{"3f2b8c1-e5d47-4a90-b6e1-0c9d8e7f6a5b", ""},
 		{"3f2b8c1e-5d47-4a90-b6e1", ""},
-		{"3f2b8c1e-5d47-4a90-b6e1-0c9d-8e7f6a5b", ""},
-		{"3f2b8c1e-5d47-4a90--0c9d8e7f6a5b", ""},
-		{"-5d47-4a90-b6e1-0c9d8e7f6a5b", ""},
-		{"3f2b8c1e-5d47-4a90-b6e1-", ""},
 		{"3f2b8c1g-5d47-4a90-b6e1-0c9d8e7f6a5b", ""},
-		{"1-2-3-4-+", ""},
-		{"1-2-3-4-5_6", ""},
 		{"not-a-uuid", ""},
 	}
 	for _, c := range cases {
@@ -115,6 +111,10 @@ func TestParseClientHeaderInstall(t *testing.T) {
 		}
 		if got != c.want {
 			t.Errorf("install=%s: read as %q, want %q", c.install, got, c.want)
+		}
+		id, ok := ParseUUID(c.install)
+		if ok != (c.want != "") || (ok && id.String() != c.want) {
+			t.Errorf("ParseUUID(%q) = %s, %t", c.install, id, ok)
 		}
 	}
 }

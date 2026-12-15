@@ -10,7 +10,6 @@ import (
 	"io"
 	"math/big"
 	"net/http"
-	"strings"
 	"sync"
 	"time"
 )
@@ -165,12 +164,12 @@ func (j *jwk) rsa() (*rsa.PublicKey, error) {
 	if j.Kty != "RSA" {
 		return nil, ErrNotRSA
 	}
-	// Base64url as java.util.Base64.getUrlDecoder reads it: the padding is optional.
-	n, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(j.N, "="))
+	// Base64url without padding (RFC 7518 section 6.3.1, RFC 7515 section 2).
+	n, err := base64.RawURLEncoding.DecodeString(j.N)
 	if err != nil || len(n) == 0 {
 		return nil, ErrNotRSA
 	}
-	e, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(j.E, "="))
+	e, err := base64.RawURLEncoding.DecodeString(j.E)
 	if err != nil || len(e) == 0 || len(e) > 4 {
 		return nil, ErrNotRSA
 	}
