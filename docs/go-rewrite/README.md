@@ -133,7 +133,7 @@ single host with no cluster around it:
    ([jobs-and-integrations.md](jobs-and-integrations.md#5-side-effects-that-must-never-happen-twice)).
 9. **Start and stop.** Ready in seconds; on SIGTERM stop jobs first, then drain
    requests for up to 20 s.
-10. **Host-local dependencies** (the `sheet-analyzer` unix socket and its Claude
+10. **Host-local dependencies** (the `sheet-analyzer` unix socket and its Codex
     login, the egress proxy for Gemini, the Firebase key,
     `CONNECTIONS_IDENTITY_KEY`) are per node: a module whose dependency is
     absent on this node reports itself unavailable instead of failing the
@@ -183,9 +183,9 @@ type Module interface {
 
 - Development first; production only after the owner's go-ahead, through the
   usual `release.yml` approval.
-- Rollback is `platform rollback itmowidgets`: the Go version adds no
-  migration for the port, and the shared history table lets the Kotlin image
-  start on the same schema.
+- Rollback is `platform rollback itmowidgets`: the only migration the port
+  adds is the expand-only `V44` below, and the shared history table lets the
+  Kotlin image start on the same schema.
 - The tables the guard and the leases need (`job_leader`, holder and expiry
   columns) are one expand-only migration `V44`, written in the shared format,
   so the Kotlin image ignores them.

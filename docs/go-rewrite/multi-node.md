@@ -251,7 +251,7 @@ then the smoke URL). With several nodes the same action loops over the nodes:
 - One dead node is survived, two are not: without quorum the cluster goes
   read-only (with `failsafe_mode` the primary stays only while it reaches every
   node).
-- The sheet analyzer and its Claude login exist only at home; on other nodes
+- The sheet analyzer and its Codex login exist only at home; on other nodes
   that module reports itself unavailable. The Firebase key and
   `CONNECTIONS_IDENTITY_KEY` are on every node, the identity key the same
   everywhere.
