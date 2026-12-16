@@ -119,6 +119,13 @@ func TestEveryQueryKeepsExactlyTheRestrictionsInForce(t *testing.T) {
 	if !slices.Equal(sorted(counted), sorted(inForce)) {
 		t.Fatalf("counted: %v", counted)
 	}
+	restricted, err := f.m.Reads().RestrictedUserIDs(ctx, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(sorted(restricted), sorted(inForce)) {
+		t.Fatalf("restricted: %v", restricted)
+	}
 	rows, total, err := f.m.Reads().RestrictionRows(ctx, nil, true, now, 0, 20, ptr("%synthetic restricted%"), "")
 	if err != nil {
 		t.Fatal(err)

@@ -869,3 +869,28 @@ func TestTake(t *testing.T) {
 		}
 	}
 }
+
+// The states carry what admin shows of each key: its kind, whether an admin replaces it, its expiring-soon window.
+func TestStatesCarryTheKeyFacts(t *testing.T) {
+	h := newStoreHarness(t)
+	states, err := h.store.States(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[wire.ServiceCredential]ports.ServiceCredentialState{
+		wire.ServiceCredentialMyItmoRefreshToken:  {Kind: wire.ServiceCredentialKindRefreshToken, Replaceable: true, ExpiresSoonWithin: 24 * time.Hour},
+		wire.ServiceCredentialMyItmoAccessToken:   {Kind: wire.ServiceCredentialKindAccessToken},
+		wire.ServiceCredentialMyItmoIdToken:       {Kind: wire.ServiceCredentialKindIdToken},
+		wire.ServiceCredentialIsuKeycloakIdentity: {Kind: wire.ServiceCredentialKindCookie, Replaceable: true, ExpiresSoonWithin: 14 * 24 * time.Hour},
+		wire.ServiceCredentialGeminiApiKey:        {Kind: wire.ServiceCredentialKindApiKey, Replaceable: true},
+	}
+	if len(states) != len(want) {
+		t.Fatalf("%d states", len(states))
+	}
+	for _, st := range states {
+		w := want[st.Credential]
+		if st.Kind != w.Kind || st.Replaceable != w.Replaceable || st.ExpiresSoonWithin != w.ExpiresSoonWithin {
+			t.Fatalf("%s: %+v", st.Credential, st)
+		}
+	}
+}
