@@ -220,7 +220,7 @@ func TestStartupEndToEnd(t *testing.T) {
 
 	// Moderation: a report on a published link and one on a published review open cases (threshold 1); the
 	// moderator's HIDE reaches back each target through the target registry.
-	p.moderationRoundTrip(t, owner, friend)
+	p.moderationRoundTrip(t, owner)
 
 	// The reviews sync copies the Reviews project. The admin audit page names a teacher through reviews' real
 	// TeacherNames (wave 2 checked it against a fake only).
@@ -317,7 +317,7 @@ func (p *process) historyStamp(t *testing.T) string {
 	return s
 }
 
-func (p *process) moderationRoundTrip(t *testing.T, owner, reporter uuid.UUID) {
+func (p *process) moderationRoundTrip(t *testing.T, owner uuid.UUID) {
 	t.Helper()
 	h, o := p.http, p.o
 	exec(t, p.d, `INSERT INTO moderation_settings (key, value, updated_at, updated_by) VALUES
@@ -340,7 +340,6 @@ func (p *process) moderationRoundTrip(t *testing.T, owner, reporter uuid.UUID) {
 	report := `{"reason":"OTHER","comment":"Синтетическая жалоба"}`
 	h.do("POST", "/api/links/"+link.String()+"/report", report, bearer(t, o, friendISU)).expect(t, "report link", 200, "")
 	h.do("POST", "/api/reviews/"+review.String()+"/report", report, bearer(t, o, friendISU)).expect(t, "report review", 200, "")
-	_ = reporter
 
 	// A case names the revision on display; the decision acts on its link or review.
 	for target, table := range map[uuid.UUID]string{link: "subject_links", review: "teacher_reviews"} {
@@ -360,6 +359,9 @@ func (p *process) moderationRoundTrip(t *testing.T, owner, reporter uuid.UUID) {
 			t.Fatalf("%s not hidden", table)
 		}
 	}
-	notices := h.do("GET", "/api/users/me/moderation-notices", "", bearer(t, o, ownerISU)).expect(t, "notices", 200, "")
-	_ = notices
+	// The owner's notices of both decisions are queued; they are due once the decisions can no longer be reverted.
+	if n := p.count(t, `SELECT count(*) FROM moderation_notices WHERE recipient_id = $1`, owner); n != 2 {
+		t.Fatalf("notices %d", n)
+	}
+	h.do("GET", "/api/users/me/moderation-notices", "", bearer(t, o, ownerISU)).expect(t, "notices", 200, "")
 }
