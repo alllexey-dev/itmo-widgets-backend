@@ -3,6 +3,7 @@ package app
 import (
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/feature/credentials"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/module"
+	"github.com/alllexey-dev/itmo-widgets-backend/internal/ports"
 )
 
 // wireCredentials builds the credentials module (internal/feature/credentials) from the app's dependencies. It is the
@@ -11,8 +12,22 @@ import (
 //
 // Provides My ITMO and the service credentials to sport, reviews and admin.
 func wireCredentials(a *App) module.Module {
-	return credentials.New(credentials.Deps{
-		DB:    a.db,
-		Clock: a.clock,
+	m := credentials.New(credentials.Deps{
+		DB:               a.db,
+		Clock:            a.clock,
+		Counters:         a.counters,
+		RefreshTokenSeed: a.cfg.MyItmo.RefreshToken,
+		// The listener (isu_verification) is built after this module, so it is looked up at each replacement.
+		Listeners: func() []ports.CredentialReplacedListener {
+			if l := provided[ports.CredentialReplacedListener](a); l != nil {
+				return []ports.CredentialReplacedListener{l}
+			}
+			return nil
+		},
 	})
+	provide[ports.MyItmo](a, m.MyItmo())
+	provide[ports.MyItmoAuthFailures](a, m.AuthFailures())
+	provide[ports.CredentialStore](a, m.Store())
+	provide[ports.CredentialsAdmin](a, m.Admin())
+	return m
 }

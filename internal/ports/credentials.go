@@ -110,8 +110,10 @@ type MyItmoPersonality struct {
 // refreshes the token once and retries once.
 //
 // Consumers: sportcatalog (SportUpdateService: the four sport calls), reviews (OfficialPersonNamesSource behind
-// TeacherDisplayNames: Personality). No tx: network I/O (the token refresh locks the credential rows in its own short
-// tx). Mirrors credentials/service/MyItmoGateway.kt.
+// TeacherDisplayNames: Personality). No tx: network I/O. A token refresh holds a PostgreSQL advisory lock (on its own
+// connection, outside any tx) around the one ITMO.ID call, so two processes never spend the same refresh token, and
+// writes the rotation in its own short tx. A canceled ctx is an error, not a result, and is not counted. Mirrors
+// credentials/service/MyItmoGateway.kt.
 type MyItmo interface {
 	SportTimeSlots(ctx context.Context) (MyItmoResult[[]*MyItmoTimeSlot], error)
 	SportFilters(ctx context.Context) (MyItmoResult[MyItmoSportFilters], error)

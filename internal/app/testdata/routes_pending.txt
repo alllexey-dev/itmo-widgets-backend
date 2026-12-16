@@ -73,10 +73,6 @@ POST /api/pair/challenges/{challengeId}/claim
 GET /api/pair/jwks
 POST /api/reviews/{id}/report
 PUT /api/reviews/{id}/vote
-GET /api/schedule/friends
-POST /api/schedule/lessons/sync
-GET /api/schedule/lessons/user/{isu}
-GET /api/schedule/lessons/{pairId}/friends
 GET /api/sport/friends/sport-bookings
 POST /api/sport/sign/sync
 GET /api/sport/users/{isu}/bookings
