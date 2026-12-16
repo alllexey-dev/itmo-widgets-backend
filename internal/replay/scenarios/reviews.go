@@ -163,7 +163,7 @@ func reviewsValidation(s *replay.S) {
 	put("text of 29 characters and spaces", reviewsIsuPlain, reviewsSave(nil, "   "+reviewsLong(29)+"\n\n", true), 400)
 	put("text of 3001 characters", reviewsIsuPlain, reviewsSave(nil, reviewsLong(3001), true), 400)
 	put("text with a control character", reviewsIsuPlain, reviewsSave(nil, ok+"\u0007", true), 400)
-	put("text with a tab and a no-break space at the end", reviewsIsuPlain, reviewsSave(nil, ok+"\tконец ", true), 200)
+	put("text with a tab and a no-break space at the end", reviewsIsuPlain, reviewsSave(nil, ok+"\tконец\u00a0", true), 200)
 	put("subject of 201 characters", reviewsIsuPlain, reviewsSave(reviewsLong(201), ok, true), 400)
 	put("subject of 200 characters", reviewsIsuPlain, reviewsSave(reviewsLong(200), ok, true), 200)
 	put("blank subject", reviewsIsuPlain, reviewsSave("   ", ok+" Ещё.", true), 200)
