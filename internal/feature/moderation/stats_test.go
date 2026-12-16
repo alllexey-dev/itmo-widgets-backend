@@ -63,8 +63,9 @@ func (f *fixture) statsDecision(t *testing.T, caseID uuid.UUID, action wire.Mode
 	if moderator == nil {
 		actor = wire.ModerationActorPolicy
 	}
-	f.exec(t, `INSERT INTO moderation_decisions (id, case_id, moderator_id, actor, action, created_at)
-		VALUES ($1, $2, $3, $4, $5, $6)`, id, caseID, moderator, actor, action, at(t, created))
+	f.exec(t, `INSERT INTO moderation_decisions (id, case_id, moderator_id, actor, action, created_at,
+		restriction_capability) VALUES ($1, $2, $3, $4, $5::text, $6,
+		CASE WHEN $5::text = 'RESTRICT_USER' THEN 'ALL' END)`, id, caseID, moderator, actor, action, at(t, created))
 	return id
 }
 
