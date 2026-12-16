@@ -104,7 +104,7 @@ func TestAgentBookedOnlyForConnections(t *testing.T) {
 				s.Connections.Add(auth.TokenPrefix+"web", &auth.Connection{UserID: viewer, ConnectionID: uuid.New(), Client: "web", Name: "browser"})
 				with := apitest.Bearer(viewerISU)
 				if c.token != "" {
-					with = apitest.Authorization("Bearer "+auth.TokenPrefix+"web")
+					with = apitest.Authorization("Bearer " + auth.TokenPrefix + "web")
 				}
 				res := s.Do(t, "POST", "/api/sport/"+kind+"/lesson/9001/mark-satisfied", nil, with)
 				if res.Status != http.StatusOK {
