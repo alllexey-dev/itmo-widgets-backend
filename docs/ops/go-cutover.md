@@ -50,10 +50,10 @@ All of these hold before the change is merged into `dev`.
    framework carries no migration, so `V44` ships with a Kotlin image first
    and the cut-over itself changes no schema. Development has it since
    2026-12-17 (image `sha-70812dad78bb`: `Successfully applied 1 migration
-   ... now at version v44`, 43 history rows). **Owner**: production gets it
-   with a Kotlin release of that commit through `release.yml`, before the
-   production cut-over. The Go image then logs no bootstrap line at its
-   first start. Should an environment still be at `V43`, the Go image
+   ... now at version v44`, 43 history rows), and production since the same
+   day (release `v1.23.1` of that commit through `release.yml`, the same
+   Flyway lines and 43 history rows). The Go image then logs no bootstrap
+   line at its first start. Should an environment still be at `V43`, the Go image
    applies `V44` itself (the bootstrap below); that order was checked on a
    copy of the development database as well.
 6. A latency baseline of development on the Kotlin image, for the comparison
