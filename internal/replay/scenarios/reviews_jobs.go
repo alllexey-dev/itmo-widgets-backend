@@ -15,19 +15,19 @@ import (
 //
 // Made-up ISU numbers of this file: 320550-320569 (the Reviews teachers 320555-320558 are in fake/reviews_project.go).
 const (
-	isuRevJobAdmin  = 320550
-	isuRevJobViewer = 320551
-	isuRevJobAuthor = 320552
+	reviewsIsuJobAdmin  = 320550
+	reviewsIsuJobViewer = 320551
+	reviewsIsuJobAuthor = 320552
 )
 
-const revJobWait = 60 * time.Second
+const reviewsJobWait = 60 * time.Second
 
 func init() {
-	replay.Register(replay.Scenario{Name: "reviews/sync-and-summaries", Run: revJobs})
+	replay.Register(replay.Scenario{Name: "reviews/sync-and-summaries", Run: reviewsJobs})
 }
 
-// revAll holds when every check holds.
-func revAll(checks ...func(*replay.Resp) bool) func(*replay.Resp) bool {
+// reviewsAll holds when every check holds.
+func reviewsAll(checks ...func(*replay.Resp) bool) func(*replay.Resp) bool {
 	return func(r *replay.Resp) bool {
 		for _, c := range checks {
 			if !c(r) {
@@ -38,9 +38,9 @@ func revAll(checks ...func(*replay.Resp) bool) func(*replay.Resp) bool {
 	}
 }
 
-func revJobs(s *replay.S) {
-	admin := revAdmin(s, isuRevJobAdmin)
-	viewer := s.User(isuRevJobViewer)
+func reviewsJobs(s *replay.S) {
+	admin := reviewsAdmin(s, reviewsIsuJobAdmin)
+	viewer := s.User(reviewsIsuJobViewer)
 	viewer.Enroll()
 	ab, vb := admin.Bearer(), viewer.Bearer()
 	syncPage := replay.Req{Method: "GET", Path: "/api/admin/reviews/sync", Auth: ab, Want: 200}
@@ -63,14 +63,14 @@ func revJobs(s *replay.S) {
 		// Copies as a sync would have stored them, so the summaries have input.
 		for i, text := range []string{"Лекции интересные, спрашивает теорию.", "Много лабораторных, но понятно.",
 			"Объясняет понятно, отвечает быстро.", "Строгий на защитах.", "Даёт бонусные баллы."} {
-			revSeedCopy(s, fmt.Sprintf("5f1d0a52-3205-4a16-8000-00000032055%d", i), int64(93205550+i), 320555, "Физика",
+			reviewsSeedCopy(s, fmt.Sprintf("5f1d0a52-3205-4a16-8000-00000032055%d", i), int64(93205550+i), 320555, "Физика",
 				"до 2024", nil, 2024, text, false)
 		}
 	} else {
-		revSyncRuns(s, ab, syncPage)
+		reviewsSyncRuns(s, ab, syncPage)
 	}
-	s.Step("the copies of the first teacher", replay.Req{Method: "GET", Path: revPath(320555, ""), Auth: vb, Want: 200})
-	s.Step("the copies of the second teacher", replay.Req{Method: "GET", Path: revPath(320556, ""), Auth: vb, Want: 200})
+	s.Step("the copies of the first teacher", replay.Req{Method: "GET", Path: reviewsPath(320555, ""), Auth: vb, Want: 200})
+	s.Step("the copies of the second teacher", replay.Req{Method: "GET", Path: reviewsPath(320556, ""), Auth: vb, Want: 200})
 	s.Step("the sync page after", syncPage)
 
 	if !aiOn {
@@ -83,41 +83,41 @@ func revJobs(s *replay.S) {
 		s.Step("no levels", levels)
 		return
 	}
-	revSummaryRuns(s, ab, vb, aiPage, teachers, levels)
+	reviewsSummaryRuns(s, ab, vb, aiPage, teachers, levels)
 }
 
-func revSyncRuns(s *replay.S, ab replay.Auth, syncPage replay.Req) {
+func reviewsSyncRuns(s *replay.S, ab replay.Auth, syncPage replay.Req) {
 	start := replay.Req{Method: "POST", Path: "/api/admin/reviews/sync", Auth: ab, Want: 200}
 	done := func(outcome string) func(*replay.Resp) bool {
-		return revAll(revField("data.running", "false"), revField("data.lastOutcome", outcome))
+		return reviewsAll(reviewsField("data.running", "false"), reviewsField("data.lastOutcome", outcome))
 	}
 	s.Step("start a sync", start)
 	s.Step("a second start while it runs", replay.Req{Method: "POST", Path: "/api/admin/reviews/sync", Auth: ab})
-	s.Await("the first sync", syncPage, revJobWait, done("UPDATED"), "reviews.work.gd")
+	s.Await("the first sync", syncPage, reviewsJobWait, done("UPDATED"), "reviews.work.gd")
 	s.Step("start again: the registry did not change", start)
-	s.Await("the second sync", syncPage, revJobWait, done("UNCHANGED"), "reviews.work.gd")
+	s.Await("the second sync", syncPage, reviewsJobWait, done("UNCHANGED"), "reviews.work.gd")
 
 	// A newer registry without the second teacher and a changed first one: a review changes, one is new, the rest of
 	// the second teacher's are removed.
 	reg := `{"original":{"Отзывов Тест Первый":320555,"Отзывов Тест Четвёртый":320558},"normalized":{}}`
-	s.Stub(fakeStub("/registry", 200, reg, map[string]string{"ETag": `"replay-registry-2"`}))
+	s.Stub(reviewsStub("/registry", 200, reg, map[string]string{"ETag": `"replay-registry-2"`}))
 	first := `{"id":320555,"name":"Отзывов Тест Первый","comments":[` +
 		`{"id":93205551,"date":"12:18 25.01.2025","text":"Лекции интересные, экзамен строгий.","subject":{"title":"Физика"},"source":null},` +
 		`{"id":93205553,"date":"весной","text":"Объясняет понятно, отвечает в чате быстро.","subject":null,"source":null},` +
 		`{"id":93205557,"date":"до 2025","text":"Новый отзыв после обновления реестра.","subject":null,"source":null}]}`
-	s.Stub(fakeStub("/teacher/320555", 200, first, nil))
+	s.Stub(reviewsStub("/teacher/320555", 200, first, nil))
 	s.Step("start a sync of the newer registry", start)
-	s.Await("the third sync", syncPage, revJobWait, done("UPDATED"), "reviews.work.gd")
+	s.Await("the third sync", syncPage, reviewsJobWait, done("UPDATED"), "reviews.work.gd")
 
 	// The upstream fails: nothing is applied and the ETag stays.
-	s.Stub(fakeStub("/registry", 200, reg, map[string]string{"ETag": `"replay-registry-3"`}))
-	s.Stub(fakeStub("/teacher/320558", 503, `{"detail":"down"}`, nil))
+	s.Stub(reviewsStub("/registry", 200, reg, map[string]string{"ETag": `"replay-registry-3"`}))
+	s.Stub(reviewsStub("/teacher/320558", 503, `{"detail":"down"}`, nil))
 	s.Step("start a sync that fails", start)
-	s.Await("the failed sync", syncPage, revJobWait, done("FAILED"), "reviews.work.gd")
+	s.Await("the failed sync", syncPage, reviewsJobWait, done("FAILED"), "reviews.work.gd")
 	s.ClearStubs()
 }
 
-func fakeStub(p string, status int, body string, header map[string]string) fake.Stub {
+func reviewsStub(p string, status int, body string, header map[string]string) fake.Stub {
 	if header == nil {
 		header = map[string]string{}
 	}
@@ -125,25 +125,25 @@ func fakeStub(p string, status int, body string, header map[string]string) fake.
 	return fake.Stub{Host: "reviews.work.gd", Method: "GET", Path: p, Status: status, Body: body, Header: header}
 }
 
-func revSummaryRuns(s *replay.S, ab, vb replay.Auth, aiPage, teachers, levels replay.Req) {
-	author := s.User(isuRevJobAuthor)
+func reviewsSummaryRuns(s *replay.S, ab, vb replay.Auth, aiPage, teachers, levels replay.Req) {
+	author := s.User(reviewsIsuJobAuthor)
 	author.Enroll()
 	run := replay.Req{Method: "POST", Path: "/api/admin/reviews/summaries/run", Auth: ab, Want: 200}
 	finished := func(outcome string) func(*replay.Resp) bool {
-		return revAll(revField("data.running", "false"), revField("data.lastOutcome", outcome))
+		return reviewsAll(reviewsField("data.running", "false"), reviewsField("data.lastOutcome", outcome))
 	}
 	hosts := []string{"generativelanguage.googleapis.com"}
 	s.Step("start a summary run", run)
 	s.Step("a second start while it runs", replay.Req{Method: "POST", Path: "/api/admin/reviews/summaries/run", Auth: ab})
-	s.Await("the first run", aiPage, revJobWait, finished("COMPLETED"), hosts...)
+	s.Await("the first run", aiPage, reviewsJobWait, finished("COMPLETED"), hosts...)
 	s.Step("the teachers after the run", teachers)
-	s.Step("the summary in the list", replay.Req{Method: "GET", Path: revPath(320555, ""), Auth: vb, Want: 200})
-	s.Step("the summary of three reviews", replay.Req{Method: "GET", Path: revPath(320556, ""), Auth: vb, Want: 200})
+	s.Step("the summary in the list", replay.Req{Method: "GET", Path: reviewsPath(320555, ""), Auth: vb, Want: 200})
+	s.Step("the summary of three reviews", replay.Req{Method: "GET", Path: reviewsPath(320556, ""), Auth: vb, Want: 200})
 	s.Step("the levels", levels)
 
 	s.Step("hide the first summary", replay.Req{Method: "PUT", Path: "/api/admin/reviews/summaries/320555/hidden",
 		Op: "PUT /api/admin/reviews/summaries/{isu}/hidden", Auth: ab, JSON: map[string]any{"hidden": true}, Want: 200})
-	s.Step("hidden from users", replay.Req{Method: "GET", Path: revPath(320555, ""), Auth: vb, Want: 200})
+	s.Step("hidden from users", replay.Req{Method: "GET", Path: reviewsPath(320555, ""), Auth: vb, Want: 200})
 	s.Step("the hidden teachers", replay.Req{Method: "GET", Path: "/api/admin/reviews/summaries/teachers?status=HIDDEN", Auth: ab, Want: 200})
 	s.Step("show it again", replay.Req{Method: "PUT", Path: "/api/admin/reviews/summaries/320555/hidden",
 		Op: "PUT /api/admin/reviews/summaries/{isu}/hidden", Auth: ab, JSON: map[string]any{"hidden": false}, Want: 200})
@@ -151,9 +151,9 @@ func revSummaryRuns(s *replay.S, ab, vb replay.Auth, aiPage, teachers, levels re
 		Op: "PUT /api/admin/reviews/summaries/{isu}/hidden", Auth: ab, JSON: map[string]any{"hidden": true}})
 	s.Step("regenerate the first", replay.Req{Method: "POST", Path: "/api/admin/reviews/summaries/320555/regenerate",
 		Op: "POST /api/admin/reviews/summaries/{isu}/regenerate", Auth: ab, Want: 200})
-	s.Await("the second run: the request and the rejected one again", aiPage, revJobWait, revField("data.running", "false"), hosts...)
+	s.Await("the second run: the request and the rejected one again", aiPage, reviewsJobWait, reviewsField("data.running", "false"), hosts...)
 	s.Step("start a run over the budget", run)
-	s.Await("the budget is spent", aiPage, revJobWait, finished("BUDGET_EXHAUSTED"), hosts...)
+	s.Await("the budget is spent", aiPage, reviewsJobWait, finished("BUDGET_EXHAUSTED"), hosts...)
 	s.Step("the failed teachers", replay.Req{Method: "GET", Path: "/api/admin/reviews/summaries/teachers?status=FAILED", Auth: ab, Want: 200})
 	s.Step("regenerate a teacher without input", replay.Req{Method: "POST", Path: "/api/admin/reviews/summaries/320569/regenerate",
 		Op: "POST /api/admin/reviews/summaries/{isu}/regenerate", Auth: ab})

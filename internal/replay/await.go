@@ -2,36 +2,14 @@ package replay
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"slices"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/replay/fake"
 )
-
-// SQL runs one statement on both databases: setup the API cannot do, such as the first ADMIN (granted only by SQL in
-// production too) or rows an outside system would have brought (the sport catalog, loaded lessons). It is not a
-// compared step; a failure on either side fails the scenario.
-func (s *S) SQL(query string, args ...any) {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	for _, side := range Sides {
-		conn, err := pgx.Connect(ctx, s.r.opt.Stand.DSN(Databases[side]))
-		if err != nil {
-			s.failf("sql on %s: %v", side, err)
-			continue
-		}
-		if _, err := conn.Exec(ctx, query, args...); err != nil {
-			s.failf("sql on %s: %v", side, err)
-		}
-		_ = conn.Close(ctx)
-	}
-}
 
 // Stub sets a canned answer of the fake for both sides (Side empty) or one; the newest matching stub answers.
 func (s *S) Stub(st fake.Stub) {

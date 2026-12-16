@@ -45,10 +45,10 @@ var IsuReviewsFlows = map[int64]isuReviewsFlow{
 }
 
 var (
-	isuApexPage   = regexp.MustCompile(`^2143:([^:]*)(?::([0-9]*))?`)
-	isuMembersArg = regexp.MustCompile(`:potok,[0-9.]+,([0-9]+),$`)
-	isuSchedArg   = regexp.MustCompile(`:1,([0-9]+),5,2,,TRUE$`)
-	isuRegion     = regexp.MustCompile(`^pg_R_([0-9]+)$`)
+	isuReviewsApexPage   = regexp.MustCompile(`^2143:([^:]*)(?::([0-9]*))?`)
+	isuReviewsMembersArg = regexp.MustCompile(`:potok,[0-9.]+,([0-9]+),$`)
+	isuReviewsSchedArg   = regexp.MustCompile(`:1,([0-9]+),5,2,,TRUE$`)
+	isuReviewsRegion     = regexp.MustCompile(`^pg_R_([0-9]+)$`)
 )
 
 func init() {
@@ -78,7 +78,7 @@ func isuReviewsRealm(w http.ResponseWriter, r *http.Request) {
 
 func isuReviewsPage(w http.ResponseWriter, r *http.Request) {
 	p := r.URL.Query().Get("p")
-	m := isuApexPage.FindStringSubmatch(p)
+	m := isuReviewsApexPage.FindStringSubmatch(p)
 	if m == nil {
 		return
 	}
@@ -97,7 +97,7 @@ func isuReviewsPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func isuReviewsSchedule(w http.ResponseWriter, p string) {
-	m := isuSchedArg.FindStringSubmatch(p)
+	m := isuReviewsSchedArg.FindStringSubmatch(p)
 	if m == nil {
 		return
 	}
@@ -124,14 +124,14 @@ func isuReviewsSchedule(w http.ResponseWriter, p string) {
 func isuReviewsMembers(w http.ResponseWriter, r *http.Request, p string) {
 	var id int64
 	first := 1
-	if m := isuMembersArg.FindStringSubmatch(p); m != nil {
+	if m := isuReviewsMembersArg.FindStringSubmatch(p); m != nil {
 		id, _ = strconv.ParseInt(m[1], 10, 64)
 	} else {
 		parts := strings.Split(p, ":")
 		if len(parts) < 4 {
 			return
 		}
-		rm := isuRegion.FindStringSubmatch(parts[3])
+		rm := isuReviewsRegion.FindStringSubmatch(parts[3])
 		if rm == nil {
 			return
 		}
