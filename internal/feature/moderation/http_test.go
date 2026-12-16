@@ -28,7 +28,9 @@ type fakeBackend struct {
 	lastRequest wire.ModerationDecisionRequest
 }
 
-func (f *fakeBackend) call(name string, args ...any) { f.calls = append(f.calls, name+fmt.Sprint(args...)) }
+func (f *fakeBackend) call(name string, args ...any) {
+	f.calls = append(f.calls, name+fmt.Sprint(args...))
+}
 
 func (f *fakeBackend) casesByStatus(_ context.Context, v uuid.UUID, s wire.ModerationCaseStatus) ([]wire.ModerationCase, error) {
 	f.call("cases", v, " ", s)
