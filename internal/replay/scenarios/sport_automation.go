@@ -2,6 +2,7 @@ package scenarios
 
 import (
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/replay"
@@ -37,6 +38,13 @@ func sportWaitAttempts(s *replay.S, what string, isu int, queue, want string, ti
 	})
 }
 
+// sportComparePushes compares the FCM messages both sides sent since mark: as many as the attempts for devices
+// reserved since then (Kotlin's count; a different count on Go shows in the comparison).
+func sportComparePushes(s *replay.S, name string, mark int64, since time.Time) {
+	n, _ := strconv.Atoi(sportCount(s, replay.Kotlin, `SELECT count(*) FROM sport_attempts WHERE executor = 'PUSH' AND reserved_at >= $1`, since))
+	devicesComparePushes(s, name, mark, n)
+}
+
 func sportAutomation(s *replay.S) {
 	sportEnsureCatalog(s)
 	defer s.ClearStubs()
@@ -45,10 +53,10 @@ func sportAutomation(s *replay.S) {
 	for _, u := range []*replay.Actor{leo, mia, ned, oli, pia, qin} {
 		u.Enroll()
 	}
-	for _, u := range []*replay.Actor{leo, mia, pia, qin} {
+	for _, u := range []*replay.Actor{leo, mia, oli, pia, qin} {
 		sportDevice(s, u)
 	}
-	agent := oli.ConnectAgent("sportAgent", []string{"sport"})
+	agent := oli.ConnectAgent("sportAgent", []string{"sport", "sport:queue"})
 	free := fake.SportLessonTomorrow
 	limits := func(avail map[int64]int) {
 		s.Stub(fake.Stub{Host: "my.itmo.ru", Method: "GET", Path: "/api/sport/sign/schedule/limits", Status: 200,
@@ -65,9 +73,11 @@ func sportAutomation(s *replay.S) {
 		JSON: map[string]any{"lessonId": free, "forceSign": true}}).Capture("miaFree", "data.id")
 
 	// One place appears: each free pass reserves one attempt, the head first; ned is skipped (no device), mia next.
+	mark, since := s.OutsideMark(), time.Now()
 	limits(map[int64]int{free: 1})
 	sportWaitAttempts(s, "leo's first free attempt", isuSportAutoLeo, "FREE", "1", 4*time.Minute)
 	sportWaitAttempts(s, "mia's first free attempt", isuSportAutoMia, "FREE", "1", 4*time.Minute)
+	sportComparePushes(s, "the first free attempts", mark, since)
 	sportQuiet(25 * time.Second)
 	s.Step("leo's entry after the attempt", replay.Req{Method: "GET", Path: "/api/sport/free-sign/entry/my", Auth: leo.Bearer(), Want: 200})
 	s.Step("ned's entry: no attempt", replay.Req{Method: "GET", Path: "/api/sport/free-sign/entry/my", Auth: ned.Bearer(), Want: 200})
@@ -128,10 +138,14 @@ func sportAutomation(s *replay.S) {
 	sportQuiet(20 * time.Second)
 	s.Step("mia marks the lesson booked", replay.Req{Method: "POST", Path: sportLessonPath("/api/sport/free-sign/lesson/%d/mark-satisfied", free),
 		Auth: mia.Bearer(), Want: 200})
-	s.SeedSQL(`UPDATE sport_free_sign_entries e SET last_notified_at = last_notified_at - interval '16 minutes',
-		first_notified_at = first_notified_at - interval '16 minutes' FROM users u WHERE u.id = e.user_id AND u.isu = $1`, isuSportAutoLeo)
-	s.SeedSQL(`UPDATE sport_attempts a SET reserved_at = reserved_at - interval '16 minutes' FROM users u WHERE u.id = a.user_id AND u.isu = $1`, isuSportAutoLeo)
+	// The same instant on both sides, so the moved rows still compare.
+	moved := time.Now().Add(-16 * time.Minute).Truncate(time.Second).UTC()
+	s.SeedSQL(`UPDATE sport_free_sign_entries e SET last_notified_at = $2, first_notified_at = $2
+		FROM users u WHERE u.id = e.user_id AND u.isu = $1`, isuSportAutoLeo, moved)
+	s.SeedSQL(`UPDATE sport_attempts a SET reserved_at = $2 FROM users u WHERE u.id = a.user_id AND u.isu = $1`, isuSportAutoLeo, moved)
+	mark, since = s.OutsideMark(), time.Now()
 	sportWaitAttempts(s, "leo's second free attempt", isuSportAutoLeo, "FREE", "2", 4*time.Minute)
+	sportComparePushes(s, "leo's second free attempt", mark, since)
 	sportQuiet(20 * time.Second)
 	s.Step("leo's entry after the second attempt", replay.Req{Method: "GET", Path: "/api/sport/free-sign/entry/my", Auth: leo.Bearer(), Want: 200})
 	s.Step("leo reports the second attempt", replay.Req{Method: "POST", Path: path, Auth: leo.Bearer(), Header: phone, Want: 200,
@@ -145,6 +159,7 @@ func sportAutomation(s *replay.S) {
 
 	// Auto-sign whose real lesson is in the catalog: with two places the forecast pass gives one attempt (to the
 	// head, pia) and moves the rest to the free queue; oli's agent gets its attempt as an event.
+	mark, since = s.OutsideMark(), time.Now()
 	limits(map[int64]int{fake.SportLessonSwimNext: 3})
 	sportQuiet(20 * time.Second)
 	s.Step("oli's agent polls: a heartbeat with ITMO ok", replay.Req{Method: "GET", Path: "/api/client/events?after=0&itmo=ok", Auth: agent, Want: 200})
@@ -167,10 +182,13 @@ func sportAutomation(s *replay.S) {
 	s.Step("the auto queues", replay.Req{Method: "POST", Path: "/api/sport/auto-sign/queue/current", Auth: pia.Bearer(), Want: 200})
 
 	// The agent booked: it marks the real lesson; pia's phone was refused and she cancels by the real lesson.
+	sportComparePushes(s, "the forecast attempts", mark, since)
+	mark = s.OutsideMark()
 	s.Step("oli's agent marks the real lesson booked", replay.Req{Method: "POST",
 		Path: sportLessonPath("/api/sport/auto-sign/lesson/%d/mark-satisfied", fake.SportLessonSwimNext), Auth: agent})
 	s.Step("pia cancels by the real lesson", replay.Req{Method: "POST",
 		Path: sportLessonPath("/api/sport/auto-sign/lesson/%d/cancel", fake.SportLessonSwimNext), Auth: pia.Bearer()})
+	devicesComparePushes(s, "the agent booked: oli's phone hears of it", mark, 1)
 	s.Step("oli's entries after", replay.Req{Method: "GET", Path: "/api/sport/auto-sign/entry/my", Auth: oli.Bearer(), Want: 200})
 	s.Step("pia's entries after", replay.Req{Method: "GET", Path: "/api/sport/auto-sign/entry/my", Auth: pia.Bearer(), Want: 200})
 	s.Step("sync: qin booked the real lesson by hand", replay.Req{Method: "POST", Path: "/api/sport/sign/sync", Auth: qin.Bearer(),
