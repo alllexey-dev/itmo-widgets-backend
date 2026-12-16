@@ -247,7 +247,9 @@ func (noPush) SendData(context.Context, uuid.UUID, wire.FcmPayload, time.Time, w
 	return nil
 }
 
-func (noPush) SendTyped(context.Context, uuid.UUID, string, any, time.Time, wire.PushAlert) error { return nil }
+func (noPush) SendTyped(context.Context, uuid.UUID, string, any, time.Time, wire.PushAlert) error {
+	return nil
+}
 
 type fakeLastSeen struct{ w *world }
 
