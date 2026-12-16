@@ -170,14 +170,36 @@ instead ([multi-node.md](multi-node.md#deploy)).
 Rollback stays `platform rollback`: the Kotlin image validates the history
 the Go runner writes and ignores `V44`.
 
-## Still to check
+## Checked on a copy of the development database
 
-The image against a copy of the development database (the last item of the
-definition of done) needs the owner; the commands are in the
-[runbook](../ops/go-cutover.md#the-copy-check-and-the-rollback-rehearsal): a dump of `itmowidgets-dev` restored into
-a scratch PostgreSQL 17 with the same role, then this image started with that
-`DB_URL`, `DB_USER` and `DB_PASSWORD` and no seeds or keys. Expected: the
-bootstrap applies only `V44` (the schema has no `job_leader` yet, so the log
-says `bootstrap: migrated a schema without the leader lease` with
-`applied: 1`), the smoke endpoints of [deployment](../ops/deployment.md#environments)
-answering as in Kotlin, and `flyway_schema_history` gaining exactly one row.
+The last item of the definition of done, run on 2026-12-17 with the commands
+of the [runbook](../ops/go-cutover.md#the-copy-check-and-the-rollback-rehearsal),
+on a laptop instead of the server: a dump of `itmowidgets-dev` (67 tables, 42
+history rows, the newest `V43`) restored into a scratch PostgreSQL 17 with the
+same role, on a Docker network without a way out, and this image started
+with `DB_URL`, `DB_USER`, `DB_PASSWORD` and `NODE_NAME`, no seeds or keys,
+all capabilities dropped.
+
+- The bootstrap applied only `V44`: `bootstrap: migrated a schema without the
+  leader lease` with `applied: 1`, then `leader lease taken` and `instance is
+  active`; healthy within a second. `flyway_schema_history` gained exactly
+  one row (`V44__job_leader.sql`, checksum 747923740), and the schema differs
+  from the dump only by `job_leader` and the three pairs of lease columns.
+- `GET /api/app/version-info` answered byte for byte what the Kotlin image of
+  development answered at that moment; `/api/health` and `/api/ready` 200,
+  protected routes 401.
+- The copy holds a stored My ITMO credential, so the sport catalog jobs ran
+  and failed for lack of a route: `Sport dictionaries failed`, `Sport catalog
+  failed category=NETWORK` and `Sport limits failed`, each with
+  `TRANSPORT_FAILED`, at ERROR. Nothing else at WARN or ERROR.
+- The rollback: after Go was stopped (exit 0, the lease released), the image
+  development ran (`sha-a94f74c0e7dc`, which has no `V44`) started on the
+  same copy with the JVM options of the server and the same dropped
+  capabilities: `Successfully validated 43 migrations`, the warning that the
+  schema version 44 is newer than its latest migration, `No migration
+  necessary`, `Started`; `version-info` 200, `/api/users/me` 401. Then Go
+  again: the lease with fencing token 2, `migrationsApplied: 0`, the history
+  unchanged. The two never ran on the copy at once.
+
+That image is amd64 only and took 108 s to start under emulation, which says
+nothing about the server.

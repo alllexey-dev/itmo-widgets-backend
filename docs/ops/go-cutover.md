@@ -35,7 +35,12 @@ All of these hold before the change is merged into `dev`.
    Kotlin reference) of `ci.yml`.
 3. **The image starts against a copy of the development database, and the
    Kotlin image starts on that copy afterwards** (the rollback rehearsal).
-   **Owner**, on the server, as below. It needs an image built from the
+   Done on 2026-12-17 on a laptop, with a dump of development and the image
+   development ran that day
+   ([the result](../go-rewrite/image.md#checked-on-a-copy-of-the-development-database)).
+   **Owner**: repeat it on the server, as below, if a migration, the
+   migration runner or the stack file's flags changed since, or before
+   production with a dump of production. It needs an image built from the
    branch, since `deliver.yml` publishes one only after the merge.
 4. **The server's stack files are edited** as in
    [Server changes](#server-changes), for `itmowidgets-dev` before the merge.
@@ -111,7 +116,7 @@ docker exec iwb-go-check-db psql -U postgres -d itmowidgets -Atc \
 Expected:
 
 - one `module on` or `module off` line per module; `push: Firebase is not
-  configured`; no `ERROR` line;
+  configured`; no `ERROR` line before `instance is active`;
 - on a copy without `V44` (development runs `V43` today):
   `bootstrap: migrated a schema without the leader lease` with `applied: 1`,
   then `leader lease taken` and `instance is active` with
@@ -121,9 +126,11 @@ Expected:
   JSON envelope, `/api/friends` `401`;
 - `flyway_schema_history` has exactly one row more than before, `44` with
   `success` true;
-- jobs that need the network log their failures at `WARN` or `ERROR` with
-  the job name (`job failed`): expected, the network has no way out. Any other
-  `ERROR` is not.
+- jobs that need the network log their failures at `WARN` or `ERROR`:
+  expected, the network has no way out. On a copy with a stored My ITMO
+  credential these are `Sport dictionaries failed`, `Sport catalog failed
+  category=NETWORK` and `Sport limits failed`, each with `TRANSPORT_FAILED`.
+  Any other `ERROR` is not expected.
 
 Then the rollback rehearsal: stop Go, start the Kotlin image of development on
 the migrated copy with the flags the edited stack file adds, and Go again:

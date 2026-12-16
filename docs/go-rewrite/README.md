@@ -291,12 +291,11 @@ Wave 2 is in place: admin in two halves, account deletion, the wiring of the
 real modules with stand-ins for a module that is off, the startup test over
 fakes of every outside system, the image and the single-host stack
 ([image.md](image.md)). All 130 operations of `docs/openapi.json` are
-registered and the route-set test is strict. Of the definition of done below,
-two checks are still open and both belong to the cut-over rehearsal: the
-image against a copy of the development database, and Kotlin's Flyway run
-against a database the Go binary itself migrated (today a Kotlin test
-validates a history written the way the Go runner writes it, with the
-checksums both sides pin).
+registered and the route-set test is strict. The two checks of the
+definition of done that wave 2 left open were run on a copy of the
+development database: the image applies only `V44` there, and the Kotlin
+image development runs starts on the database the Go binary migrated
+([image.md](image.md#checked-on-a-copy-of-the-development-database)).
 
 ## Definition of done
 
