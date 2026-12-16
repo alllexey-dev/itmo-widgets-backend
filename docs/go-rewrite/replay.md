@@ -140,12 +140,30 @@ Normalizing, before comparing, never by blanket rewriting of the raw bodies
   UUID the responses never showed stays raw when the other database has it too
   (rows of the snapshot) and is `<uuid?>` otherwise, and the format of a stored
   date-time is ignored (PostgreSQL prints the fraction without trailing zeros);
-  rows that match one to one must still be within the tolerance.
+  rows that match one to one must still be within the tolerance. The duration
+  of a sport refresh is dropped, and `stats_daily` rows of `http_ms` are summed
+  over their latency bucket: which bucket a request lands in is the speed of
+  the side.
+- An outside call counts against a step only when it came while that side's
+  request was in flight; the calls of background jobs are listed apart as
+  "between steps (background)".
 
 Known differences (`replay.Accept`, today `internal/replay/scenarios/known.go`)
 are the ones `platform.md` lists and a scenario actually hit; each names its
 row. The report shows them apart from the new ones. A difference that should be
 accepted but is not in `platform.md` stays new until `platform.md` lists it.
+
+Open differences, new in every run until `platform.md` lists them or Go
+changes (all of `auth/edges` but the last):
+
+- Unusual paths (`//`, `;x=1`, `/./`, `/../`, `%2F`, `%3B`, `%25`): Kotlin's
+  firewall answers 400 with Spring's own error JSON (or Tomcat's HTML page for
+  `%2F`) and no security headers; Go answers in the envelope, 404 or 401.
+- `Accept: application/xml`: Kotlin 406 with an empty body, Go 200 JSON.
+- `OPTIONS`: Kotlin sends an empty `Accept-Patch` header.
+- Date-times made from the clock: Kotlin prints 9 fraction digits, Go 6
+  (`clock.System` truncates to microseconds), and Go drops trailing zeros where
+  Kotlin keeps 6 (a value read back from the database).
 
 Coverage maps every request to its operation of `docs/openapi.json` and lists
 the operations no step touched, and, apart, those no step got a 2xx for on both
