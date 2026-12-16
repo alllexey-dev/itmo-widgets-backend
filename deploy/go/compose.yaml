@@ -6,7 +6,8 @@
 #
 # Only DB_URL, DB_USER and DB_PASSWORD are required. Every other variable in .env is passed to Backend as it is
 # (env_file below), and a feature whose keys are missing is off and says so in the startup log.
-# A directory of its own, so its .env never mixes with the one of the Kotlin stack in deploy/.
+# A directory of its own, so its .env never mixes with deploy/.env, the variables of the server stacks' template
+# deploy/compose.yaml and of the local database (deploy/compose.local.yaml).
 # docs/go-rewrite/image.md describes the stack and how it differs from deploy/compose.yaml.
 name: ${COMPOSE_PROJECT_NAME:-itmowidgets}
 
