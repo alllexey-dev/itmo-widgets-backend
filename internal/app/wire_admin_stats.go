@@ -9,7 +9,7 @@ import (
 
 // adminStatsDeps are the dependencies of the statistics half of admin (internal/feature/admin/stats); only the admin
 // stats unit edits this file. Admin is built last, so every provider is built already and its port is bound
-// directly. The feature-use rows are complete here too: two rows of one feature fail the start, as in Kotlin.
+// directly; a module that is switched off still provides its read ports (provide.go). The feature-use rows are complete here too: two rows of one feature fail the start, as in Kotlin.
 func adminStatsDeps(a *App) adminstats.Deps {
 	if err := adminstats.ValidateUsage(usageSources(a)); err != nil {
 		panic("app: " + err.Error())

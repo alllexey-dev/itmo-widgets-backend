@@ -1,4 +1,0 @@
-# Operations of docs/openapi.json that no module registers yet. TestRouteSet keeps this list honest: an entry that
-# a module registers, or that is not in the OpenAPI document, fails the test, so the list only shrinks. Remove an
-# entry in the change that registers its route. ROUTE_SET_STRICT=1 also fails while the list is not empty: the
-# definition of done of wave 2.
