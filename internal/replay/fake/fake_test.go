@@ -92,13 +92,15 @@ func TestConnectTunnelsToTheFakeItself(t *testing.T) {
 	Handle("generativelanguage.googleapis.com", "POST", "/tunnel/*", func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, "tunnelled "+r.Header.Get("X-Key"))
 	})
-	certs := httptest.NewTLSServer(http.NotFoundHandler())
+	certs := httptest.NewUnstartedServer(http.NotFoundHandler())
+	certs.EnableHTTP2 = true
+	certs.StartTLS()
 	certs.Close()
 	proxy := httptest.NewServer(srv.proxyOr(srv, certs.TLS))
 	defer proxy.Close()
 	proxyURL, _ := url.Parse(proxy.URL)
 	client := &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(proxyURL),
-		TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}} //nolint:gosec // the test certificate names no such host
+		TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, ForceAttemptHTTP2: true}} //nolint:gosec // the test certificate names no such host
 	for range 2 {
 		req, _ := http.NewRequest("POST", "https://generativelanguage.googleapis.com/tunnel/x", strings.NewReader("{}"))
 		req.Header.Set("X-Key", "k")

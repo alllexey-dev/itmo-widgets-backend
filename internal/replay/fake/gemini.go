@@ -54,7 +54,7 @@ func geminiAnswer(w http.ResponseWriter, r *http.Request) {
 	scale := func(v, reason string) map[string]any { return map[string]any{"value": v, "reason": reason} }
 	summary := map[string]any{
 		"description": "Преподаватель объясняет понятно и требует знания теории. Мнения о строгости расходятся.",
-		"pros":        []string{"Понятные объяснения", "Интересные занятия", "Понятные объяснения"},
+		"pros":        []string{"Понятные объяснения", "Интересные занятия"},
 		"cons":        []string{"Строгие защиты"},
 		"tags": []any{
 			map[string]any{"code": "HARD_EXAM", "evidence": 1},

@@ -38,14 +38,15 @@ func (s *S) ClearStubs() {
 
 // Await waits for a background job's effect: it sends req to each side, unrecorded, until done holds for that side's
 // answer or timeout passes, then sends it once more as a compared step. The outside calls to hosts that a side made
-// in the meantime (the job's, outside any request) count as that step's calls of the side, so the two jobs' calls are
-// compared too. A side that never got there is a scenario failure.
+// outside any request since the scenario's previous Await (or its start) count as that step's calls of the side, so
+// the two jobs' calls are compared too: a job may start on one side while a step is still running. A side that never
+// got there is a scenario failure.
 func (s *S) Await(name string, req Req, timeout time.Duration, done func(*Resp) bool, hosts ...string) *Result {
 	r := s.r
-	mark := r.fakeSeq
-	if calls, err := r.fakeCalls(mark); err == nil {
-		for _, c := range calls {
-			mark = max(mark, c.Seq)
+	background := map[int64]bool{}
+	for _, o := range r.report.Outbound {
+		if o.Step == BackgroundStep && o.Call.Seq > s.jobs {
+			background[o.Call.Seq] = true
 		}
 	}
 	deadline := time.Now().Add(timeout)
@@ -63,8 +64,12 @@ func (s *S) Await(name string, req Req, timeout time.Duration, done func(*Resp) 
 		}
 	}
 	jobs := [2][]string{}
-	if calls, err := r.fakeCalls(mark); err == nil {
+	if calls, err := r.fakeCalls(s.jobs); err == nil {
 		for _, c := range calls {
+			s.jobs = max(s.jobs, c.Seq)
+			if c.Seq <= r.fakeSeq && !background[c.Seq] {
+				continue // a step's own call, already compared there
+			}
 			side, ok := map[string]Side{"kotlin": Kotlin, "go": Go}[c.Side]
 			if !ok || c.Answer == "realm" || !slices.Contains(hosts, c.Host) {
 				continue

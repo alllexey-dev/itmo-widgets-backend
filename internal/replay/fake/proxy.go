@@ -45,7 +45,10 @@ func (s *Server) tunnel(w http.ResponseWriter, r *http.Request, conf *tls.Config
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
-	_ = inner.Serve(&oneConn{conn: tls.Server(conn, conf)})
+	// The TLS server's own config learns h2 once it serves; the tunnel speaks HTTP/1.1 only.
+	plain := conf.Clone()
+	plain.NextProtos = []string{"http/1.1"}
+	_ = inner.Serve(&oneConn{conn: tls.Server(conn, plain)})
 }
 
 // oneConn is a listener that accepts one connection and then reports itself closed once that connection is done.

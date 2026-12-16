@@ -180,6 +180,8 @@ type S struct {
 	name  string
 	vars  [2]map[string]string
 	steps int
+	// jobs is the fake's call number after which an Await looks for background calls of jobs.
+	jobs int64
 }
 
 // Set sets a variable of each side.
