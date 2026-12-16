@@ -14,6 +14,7 @@ This directory is the brief for the agents that do the port:
 | [jobs-and-integrations.md](jobs-and-integrations.md) | background jobs, in-process state, external systems, side effects that must not repeat, configuration |
 | [features.md](features.md) | feature map, data layer, migrations, tests, the proposed slicing into parallel units |
 | [multi-node.md](multi-node.md) | the target scheme for several hosts: data, leader lease, mesh, routing, clients, failover scenarios, single-host deployment |
+| [image.md](image.md) | the Go image, the single-host stack with its variables file, and what changes in the deployment at the cut-over |
 | [baseline.md](baseline.md) | measured latencies of the Kotlin backend and between the future nodes, the reference for Go and for multi-node |
 
 The Kotlin source stays the authority: where these notes and the code disagree,
