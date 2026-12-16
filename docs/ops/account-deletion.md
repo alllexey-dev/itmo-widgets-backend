@@ -31,7 +31,9 @@ nothing.
 
 Not tied to an account and left alone: `isu_flow_members` (the ISU flow
 cache), `external_teacher_reviews`, `teacher_summaries`,
-`teacher_summary_state`, `service_credentials`, `sport_update_logs`. `app_settings.updated_by`,
+`teacher_summary_state`, `service_credentials`, `sport_update_logs`,
+`job_leader` (its `holder`, like `lease_holder` of the job state tables, is
+an instance name). `app_settings.updated_by`,
 `service_credentials.updated_by` and `teacher_summaries.hidden_by` become
 `NULL` through their foreign keys.
 

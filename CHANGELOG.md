@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `V44__job_leader.sql` adds the `job_leader` row and the nullable
+  `lease_holder` and `lease_expires_at` columns of the three job state tables
+  for the Go rewrite ([database](docs/ops/database.md#tables)). Expand-only:
+  no behavior change for the Kotlin image, which ignores them.
 - A moderator may approve a pending or approved `ALL` subject-link revision for
   one of its stored `flowOptions`: `ModerationDecisionRequest.flowId`, until
   now only valid for a `FLOW` revision, narrows an `ALL` one to that flow, so
