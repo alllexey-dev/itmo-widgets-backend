@@ -185,12 +185,21 @@ func smoke(args []string) (int, error) {
 	dir := standFlag(fs)
 	url := fs.String("url", "", "the backend")
 	isu := fs.Int("isu", 399001, "the made-up ISU number the checks sign in as")
+	seen := fs.String("seen", "", "comma-separated ISU numbers signed in before, whose profiles must be readable")
 	_ = fs.Parse(args)
+	var earlier []int
+	for _, f := range strings.FieldsFunc(*seen, func(r rune) bool { return r == ',' }) {
+		var n int
+		if _, err := fmt.Sscan(f, &n); err != nil {
+			return 0, fmt.Errorf("-seen: %w", err)
+		}
+		earlier = append(earlier, n)
+	}
 	key, err := stand.ReadRealmKey(*dir)
 	if err != nil {
 		return 0, err
 	}
-	lines, ok := replay.Smoke(*url, &stand.Realm{Key: key}, *isu)
+	lines, ok := replay.Smoke(*url, &stand.Realm{Key: key}, *isu, earlier)
 	for _, l := range lines {
 		fmt.Println(l)
 	}

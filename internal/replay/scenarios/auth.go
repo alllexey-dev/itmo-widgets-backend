@@ -93,7 +93,12 @@ func edges(s *replay.S) {
 	s.Step("path outside /api, anonymous", replay.Req{Method: "GET", Path: "/index.html", Auth: anon})
 	s.Step("root, anonymous", replay.Req{Method: "GET", Path: "/", Auth: anon})
 	s.Step("trailing slash, enrolled", replay.Req{Method: "GET", Path: "/api/users/me/data/", Auth: bearer})
-	s.Step("double slash, enrolled", replay.Req{Method: "GET", Path: "/api//users/me/data", Auth: bearer})
+	// Paths Spring Security's firewall rejects before anything else runs.
+	for _, p := range []string{"/api//users/me/data", "/api/users/me/data;x=1", "/api/users/./me/data",
+		"/api/users/x/../me/data", "/api/users/me%2Fdata", "/api/users/me/data%3B", "/api/users/me/%25data"} {
+		s.Step("unusual path "+p+", enrolled", replay.Req{Method: "GET", Path: p, Auth: bearer, Op: "GET /api/users/me/data"})
+	}
+	s.Step("unusual path, anonymous", replay.Req{Method: "GET", Path: "/api//friends", Auth: anon, Op: "GET /api/friends"})
 
 	// Wrong methods on known paths.
 	s.Step("DELETE on an /api/app route", replay.Req{Method: "DELETE", Path: "/api/app/version", Auth: anon})

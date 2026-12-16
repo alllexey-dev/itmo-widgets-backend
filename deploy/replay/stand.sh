@@ -221,17 +221,19 @@ rehearse_stop() { # label -> prints its log lines about migrations
   REHEARSAL_IMAGE=none dc --profile rehearsal rm -f rehearsal >/dev/null
   [ -z "$(dc --profile rehearsal ps -aq rehearsal 2>/dev/null)" ] || die "the rehearsal backend did not go away"
   log "$label stopped; its migration lines:"
-  grep -E 'Flyway|Migrating|Successfully|up to date|validated|bootstrap|migrationsApplied|instance is active|ERROR|"level":"ERROR"' "$out" \
+  grep -E 'Successfully|up to date|bootstrap|migrationsApplied|"level":"ERROR"' "$out" \
     | sed -E 's/^rehearsal-1 *\| //' | cut -c1-260 | sed 's/^/    /' >&2 || true
+  log "$label: $(grep -c 'Migrating schema' "$out" || true) Flyway 'Migrating schema' lines"
 }
 
 history_rows() { dc exec -T db psql -U postgres -d rehearsal -qAt -c 'SELECT count(*) FROM flyway_schema_history'; }
 
-rehearse_step() { # image label tag isu
-  local image=$1 label=$2 tag=$3 isu=$4
+rehearse_step() { # image label tag isu seen
+  local image=$1 label=$2 tag=$3 isu=$4 seen=${5:-}
   log "--- $label starts on the scratch database"
   rehearse_start "$image" "$label"
-  driver smoke -stand "$state" -url "http://127.0.0.1:$(var REPLAY_PORT_REHEARSAL)" -isu "$isu" | sed 's/^/    /' >&2 || rehearse_failed=1
+  driver smoke -stand "$state" -url "http://127.0.0.1:$(var REPLAY_PORT_REHEARSAL)" -isu "$isu" -seen "$seen" \
+    | sed 's/^/    /' >&2 || rehearse_failed=1
   rehearse_stop "$label" "$tag"
   log "flyway_schema_history rows: $(history_rows)"
 }
@@ -245,12 +247,12 @@ rehearse() {
     psql_admin -c 'DROP DATABASE IF EXISTS rehearsal' -c 'CREATE DATABASE rehearsal OWNER iw_app TEMPLATE template0'
     if [ $order = go-first ]; then
       rehearse_step "$go" "Go" "$order-1-go" 399001
-      rehearse_step "$kotlin" "Kotlin" "$order-2-kotlin" 399002
-      rehearse_step "$go" "Go again" "$order-3-go" 399003
+      rehearse_step "$kotlin" "Kotlin" "$order-2-kotlin" 399002 399001
+      rehearse_step "$go" "Go again" "$order-3-go" 399003 399001,399002
     else
       rehearse_step "$kotlin" "Kotlin" "$order-1-kotlin" 399011
-      rehearse_step "$go" "Go" "$order-2-go" 399012
-      rehearse_step "$kotlin" "Kotlin again" "$order-3-kotlin" 399013
+      rehearse_step "$go" "Go" "$order-2-go" 399012 399011
+      rehearse_step "$kotlin" "Kotlin again" "$order-3-kotlin" 399013 399011,399012
     fi
   done
   psql_admin -c 'DROP DATABASE IF EXISTS rehearsal'

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -16,7 +17,7 @@ import (
 // Smoke calls the smoke endpoints of docs/ops/deployment.md#environments on one backend at base, then signs a user
 // in and reads its data back, which proves the backend reads and writes the database it was started on. It returns
 // one line per check and whether every check passed.
-func Smoke(base string, realm *stand.Realm, isu int) ([]string, bool) {
+func Smoke(base string, realm *stand.Realm, isu int, seen []int) ([]string, bool) {
 	client := &http.Client{Timeout: 30 * time.Second}
 	ok := true
 	var lines []string
@@ -26,7 +27,7 @@ func Smoke(base string, realm *stand.Realm, isu int) ([]string, bool) {
 		"exp": time.Now().Add(10 * time.Minute).Unix(), "iat": time.Now().Unix(),
 		"family_name": "Смоуков", "given_name": "Тест",
 	})
-	check := func(method, path, body string, auth bool, want int, field, value string) {
+	check := func(method, path, body string, auth bool, wants []int, field, value string) {
 		req, _ := http.NewRequest(method, base+path, strings.NewReader(body))
 		if body != "" {
 			req.Header.Set("Content-Type", "application/json")
@@ -46,7 +47,7 @@ func Smoke(base string, realm *stand.Realm, isu int) ([]string, bool) {
 				}
 			}
 		}
-		pass := status == want && (field == "" || got == value)
+		pass := slices.Contains(wants, status) && (field == "" || got == value)
 		if !pass {
 			ok = false
 		}
@@ -54,7 +55,7 @@ func Smoke(base string, realm *stand.Realm, isu int) ([]string, bool) {
 		if !pass {
 			mark = "FAIL"
 		}
-		line := fmt.Sprintf("%s %s %s -> %d (want %d)", mark, method, path, status, want)
+		line := fmt.Sprintf("%s %s %s -> %d (want %v)", mark, method, path, status, wants)
 		if field != "" {
 			line += fmt.Sprintf(", %s = %q (want %q)", field, got, value)
 		}
@@ -64,18 +65,24 @@ func Smoke(base string, realm *stand.Realm, isu int) ([]string, bool) {
 		lines = append(lines, line)
 	}
 	idBody, _ := json.Marshal(map[string]string{"idToken": idToken})
-	check("GET", "/api/app/version-info", "", false, 200, "success", "true")
-	check("GET", "/api/friends", "", false, 401, "error.code", "unauthorized")
-	check("POST", "/api/pair/challenges", "", false, 400, "", "")
+	ok200, no401 := []int{200}, []int{401}
+	check("GET", "/api/app/version-info", "", false, ok200, "success", "true")
+	check("GET", "/api/friends", "", false, no401, "error.code", "unauthorized")
+	// Kotlin answers 400, Go 415: no body and no Content-Type (platform.md "Go differences", "Request bodies").
+	check("POST", "/api/pair/challenges", "", false, []int{400, 415}, "", "")
 	for _, p := range []string{"/api/admin/dashboard", "/api/admin/reviews/sync", "/api/admin/reviews/verification",
 		"/api/admin/system/credentials", "/api/teachers/100001/reviews", "/api/teachers/summary-levels?isu=100001",
 		"/api/admin/reviews/summaries"} {
-		check("GET", p, "", false, 401, "", "")
+		check("GET", p, "", false, no401, "", "")
 	}
-	check("PUT", "/api/teachers/100001/reviews/mine", "", false, 401, "", "")
-	check("PUT", "/api/users/me/consent", `{"version":1}`, true, 200, "", "")
-	check("PUT", "/api/users/me/id-token", string(bytes.TrimSpace(idBody)), true, 200, "", "")
-	check("GET", "/api/users/me/data", "", true, 200, "data.isu", fmt.Sprint(isu))
-	check("GET", "/api/users/me/data", "", true, 200, "data.name", "Смоуков Тест")
+	check("PUT", "/api/teachers/100001/reviews/mine", "", false, no401, "", "")
+	check("PUT", "/api/users/me/consent", `{"version":1}`, true, ok200, "", "")
+	check("PUT", "/api/users/me/id-token", string(bytes.TrimSpace(idBody)), true, ok200, "", "")
+	check("GET", "/api/users/me/data", "", true, ok200, "data.isu", fmt.Sprint(isu))
+	check("GET", "/api/users/me/data", "", true, ok200, "data.name", "Смоуков Тест")
+	// The users of the earlier rehearsal steps, written by the other image, read back.
+	for _, earlier := range seen {
+		check("GET", fmt.Sprintf("/api/users/%d", earlier), "", true, ok200, "data.user.isu", fmt.Sprint(earlier))
+	}
 	return lines, ok
 }

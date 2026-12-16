@@ -186,7 +186,7 @@ func (r *Report) Markdown() string {
 	}
 
 	p("## New differences\n\n")
-	any := false
+	found := false
 	for _, s := range r.Steps {
 		var news []Diff
 		for _, d := range s.Diffs {
@@ -197,7 +197,7 @@ func (r *Report) Markdown() string {
 		if len(news) == 0 {
 			continue
 		}
-		any = true
+		found = true
 		p("### %s #%d %s\n\n`%s %s` (%s), auth: %s\n\n", s.Scenario, s.N, s.Name, s.Method, s.Path[Kotlin], s.Op, s.Auth)
 		p("| Class | Where | Kotlin | Go | Note |\n|---|---|---|---|---|\n")
 		for _, d := range news {
@@ -212,19 +212,19 @@ func (r *Report) Markdown() string {
 	}
 	for _, d := range r.DB {
 		if d.Accepted == "" {
-			if !any {
-				any = true
+			if !found {
+				found = true
 			}
 			p("- db `%s`: kotlin %s / go %s %s\n", d.Where, cell(d.Kotlin), cell(d.Go), d.Note)
 		}
 	}
 	for _, d := range r.Schema {
 		if d.Accepted == "" {
-			any = true
+			found = true
 			p("- schema `%s`: kotlin %s / go %s %s\n", d.Where, cell(d.Kotlin), cell(d.Go), d.Note)
 		}
 	}
-	if !any {
+	if !found {
 		p("None.\n")
 	}
 

@@ -97,6 +97,10 @@ services:
       <<: *backend-env
       DB_URL: jdbc:postgresql://db:5432/rehearsal
       NODE_NAME: rehearsal
+    volumes:
+      # Both trust files, so either image trusts the stand CA (each reads only its own).
+      - ${REPLAY_STATE:?}/cacerts:/opt/java/openjdk/lib/security/cacerts:ro
+      - ${REPLAY_STATE:?}/ca.pem:/etc/ssl/certs/ca-certificates.crt:ro
     networks: [inner]
     stop_grace_period: 60s
 
