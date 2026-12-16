@@ -117,8 +117,9 @@ func (m *Module) kick() {
 	}
 }
 
-// Kick is the port links and reviews call after a save commits. Kicking on activation stands in for the Kotlin kick at
-// startup.
+// Kick is the port links and reviews call after a save commits. The Kotlin run right after the start has no
+// counterpart: the schedule (first run a minute after the start) and these kicks cover it (platform.md, "Feature
+// differences").
 func (m *Module) Kick() ports.IsuVerificationKick { return kicker{m} }
 
 // FlowMembers is the port links reads FLOW-link readers through.
