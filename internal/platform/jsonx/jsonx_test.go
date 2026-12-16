@@ -323,3 +323,53 @@ func TestMarshalUUIDIsItsCanonicalText(t *testing.T) {
 		t.Errorf("got %s, want %s", got, want)
 	}
 }
+
+// Jackson's LocalDate and LocalTime readers accept more than ISO text in a body; a client posting them got 200 from
+// Kotlin.
+func TestLocalDateAndTimeJacksonForms(t *testing.T) {
+	dates := map[string]string{
+		`"2026-12-07"`:               "2026-12-07",
+		`" 2026-12-07 "`:             "2026-12-07",
+		`"2026-12-07T23:30:00"`:      "2026-12-07",
+		`"2026-12-07T23:30"`:         "2026-12-07",
+		`"2026-12-06T23:30:00Z"`:     "2026-12-06",
+		`"2026-12-06T23:30:00.120Z"`: "2026-12-06",
+		`20429`:                      "2025-12-07",
+		`0`:                          "1970-01-01",
+		`[2026, 12, 7]`:              "2026-12-07",
+	}
+	for in, want := range dates {
+		var d LocalDate
+		if err := d.UnmarshalJSON([]byte(in)); err != nil || d.String() != want {
+			t.Errorf("%s: got %s %v, want %s", in, d, err, want)
+		}
+	}
+	for _, in := range []string{`""`, `"20429"`, `20429.5`, `"2026-12-07T00:00:00+03:00"`, `"2026-12-06T23:30Z"`, `[2026, 13, 1]`,
+		`[2026, 2, 30]`, `[2026, 12]`, `["2026", 12, 7]`, `3000000000`, `true`, `{}`} {
+		var d LocalDate
+		if err := d.UnmarshalJSON([]byte(in)); err == nil {
+			t.Errorf("%s: read as %s", in, d)
+		}
+	}
+	times := map[string]string{
+		`"10:00"`:               "10:00:00",
+		`" 10:00:30.5 "`:        "10:00:30.5",
+		`"2026-12-07T10:15"`:    "10:15:00",
+		`[10, 0]`:               "10:00:00",
+		`[10, 0, 30]`:           "10:00:30",
+		`[10, 0, 30, 5000000]`:  "10:00:30.005",
+		`"2026-12-07T10:15:01"`: "10:15:01",
+	}
+	for in, want := range times {
+		var l LocalTime
+		if err := l.UnmarshalJSON([]byte(in)); err != nil || l.String() != want {
+			t.Errorf("%s: got %s %v, want %s", in, l, err, want)
+		}
+	}
+	for _, in := range []string{`36000`, `[10]`, `[24, 0]`, `[10, 60]`, `"25:00"`, `"10"`} {
+		var l LocalTime
+		if err := l.UnmarshalJSON([]byte(in)); err == nil {
+			t.Errorf("%s: read as %s", in, l)
+		}
+	}
+}
