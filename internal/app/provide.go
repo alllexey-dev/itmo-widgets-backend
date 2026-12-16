@@ -1,6 +1,9 @@
 package app
 
-import "reflect"
+import (
+	"errors"
+	"reflect"
+)
 
 // The wire files hand port implementations to each other through the app, keyed by the interface type of
 // internal/ports, so no wire file needs a field of its own in App:
@@ -30,3 +33,7 @@ func provided[T any](a *App) T {
 	impl, _ := a.provided[reflect.TypeFor[T]()].(T)
 	return impl
 }
+
+// errPortUnbound is the answer of a port looked up late (at the call, because its provider is built after the
+// consumer) when no module provides it: the provider is switched off or not ported yet.
+var errPortUnbound = errors.New("app: the port is not provided by any module")

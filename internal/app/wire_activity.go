@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -32,8 +31,6 @@ func wireActivity(a *App) module.Module {
 	return m
 }
 
-// errPortUnbound is the answer of a port looked up late when no module provides it.
-var errPortUnbound = errors.New("app: the port is not provided by any module")
 
 // lateConnectionLastUsed is ports.ConnectionLastUsed of the connections module, looked up at the call.
 type lateConnectionLastUsed struct{ a *App }
