@@ -28,6 +28,7 @@ var IgnoredColumns = map[string]bool{
 	"refresh_hash":                         true,
 	"previous_refresh_hash":                true,
 	"connection_pair_challenges.code":      true,
+	"sport_update_logs.duration_millis":    true, // how long a refused refresh took is the speed of the side
 	"flyway_schema_history.installed_on":   true,
 	"flyway_schema_history.execution_time": true,
 }
