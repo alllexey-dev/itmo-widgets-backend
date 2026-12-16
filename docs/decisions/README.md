@@ -16,3 +16,4 @@ so a number names one record across both. A changed decision gets a new record.
 - [0037 Reviews of sport coaches are trusted by the sport catalog](0037-sport-teacher-reviews.md) - accepted, amends 0010
 - [0038 AI rules for open Google Sheets through a host analyzer](0038-sheet-rules.md) - accepted, amends the app's 0014
 - [0040 Connections become a platform: a registry of client apps and grants](0040-client-platform.md) - accepted, Backend side of the app's 0040
+- [0046 Backend is rewritten in Go; the Kotlin code stays as a frozen reference](0046-go-rewrite.md) - accepted
