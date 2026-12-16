@@ -22,7 +22,7 @@ const (
 )
 
 // requireWellFormed rejects a malformed list before anything is written; with FLOW the list must contain flowID.
-func requireWellFormed(options *[]wire.LinkAudience, flowID *int64) error {
+func requireWellFormed(options *[]*wire.LinkAudience, flowID *int64) error {
 	if options == nil {
 		return nil
 	}
@@ -30,6 +30,10 @@ func requireWellFormed(options *[]wire.LinkAudience, flowID *int64) error {
 	seen := map[int64]bool{}
 	malformed := len(list) > maxFlowOptions
 	for _, o := range list {
+		if o == nil {
+			malformed = true
+			continue
+		}
 		seen[o.FlowID] = true
 		label := utf16Length(trimJava(o.Label))
 		if o.FlowID <= 0 || label < 1 || label > maxOptionLabel || o.TypeID < 0 || o.Depth < 1 || o.Depth > maxOptionDepth {
@@ -41,7 +45,7 @@ func requireWellFormed(options *[]wire.LinkAudience, flowID *int64) error {
 	}
 	if flowID != nil {
 		for _, o := range list {
-			if o.FlowID == *flowID {
+			if o != nil && o.FlowID == *flowID {
 				return nil
 			}
 		}
@@ -53,7 +57,7 @@ func requireWellFormed(options *[]wire.LinkAudience, flowID *int64) error {
 // encodeOptions is the stored form of options for a revision of userID's link: every option must be one of the user's
 // flows of the subject and period (otherwise `audience_unavailable`, as for the chosen flow), in the client's order.
 func (s *service) encodeOptions(ctx context.Context, userID uuid.UUID, subjectID int64, periodKey string,
-	options *[]wire.LinkAudience) ([]byte, error) {
+	options *[]*wire.LinkAudience) ([]byte, error) {
 	if options == nil {
 		return nil, nil
 	}

@@ -41,9 +41,17 @@ func (w *world) trySave(owner *ports.User, vis wire.LinkVisibility, o saveOpts) 
 	if o.id == uuid.Nil {
 		o.id = uuid.New()
 	}
+	var options *[]*wire.LinkAudience
+	if o.options != nil {
+		list := []*wire.LinkAudience{}
+		for _, a := range *o.options {
+			list = append(list, &a)
+		}
+		options = &list
+	}
 	return w.m.s.save(w.ctx(), owner.ID, o.id, wire.SaveSubjectLinkRequest{SubjectID: testSubject, SubjectName: "Предмет",
 		PeriodKey: o.period, Category: o.category, URL: o.url, Title: o.title, Visibility: vis, FlowID: o.flowID,
-		FlowOptions: o.options})
+		FlowOptions: options})
 }
 
 func (w *world) save(owner *ports.User, vis wire.LinkVisibility, o saveOpts) wire.SubjectLink {
@@ -997,4 +1005,15 @@ func TestLinksApprovalFlowRefusesAPrivateRevision(t *testing.T) {
 	wantCode(t, err, 400, "Only a FLOW or ALL link can be approved for a flow")
 	_, err = w.m.Target().OwnerID(w.ctx(), uuid.New())
 	wantCode(t, err, 404, "Link revision not found")
+}
+
+func TestLinksNullFlowOptionIsRefusedAsInvalidOptions(t *testing.T) {
+	w := newWorld(t)
+	author := w.practice(w.user(), 7002)
+	good := &wire.LinkAudience{FlowID: 7002, Label: "P3119", TypeID: 3, Depth: 1}
+	options := []*wire.LinkAudience{good, nil}
+	_, err := w.m.s.save(w.ctx(), author.ID, uuid.New(), wire.SaveSubjectLinkRequest{SubjectID: testSubject,
+		SubjectName: "Предмет", PeriodKey: testPeriod, Category: wire.LinkCategoryOther, URL: "https://example.org/x",
+		Visibility: wire.LinkVisibilityFlow, FlowID: ptr(int64(7002)), FlowOptions: &options})
+	wantCode(t, err, 400, "Invalid flow options")
 }

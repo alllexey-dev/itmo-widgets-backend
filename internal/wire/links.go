@@ -125,8 +125,8 @@ type SaveSubjectLinkRequest struct {
 	FlowID *int64 `json:"flowId"`
 	// FlowOptions are the `audiences` the client offered for this link, so a moderator may move a FLOW link to
 	// another of them or narrow an ALL link to one; optional, stored with a FLOW or ALL revision. With FLOW it
-	// contains FlowID.
-	FlowOptions *[]LinkAudience `json:"flowOptions"`
+	// contains FlowID. An element may be null on the wire, so the service refuses `[null]` as invalid options.
+	FlowOptions *[]*LinkAudience `json:"flowOptions"`
 }
 
 // PinSubjectLinkRequest: a null LinkID clears the pin of this subject and period.
