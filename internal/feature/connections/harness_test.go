@@ -376,3 +376,9 @@ func (f *fakePush) SendTyped(_ context.Context, user uuid.UUID, typ string, payl
 }
 
 func instant(t time.Time) jsonx.Instant { return jsonx.NewInstant(t) }
+
+func (u *dbUsers) ISUOf(ctx context.Context, id uuid.UUID) (int, error) {
+	var isu int
+	err := u.db.Q(ctx).QueryRow(ctx, "SELECT isu FROM users WHERE id = $1", id).Scan(&isu)
+	return isu, err
+}
