@@ -42,7 +42,7 @@ type job struct {
 }
 
 type run struct {
-	startedAt                                                time.Time
+	startedAt                                                  time.Time
 	ready, confirmed, insufficient, failed, deferred, analyses int
 }
 
