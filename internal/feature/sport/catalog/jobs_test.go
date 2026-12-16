@@ -584,3 +584,49 @@ func TestPlacesLimitsFailureKeepsThePass(t *testing.T) {
 		t.Fatalf("logs %q passes %q", h.logs.lines(), h.runs.called())
 	}
 }
+
+// Without a stored My ITMO credential the jobs that call it stay idle: no call, no FAILED log, no auth failure, no
+// error line; one INFO line says so, and one more when a token appears.
+func TestWithoutACredentialTheJobsAreIdleAndSaySoOnce(t *testing.T) {
+	h := newHarness(t)
+	h.myItmo.unconfigured = true
+	marker := h.lastLogID()
+	for range 2 {
+		h.run(h.s.refreshDictionaries)
+		h.run(h.s.refreshLessons)
+		h.run(h.s.processLimits)
+	}
+	if calls := h.myItmo.called(); len(calls) != 0 {
+		t.Fatalf("My ITMO calls %q", calls)
+	}
+	if got := h.logsAfter(marker); len(got) != 0 || len(h.runs.called()) != 0 {
+		t.Fatalf("logs %+v passes %q", got, h.runs.called())
+	}
+	if lines := h.logs.lines(); len(lines) != 1 || !strings.HasPrefix(lines[0], "INFO Sport catalog is idle") {
+		t.Fatalf("lines %q", lines)
+	}
+	h.myItmo.mu.Lock()
+	h.myItmo.unconfigured = false
+	h.myItmo.mu.Unlock()
+	h.schedule()
+	h.run(h.s.refreshLessons)
+	if lines := h.logs.lines(); len(lines) != 2 || lines[1] != "INFO Sport catalog resumes: a My ITMO credential is stored" {
+		t.Fatalf("lines %q", lines)
+	}
+	if got := h.logsAfter(marker); len(got) != 1 || got[0].Outcome != "SUCCESS" {
+		t.Fatalf("logs %+v", got)
+	}
+}
+
+// A My ITMO failure is logged by its message (reason, never a body), not by its Go type.
+func TestAnUpstreamFailureIsLoggedByItsMessage(t *testing.T) {
+	h := newHarness(t)
+	h.myItmo.slots = func() (ports.MyItmoResult[[]*ports.MyItmoTimeSlot], error) {
+		return failure[[]*ports.MyItmoTimeSlot](wire.MyItmoFailureKindAuth, ports.MyItmoFailureCredentialRefresh)
+	}
+	h.run(h.s.refreshDictionaries)
+	want := "ERROR Sport dictionaries failed: Sport upstream request failed: CREDENTIAL_REFRESH_FAILED"
+	if lines := h.logs.lines(); len(lines) != 1 || lines[0] != want {
+		t.Fatalf("lines %q", lines)
+	}
+}

@@ -123,6 +123,11 @@ type MyItmo interface {
 	SportSignLimits(ctx context.Context) (MyItmoResult[map[int64]MyItmoSportSignLimit], error)
 	// Personality is the directory entry of isu, the name only, within a three-second deadline.
 	Personality(ctx context.Context, isu int) (MyItmoResult[MyItmoPersonality], error)
+	// Configured tells whether the technical credential has a refresh token stored (after seeding it from
+	// MY_ITMO_REFRESH_TOKEN), so a call can be attempted at all. Without one every call fails with AUTH; a job asks
+	// first and stays idle instead of logging that failure on every run. An admin may store a token at any time, so
+	// the answer is read again on every call. Own tx (read).
+	Configured(ctx context.Context) (bool, error)
 }
 
 // MyItmoAuthFailures records that My ITMO rejected the technical credential.

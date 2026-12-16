@@ -178,13 +178,55 @@ func failureCategory(err error) wire.SportUpdateErrorCategory {
 // safely logs a failed step of a job by a safe description only (Kotlin SportUpdateService.safely).
 func (s *service) safely(operation string, err error) {
 	if err != nil {
-		s.log.Error(fmt.Sprintf("Sport %s failed: %s", operation, apierr.Describe(err)))
+		s.log.Error(fmt.Sprintf("Sport %s failed: %s", operation, describe(err)))
 	}
+}
+
+// describe is a safe description of a job's error: the message of a My ITMO failure (its reason and status, never a
+// body), the type and SQL state of anything else.
+func describe(err error) string {
+	var up *upstreamFailure
+	if errors.As(err, &up) {
+		return up.Error()
+	}
+	return apierr.Describe(err)
+}
+
+const (
+	credentialUnknown int32 = iota
+	credentialStored
+	credentialMissing
+)
+
+// configured tells whether My ITMO can be called at all. Without a stored refresh token the jobs that call it stay
+// idle: Kotlin failed every run with AUTH and logged it; a single host without the credential is a normal state,
+// said once when it is seen and once when a token appears.
+func (s *service) configured(ctx context.Context) (bool, error) {
+	ok, err := s.myItmo.Configured(ctx)
+	if err != nil {
+		return false, err
+	}
+	state := credentialMissing
+	if ok {
+		state = credentialStored
+	}
+	if prev := s.credential.Swap(state); prev != state {
+		switch {
+		case state == credentialMissing:
+			s.log.Info("Sport catalog is idle: no My ITMO credential is stored (MY_ITMO_REFRESH_TOKEN, or replace it on the admin page)")
+		case prev == credentialMissing:
+			s.log.Info("Sport catalog resumes: a My ITMO credential is stored")
+		}
+	}
+	return ok, nil
 }
 
 // refreshDictionaries is J1: the time slots, then the filters; a failed answer applies nothing of its own.
 func (s *service) refreshDictionaries(ctx context.Context) error {
 	err := func() error {
+		if ok, err := s.configured(ctx); err != nil || !ok {
+			return err
+		}
 		if err := s.mayAct(ctx); err != nil {
 			return err
 		}
@@ -217,7 +259,13 @@ func (s *service) refreshDictionaries(ctx context.Context) error {
 func (s *service) refreshLessons(ctx context.Context) error {
 	started := time.Now()
 	received := 0
+	idle := false
 	result, err := func() (updateResult, error) {
+		ok, err := s.configured(ctx)
+		if err != nil || !ok {
+			idle = !ok
+			return updateResult{}, err
+		}
 		if err := s.mayAct(ctx); err != nil {
 			return updateResult{}, err
 		}
@@ -236,6 +284,9 @@ func (s *service) refreshLessons(ctx context.Context) error {
 		s.recordRefreshFailure(ctx, err, started, received)
 		return nil
 	}
+	if idle {
+		return nil
+	}
 	// Sections first: an occurrence opened by this refresh is queued, then reconciled in the same pass.
 	if err := s.mayAct(ctx); err != nil {
 		return err
@@ -250,7 +301,7 @@ func (s *service) refreshLessons(ctx context.Context) error {
 
 func (s *service) recordRefreshFailure(ctx context.Context, err error, started time.Time, received int) {
 	category := failureCategory(err)
-	s.log.Error(fmt.Sprintf("Sport catalog failed category=%s: %s", category, apierr.Describe(err)))
+	s.log.Error(fmt.Sprintf("Sport catalog failed category=%s: %s", category, describe(err)))
 	if logErr := s.recordFailure(ctx, elapsedMillis(started), received, category); logErr != nil {
 		s.log.Error(fmt.Sprintf("Sport failure log unavailable category=%s: %s", category, apierr.Describe(logErr)))
 	}
@@ -271,6 +322,9 @@ func autoPhase(t time.Time) bool { return t.In(clock.Moscow).Minute()%2 == 1 }
 func (s *service) processLimits(ctx context.Context) error {
 	tick := s.clock.Now()
 	err := func() error {
+		if ok, err := s.configured(ctx); err != nil || !ok {
+			return err
+		}
 		if err := s.mayAct(ctx); err != nil {
 			return err
 		}

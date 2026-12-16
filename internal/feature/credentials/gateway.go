@@ -159,6 +159,12 @@ func (g *Gateway) attempt(ctx, callCtx context.Context, fetch fetchFunc, read fu
 	return nil, nil
 }
 
+// Configured tells whether a refresh token is stored, seeding it first.
+func (g *Gateway) Configured(ctx context.Context) (bool, error) {
+	s, err := g.tokens.session(ctx)
+	return s != nil, err
+}
+
 // SportTimeSlots is GET api/sport/time_slots.
 func (g *Gateway) SportTimeSlots(ctx context.Context) (ports.MyItmoResult[[]*ports.MyItmoTimeSlot], error) {
 	return call(ctx, g, opSportTimeSlots, 0, g.get("api/sport/time_slots", ""), func(raw json.RawMessage) ([]*ports.MyItmoTimeSlot, error) {
