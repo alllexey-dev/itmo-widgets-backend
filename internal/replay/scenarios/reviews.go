@@ -50,7 +50,9 @@ func init() {
 	)
 }
 
-func revPath(isu int, rest string) string { return fmt.Sprintf("/api/teachers/%d/reviews%s", isu, rest) }
+func revPath(isu int, rest string) string {
+	return fmt.Sprintf("/api/teachers/%d/reviews%s", isu, rest)
+}
 
 func revOwnReview(s *replay.S) {
 	a, b, v := s.User(isuRevAuthor), s.User(isuRevSecond), s.User(isuRevViewer)
