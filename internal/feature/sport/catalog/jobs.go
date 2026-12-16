@@ -278,7 +278,12 @@ func (s *service) processLimits(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		s.safely("places limits", s.recordPlaces(ctx, limits))
+		if err := s.recordPlaces(ctx, limits); err != nil {
+			if stopped(ctx, err) {
+				return err
+			}
+			s.safely("places limits", err)
+		}
 		available := make(map[int64]int64, len(limits))
 		for id, l := range limits {
 			available[id] = int64(l.Available)
