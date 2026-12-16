@@ -11,7 +11,7 @@ feature.
 
 A link belongs to one owner and one `(subjectId, periodKey)`. The period key is
 `YYYY-S`: `YYYY` is the start of the academic year, `S` is 1 for
-September–January and 2 for February–August (`AcademicPeriods.periodKey`).
+September–January and 2 for February–August (`periodKey` in `internal/feature/schedule`).
 The subject and period of a link never change; `subjectName` (1–200 characters)
 is display text the owner may update.
 
@@ -25,7 +25,7 @@ is display text the owner may update.
 
 A chat is an ordinary link with category `CHAT`; clients show it separately.
 Enum values are exact name strings: numbers, unknown names and missing fields
-are HTTP 400 before any service code runs.
+are HTTP 400 before any feature code runs.
 
 ## Audiences and flow membership
 
@@ -37,9 +37,9 @@ group; a link for `3` reaches everybody with the lecture flow. The depth of a
 flow is the number of parts of the trailing number of its name (`3` is 1,
 `3.2` is 2, `3.2.1` is 3; a name without a number is 1).
 
-The author's flows come from `FlowMembership` (`flowsOf`, `isMember`), whose
-implementation `ScheduleFlowMembership` reads the schedule the user uploaded:
-`LessonService.syncLessons` records each lesson's flow in `schedule_flows`,
+The author's flows come from `ports.FlowMembership` (`FlowsOf`, `IsMember`),
+which the schedule module implements from the schedule the user uploaded: its
+schedule sync records each lesson's flow in `schedule_flows`,
 and the rows stay after the lessons are removed. A modified client can upload
 any flow, so the schedule only picks audiences and the flows to check; reading
 a `FLOW` link needs ISU (below).
@@ -51,7 +51,7 @@ the message `audience_unavailable`, and nothing is saved. `FLOW` without a
 and every revision store the flow. Another viewer sees a `FLOW` link when the
 approved revision's flow is among the viewer's schedule flows of the link's
 subject and period **and** ISU lists the viewer among the flow's members
-(`FlowReaders`, schedule flow ids are ISU potok ids), so a flow link that is
+(`ports.IsuFlowMembers`, schedule flow ids are ISU potok ids), so a flow link that is
 being widened to everybody stays visible to its flow until the review. The owner
 always sees their own links. The member list is the ISU cache of
 [ISU verification](../ops/isu-verification.md#flow-link-readers): an unknown
@@ -71,7 +71,7 @@ With it, before anything is written:
   after trimming, a negative `typeId`, a `depth` outside 1-10, a null entry;
   with `FLOW` the chosen `flowId` must be in the list;
 - when the save creates a revision, every entry must be one of the author's
-  flows of the subject and period (`FlowMembership.flowsOf`), otherwise 400
+  flows of the subject and period (`FlowMembership.FlowsOf`), otherwise 400
   `audience_unavailable` and nothing is saved.
 
 A `FLOW` or `ALL` revision stores the list as `flow_options` (jsonb) with
@@ -102,7 +102,7 @@ uploaded, so a self-declared flow must not reach its members unreviewed. A
 pending `FLOW` revision is also queued for the
 [ISU check](../ops/isu-verification.md#flow-links): when ISU lists the author
 among the members of the flow and the flow has at most
-`itmowidgets.isu.flow-link-max-members` (default 50) members, the revision
+50 members (a fixed value in `internal/platform/config`), the revision
 becomes `APPROVED` and its case is resolved by an `APPROVE` decision with
 `actor=POLICY`, no moderator and a note with the flow size. In every other case
 it waits for a moderator; ISU never rejects, and a case a moderator already
@@ -211,8 +211,8 @@ optional fields are serialized as `null`.
 
 ## Moderation
 
-Case targets are revisions (`targetType = SUBJECT_RESOURCE`). `SubjectLinkService`
-implements `ModerationTarget`; reports, roles, cases, settings, decisions and
+Case targets are revisions (`targetType = SUBJECT_RESOURCE`). The links module
+implements `ports.ModerationTarget` (`internal/feature/links/target.go`); reports, roles, cases, settings, decisions and
 restrictions are the shared machinery and know nothing about links.
 
 | Action | Effect on the revision's link |
@@ -221,7 +221,7 @@ restrictions are the shared machinery and know nothing about links.
 | `REJECT` | a pending or approved revision is rejected; others fall back to the previous approved content, if any |
 | `HIDE` / `RESTORE` | sets / clears `hidden_at`; a hidden link is shown to nobody but its owner (`HIDDEN`) |
 | `DISMISS` | dismisses the revision's active reports |
-| `RESTRICT_USER` | restricts the author (handled by `ModerationService`) |
+| `RESTRICT_USER` | restricts the author (handled by the moderation module) |
 | `HIDE_ALL_BY_USER` | hides every published link of the author and rejects their pending revisions; private links stay; the initiating case stays open, other cases of rejected revisions are withdrawn and name the decision (`withdrawn_by_decision`) |
 
 `ModerationDecisionRequest.flowId` is only valid with `APPROVE` of a `FLOW`
@@ -298,7 +298,7 @@ the type lock, and updates clear the cache when the transaction completes.
 
 ## URL policy
 
-`ResourceUrlPolicy` is syntax only and accepts any HTTPS host. It rejects other
+The URL policy (`internal/feature/links/urlpolicy.go`) is syntax only and accepts any HTTPS host. It rejects other
 schemes, user info, ports other than 443, whitespace and control characters, and
 input or ASCII forms over 2000 characters. Internationalized hosts are converted
 to Punycode.
@@ -340,16 +340,15 @@ taken before it from their revision.
 
 ## Tests
 
-`SubjectLinkServiceTest` covers visibility by nested flows, flow options,
-approving for another flow and narrowing a public link to a flow with their
-undo, premoderation,
+In `internal/feature/links`, `service_test.go` covers visibility by nested
+flows, flow options, approving for another flow and narrowing a public link to
+a flow with their undo, premoderation,
 edits under review, hiding, duplicates, previous periods, restrictions, limits,
-votes, pins, deletion and author-wide hiding on PostgreSQL.
-`SubjectLinkControllerSecurityTest` pins anonymous denial and the exact JSON
-keys; `ResourceUrlPolicyTest` the URL syntax; `ModerationServiceTest`,
-`ModerationReportServiceTest`, `ModerationSettingsServiceTest`,
-`RestrictionServiceTest` and `ModerationControllerSecurityTest` the shared
-machinery; `ModerationRevertTest` and `ModerationRevertConcurrencyTest` undoing
-decisions on links and reviews against PostgreSQL. `V4SubjectLinksTest`, `SubjectLinkPersistenceTest`,
-`CommunityModerationPersistenceTest`, `V37LinkFlowOptionsTest` and
-`ScheduleFlowMembershipTest` cover the schema, cascades, concurrent reports and flow recording.
+votes, pins, deletion and author-wide hiding on PostgreSQL;
+`security_test.go` pins anonymous denial and the exact JSON
+keys; `urlpolicy_test.go` the URL syntax; `store_test.go` the queries and
+cascades. In `internal/feature/moderation`, `service_test.go`,
+`reports_test.go` (concurrent reports included), `settings_test.go`,
+`restrictions_test.go` and `http_test.go` cover the shared machinery and
+`revert_test.go` undoing decisions against PostgreSQL;
+`internal/feature/schedule/flows_test.go` covers flow recording.

@@ -109,9 +109,8 @@ remove and idempotent retries produce nothing. Delivery is described in
 
 ## Tests
 
-`FriendServiceTest` (transition matrix, retries, self and unknown users, lock
-order), `UserControllerTest` (routes, lookup validation, anonymous denial,
-removed legacy routes, `requestedAt` per state and after a request is sent
-again), `FriendshipPersistenceTest` (real concurrency and
-capability revocation on PostgreSQL), `PostgreSqlMigrationTest` (V2 conversion
-of legacy rows and constraints).
+`internal/feature/social`: `service_test.go` (transition matrix, retries, self
+and unknown users, lock order, real concurrency on PostgreSQL) and
+`http_test.go` (routes, anonymous denial); `internal/feature/users/http_test.go`
+(lookup validation, removed legacy routes, `requestedAt` per state and after a
+request is sent again).

@@ -5,23 +5,23 @@ Backend keeps the secrets of external services in one table,
 account's tokens, used for the sport catalog and the teacher names of the web
 admin, the ISU `KEYCLOAK_IDENTITY` cookie of the
 [ISU verification](isu-verification.md) and the Gemini API key of the
-[AI summaries](ai-summaries.md). `ServiceCredentialStore` is the only
-reader and writer. An admin sees everything about a value except the value
+[AI summaries](ai-summaries.md). The credentials store
+(`internal/feature/credentials/store.go`) is the only reader and writer. An admin sees everything about a value except the value
 itself and replaces values through one audited admin API.
 
 ## Table
 
-One row per secret; the key is the name of `ServiceCredential`. V8 creates the
+One row per secret; the key is the name of `wire.ServiceCredential`. V8 creates the
 first four rows and V10 (`V10__teacher_summaries.sql`) the `GEMINI_API_KEY`
 row, so a row always exists.
 
-| Key | Kind | Replaceable by an admin | Seed variable (property) | «Expires soon» window |
+| Key | Kind | Replaceable by an admin | Seed variable | «Expires soon» window |
 |---|---|---|---|---|
-| `MY_ITMO_REFRESH_TOKEN` | `REFRESH_TOKEN` | yes | `MY_ITMO_REFRESH_TOKEN` (`itmowidgets.my-itmo.refresh-token`) | 1 day |
+| `MY_ITMO_REFRESH_TOKEN` | `REFRESH_TOKEN` | yes | `MY_ITMO_REFRESH_TOKEN` | 1 day |
 | `MY_ITMO_ACCESS_TOKEN` | `ACCESS_TOKEN` | no | — | — |
 | `MY_ITMO_ID_TOKEN` | `ID_TOKEN` | no | — | — |
-| `ISU_KEYCLOAK_IDENTITY` | `COOKIE` | yes | `ISU_KEYCLOAK_IDENTITY` (`itmowidgets.isu.keycloak-identity`) | 14 days |
-| `GEMINI_API_KEY` | `API_KEY` | yes | `GEMINI_API_KEY` (`itmowidgets.ai-summary.api-key`) | — |
+| `ISU_KEYCLOAK_IDENTITY` | `COOKIE` | yes | `ISU_KEYCLOAK_IDENTITY` | 14 days |
+| `GEMINI_API_KEY` | `API_KEY` | yes | `GEMINI_API_KEY` | — |
 
 | Column | Meaning |
 |---|---|
@@ -37,18 +37,19 @@ The access and ID tokens are issued by a refresh with the refresh token. An
 admin sees their state but cannot replace them; replacing the refresh token
 clears both, and the next My ITMO request refreshes all three.
 
-Every call of the store runs in its own short transaction (`REQUIRES_NEW`),
+Every call of the store runs in its own short transaction (`InNewTx`),
 independently of the caller's transaction, so a rotated token is committed
 before the caller continues and never lost to the caller's rollback. No entity
 or lock outlives a call. Missing or invalid credentials degrade the features
 that need them (sport refresh, teacher names, the ISU check) without stopping
-HTTP. `toString()` of every class holding a value hides it; values never reach
+HTTP. The text form (`String`) of every type holding a value hides it; values never reach
 a log, an exception message, the audit or an HTTP response.
 
 ## Seeds
 
-The environment variables above are seeds only. At startup the store writes a
-trimmed seed only into a row without a value (`MISSING`): on an empty database
+The environment variables above are seeds only. Before the first use of a
+credential (the first My ITMO token read, the first ISU or AI summary run of
+the process) the store writes a trimmed seed only into a row without a value (`MISSING`): on an empty database
 or where V8 copied nothing. A stored value always wins, so a stale seed in
 `.env` is harmless. A seeded row is `UNKNOWN` with source `SEED`; the refresh
 token gets an assumed 30-day expiry so that the My ITMO client tries a refresh,
@@ -66,16 +67,18 @@ docker compose --env-file .env -f compose.yaml up -d backend
 
 ## Rotation and statuses
 
-- **My ITMO.** The client is MyItmoApi 2.x (`my-itmo-api`); `MyItmoService`
-  is its `TokenStorage`: a read is one snapshot of the three rows, a write is
-  one rotation. Before every request `MyItmoApiGateway` lets the client refresh
-  an access token that is missing (seeded or replaced refresh token), expired or
+- **My ITMO.** The client (`internal/feature/credentials`) speaks the
+  endpoints of MyItmoApi 2.5.1; its token manager (`tokens.go`) reads one
+  snapshot of the three rows and writes one rotation. Before every request the
+  gateway (`gateway.go`) refreshes an access token that is missing (seeded or replaced refresh token), expired or
   expires within 30 seconds. Every token refresh stores the access, ID and
   refresh token together (`ROTATION`), marks the rows `OK`, sets `last_used_at`
   and `last_renewed_at` of the refresh token and clears its `last_error`. The
   refresh token's expiry is `refresh_expires_in` of the answer (720 hours
   observed); a refresh token with an unknown or past expiry is not sent. A
-  failed refresh, rejected by ITMO.ID or not answered, writes nothing: the
+  rotation runs under a PostgreSQL advisory lock per credential, so two
+  processes never spend one refresh token, and is stored only while the row
+  still holds the token it started from. A failed refresh, rejected by ITMO.ID or not answered, writes nothing: the
   stored refresh token stays. When the sport catalog refresh fails with the
   category `AUTH` (a rejected refresh, or 401/403 from My ITMO), the refresh
   token becomes `FAILED` with `last_error = AUTH sport`. Nothing sets `EXPIRED`
@@ -136,10 +139,9 @@ FROM service_credentials ORDER BY key;
 
 ## Tests
 
-`ServiceCredentialStorePersistenceTest` covers the independent transactions of
-the My ITMO client's `TokenStorage` and refreshes, seeds, concurrent rotations, statuses, failures,
-replacements with the audit. `V8ServiceCredentialsTest` checks the V8 copy, the
-preserved old table and the constraints, `V12DropMyItmoStorageTest` the drop, `V10TeacherSummariesTest` the V10 row; `BackendStartupTest` the seed at startup;
-`MyItmoApiGatewayTest` the refresh before a request, the failed refresh that
-writes nothing and the failure classes; `AdminCredentialsServiceTest` and
-`AdminApiSecurityTest` the admin API.
+In `internal/feature/credentials`, `store_test.go` covers the independent
+transactions of the token storage and refreshes, seeds, concurrent rotations,
+statuses, failures, replacements with the audit; `gateway_test.go` the refresh
+before a request, the failed refresh that writes nothing, two processes
+rotating once and the failure classes; `guard_test.go` the ISU cookie
+rotation under the lock. `internal/feature/admin/ops` tests the admin API.

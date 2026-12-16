@@ -236,7 +236,7 @@ fresh `TeacherReviewsResponse` of the review's teacher for the caller, except
 
 | Condition | HTTP | Error code |
 |---|---|---|
-| Anonymous caller | 401 | `unauthorized`, from Spring Security before the service |
+| Anonymous caller | 401 | `unauthorized`, from the security chain before the handler |
 | `GET` (reviews, hints)/`DELETE` with `isu <= 0`, `PUT` outside `100000..9999999` or of oneself | 400 | `invalid_request_data` |
 | `summary-levels` with more than 50 distinct numbers or one outside `100000..9999999` | 400 | `invalid_request_data` |
 | `summary-levels` without `isu` or with a nonnumeric one | 400 | `invalid_request` |
@@ -288,7 +288,7 @@ from this Backend.
 ## Moderation
 
 Case targets are revisions (`targetType = TEACHER_REVIEW`).
-`TeacherReviewService` implements `ModerationTarget`; reports, cases, settings,
+The reviews module implements `ports.ModerationTarget` (`internal/feature/reviews/target.go`); reports, cases, settings,
 decisions and restrictions are the shared machinery of
 [subject links](subject-links.md#moderation).
 
@@ -298,7 +298,7 @@ decisions and restrictions are the shared machinery of
 | `REJECT` | a pending or approved revision is rejected; others fall back to the previous approved content, if any |
 | `HIDE` / `RESTORE` | sets / clears `hidden_at`; a hidden review is shown to nobody but its author (`HIDDEN`) |
 | `DISMISS` | dismisses the revision's active reports |
-| `RESTRICT_USER` | restricts the author (handled by `ModerationService`); the web admin suggests `WRITE_REVIEWS` |
+| `RESTRICT_USER` | restricts the author (handled by the moderation module); the web admin suggests `WRITE_REVIEWS` |
 | `HIDE_ALL_BY_USER` | hides every published review of the author and rejects their pending revisions; the initiating case stays open, other cases of rejected revisions are withdrawn and name the decision (`withdrawn_by_decision`) |
 
 A new revision opens a `SUBMISSION` case; there is no automatic approval.
@@ -314,7 +314,7 @@ A moderator's `APPROVE`, `REJECT`, `HIDE`, `RESTORE` or `DISMISS` can be
 [undone](admin.md#undo-a-decision) for 10 minutes, as for
 [links](subject-links.md#moderation): the decision records the revision's
 status, `decidedAt` and note and the review's `hidden_at` and `updated_at`, and
-`TeacherReviewService.revert` writes them back. A new revision moves
+the reviews target's `Revert` writes them back. A new revision moves
 `updated_at` and opens a case, so an edit since the decision refuses the
 revert; an anonymity switch or new flows do not.
 
@@ -339,17 +339,17 @@ verifies the existing reviews of coaches.
 
 ## Tests
 
-`TeacherReviewServiceTest` covers the lists, anonymity, statuses, premoderation,
-coach verification, editor hints,
+In `internal/feature/reviews`, `service_test.go` covers the lists, anonymity,
+statuses, premoderation, coach verification, editor hints,
 edits under review, anonymity switches, limits, restrictions, votes on both
-kinds, reports, deletion and author-wide hiding on PostgreSQL; `ModerationRevertTest`
+kinds, reports, deletion and author-wide hiding on PostgreSQL; `target_test.go`
 undoing decisions on reviews.
-`TeacherReviewControllerSecurityTest` pins anonymous denial, the web-request
+`http_test.go` pins anonymous denial, the web-request
 header, strict `anonymous`, error mapping and the exact JSON keys, and that an
 anonymous author is never named, as well as the `summary` and `summary-levels`
-keys and errors. `TeacherSummaryViewsTest` covers which summaries and levels are
-shown. `ReviewOrderTest` covers `RANKED`;
-`TeacherReviewPersistenceTest` and `ExternalTeacherReviewPersistenceTest` the
-schema, cascades, active-row filtering and that only academic pairs make a
-teacher known; `ModerationReportServiceTest` the
+keys and errors. `internal/feature/reviews/summary/views_test.go` covers which
+summaries and levels are shown. `order_test.go` covers `RANKED`;
+`store_test.go` the queries and active-row filtering;
+`internal/feature/schedule/flows_test.go` that only academic pairs make a
+teacher known; `internal/feature/moderation/reports_test.go` the
 review report reasons.

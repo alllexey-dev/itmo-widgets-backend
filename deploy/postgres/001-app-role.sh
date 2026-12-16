@@ -8,7 +8,7 @@ if [ "$DB_USER" = "$POSTGRES_USER" ]; then
     exit 1
 fi
 
-# Bootstrap only the role and its schema permissions. Flyway owns all app tables.
+# Bootstrap only the role and its schema permissions. The migrations own all app tables.
 # psql reads passwords from its environment, not shell-expanded SQL or argv.
 psql --no-psqlrc --set=ON_ERROR_STOP=1 \
     --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<'SQL'

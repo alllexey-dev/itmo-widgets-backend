@@ -97,7 +97,7 @@ Enforcement points:
 `user_settings.user_id` is both the primary key and a foreign key to `users.id`;
 deleting a user deletes the settings, never the reverse. The persisted choices
 are the required `VARCHAR(16)` columns `schedule_visibility` and
-`sport_visibility`, defaulting to `FRIENDS` in SQL and Kotlin. V3 adds
+`sport_visibility`, defaulting to `FRIENDS` in SQL and in Backend's code. V3 adds
 `friends_visibility`, defaulting to `ALL`, with a required enum check. V43 adds
 the nullable `birthday_visibility` (`FRIENDS` or `NOBODY` by a check, no
 default) and `users.birthday`, a nullable `varchar(5)` checked to be `MM-DD`.
@@ -131,7 +131,7 @@ three device-clock instants, the FCM priorities, the install id, platform and
 app version)
 ([attempt reports](sport-automation.md#attempt-reports)). They are technical
 logs for diagnosing bookings: no API shows them, they are deleted 30 days after
-the reservation (`itmowidgets.retention.sport-attempt-days`) and with the
+the reservation (`SPORT_ATTEMPT_RETENTION_DAYS`) and with the
 account.
 
 ### ITMO.ID session ids
@@ -171,27 +171,28 @@ addresses, labels and times of ITMO.ID sessions stay on the phone.
   request no longer creates a user.
 - Only an access token authenticates: a token whose `typ` is not `Bearer`
   (an ITMO.ID ID token of the same user, for example) is an invalid token (401).
-- The token's client (`azp`) is checked against `id.itmo.allowed-clients`:
+- The token's client (`azp`) is checked against the allowed clients
+  (`ItmoID.AllowedClients`, a fixed value in `internal/platform/config`):
   `student-personal-cabinet`, the MyITMO client the app signs in with (MyItmoApi
-  `MyItmoConfiguration.DEFAULT`). With `id.itmo.azp-mode=enforce`, the shipped
+  `MyItmoConfiguration.DEFAULT`). In enforce mode (`ItmoID.Enforce`), the shipped
   setting since 2026-10-20, any other client or a token without `azp` is an
   invalid token (401), on admin and moderation routes too. Backend logs one INFO
   line per hour with the clients seen since the last one,
   `azp counts: {student-personal-cabinet: 12}` (client ids and counts only;
   `(none)` for a token without `azp`), readable with
   `ssh alllexey.dev platform logs <stack>`.
-- `id.itmo.azp-mode=log` accepts every client and only counts it. A new client
+- Log mode (`ItmoID.Enforce` false) accepts every client and only counts it. A new client
   (a web sign-in through ITMO.ID, for example) joins the list before it ships.
 
 ## Account deletion
 
 - `DELETE /api/users/me` deletes the caller's account with
-  `AccountDeletionService` ([runbook](../ops/account-deletion.md)) and returns
+  the account deletion of `internal/feature/users` ([runbook](../ops/account-deletion.md)) and returns
   `ApiResponse<String>`. Published links and reviews move to the
   deleted-user placeholder; one `admin_audit` row
   `ACCOUNT_DELETED` records it. Fixture `deleteMyAccount`.
-- It takes only a recent sign-in, at most `itmowidgets.account.recent-auth`
-  (`ACCOUNT_RECENT_AUTH`, default `10m`) old: a bearer whose ITMO.ID
+- It takes only a recent sign-in, at most `ACCOUNT_RECENT_AUTH`
+  (default `10m`) old: a bearer whose ITMO.ID
   `auth_time` claim is that recent, or a web connection approved on the phone
   that recently. Anything older, or a bearer without `auth_time`,
   gets 403 `recent_sign_in_required`; an anonymous request gets 401

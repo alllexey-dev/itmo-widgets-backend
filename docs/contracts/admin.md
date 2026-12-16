@@ -178,7 +178,7 @@ is 400 `invalid_request_data`.
   own content (a decision an admin took about it, or one they took themselves
   as an admin before losing the role).
 - **When**: until `revertibleUntil`, the decision's `createdAt` plus
-  `itmowidgets.moderation.revert-window` (10 minutes); the last instant still
+  the revert window (10 minutes, a fixed value in `internal/platform/config`); the last instant still
   counts.
 - **What**: the latest decision of the case, when it is `APPROVE`, `REJECT`,
   `HIDE`, `RESTORE` or `DISMISS` by a moderator. Not `RESTRICT_USER` (revoke the

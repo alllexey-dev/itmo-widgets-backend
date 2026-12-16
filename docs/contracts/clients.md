@@ -37,7 +37,8 @@ make a build custom. A custom client counts under its `base` (its `version` with
 
 ## What is recorded
 
-`ClientActivityFilter` runs after the security chain on `/api/*`. The
+The clients module's recording hook (`internal/feature/clients/hook.go`) runs
+after the security chain on `/api/*`. The
 credential picks the instance and, for a connection, the kind:
 
 | Credential | Instance | Recorded from |
@@ -80,10 +81,10 @@ The figures above count clients; `feature/activity` counts people.
   and their connections' last use (`connections.last_used_at`): the
   `lastSeen` of `AdminUserDetail`. A user of Android 2.2 or older, which sends
   neither `X-Client` nor `X-App-Version`, is seen only when its device
-  registers. `UserLastSeen` is the one place that defines it; each part comes
-  from the service of the feature that records it.
-- **Activity weeks**: `ActiveWeekFilter` runs after the security chain on
-  `/api/*`, next to `ClientActivityFilter`, and records the Europe/Moscow
+  registers. `UserLastSeen` (`internal/feature/activity`) is the one place
+  that defines it; each part comes from the feature that records it.
+- **Activity weeks**: the activity module's recording hook runs after the
+  security chain on `/api/*`, next to the clients hook, and records the Europe/Moscow
   calendar week (Monday to Sunday) of every authenticated request, whatever
   the credential and whether or not the client sends `X-Client`. A request
   the chain rejects (401, 403, 429) is not recorded. The recorder keeps the
@@ -121,7 +122,7 @@ The figures above count clients; `feature/activity` counts people.
   week), one element per finished week with no upper limit, null for a week
   before the first week in `stats_user_active_weeks`.
 - A cohort is the accounts registered in its week as the users feature counts
-  accounts (`UserStatistics`): the placeholder that keeps a deleted account's
+  accounts (`ports.UserAccounts`): the placeholder that keeps a deleted account's
   published content is none, so a deleted account leaves its cohort and is
   never active again.
 

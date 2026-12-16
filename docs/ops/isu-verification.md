@@ -13,7 +13,7 @@ names, groups and photos are never read or stored.
 ## Session
 
 - **Login.** `GET https://isu.ifmo.ru/pls/apex/f?p=2143:1` with a browser user
-  agent, the cookie put into a `CookieManager` for
+  agent, the cookie put into a cookie jar for
   `https://id.itmo.ru/auth/realms/itmo/`, and redirects followed by hand (at
   most 10). The APEX session number is the third part of
   `f?p=2143:<page>:<session>` in the final URL.
@@ -89,8 +89,8 @@ With link premoderation on, a new pending `FLOW` revision of a
 [subject link](../contracts/subject-links.md) is due for the ISU check at once
 (`subject_link_revisions.isu_check_due_at`). The check reads the members of the
 revision's flow F on today's date (cached 1 day, shared with reviews). When the
-author R is among them and F has at most `itmowidgets.isu.flow-link-max-members`
-members, the revision is approved: its open `SUBMISSION` case is resolved with
+author R is among them and F has at most 50 members (`ISU.FlowLinkMaxMembers`,
+a fixed value in `internal/platform/config`), the revision is approved: its open `SUBMISSION` case is resolved with
 an `APPROVE` decision by `actor=POLICY` and the note
 `ISU check: the author is in flow <F> of <n> members`. When R is not a member,
 F is larger, or ISU lists no members (an unknown flow), the check ends and the
@@ -101,12 +101,12 @@ decided first) or the link is hidden. `0` turns the approval off.
 ## Flow link readers
 
 A viewer other than the owner reads a `FLOW` link only when ISU lists them among
-the members of its flow (`FlowReaders`, checked after the viewer's own schedule
+the members of its flow (`ports.IsuFlowMembers`, `internal/feature/reviews/isu/readers.go`, checked after the viewer's own schedule
 has that flow). The read uses the same member cache. When the flow has no list
 or one older than a day, the read queues the flow in memory, at most once per
 30 minutes a flow, and starts a run; a list up to two days old (the purge below
 keeps no older one) still answers. Without one, every read of the flow waits up
-to five seconds (`FlowReaders.FIRST_READ_WAIT`) for the queued fetch and
+to five seconds (`FirstReadWait`) for the queued fetch and
 answers from the fetched list; a failed or slower fetch answers no. A run
 fetches the queued flows after the reviews and link checks, each once; a failed
 request is dropped until the next read, and without a session the whole queue
@@ -115,15 +115,15 @@ is dropped.
 ## Queue and runs
 
 Due reviews are `PENDING` rows with `verification_due_at <= now`, oldest first,
-in batches of 20. Runs execute one at a time on the single-thread
-`isuExecutor`, outside database transactions; a start while a run is going is
+in batches of 20. Runs execute one at a time as the job `isu.verification`
+on the active instance, outside database transactions; a start while a run is going is
 dropped, and the run rereads the queue before it ends. After the reviews a run
 checks due flow link revisions (`PENDING` with `isu_check_due_at <= now`) the
 same way, in batches of 20, then the flows [link readers](#flow-link-readers)
 wait for. A run starts after a save of a review or a flow link
-commits, when a read queues a flow, after the cookie is replaced, at startup, and every 5 minutes (first
-one minute after startup). Between two ISU requests there is a pause of
-`itmowidgets.isu.request-delay` (2 s). Every queue update is conditional on the
+commits, when a read queues a flow, after the cookie is replaced, and every 5 minutes (first
+one minute after the start). Between two ISU requests there is a pause of
+2 s (`ISU.RequestDelay`). Every queue update is conditional on the
 `verification_due_at` the run read, so a save by the author meanwhile is never
 overwritten, and a run checks one due time of a review only once.
 
@@ -148,15 +148,18 @@ log line):
 
 ## Settings
 
-| Property | Environment override | Default |
+Read by `internal/platform/config`; a setting without an environment variable
+is a fixed value there.
+
+| Setting | Environment | Default |
 |---|---|---|
-| `itmowidgets.isu.keycloak-identity` | `ISU_KEYCLOAK_IDENTITY` | empty; a seed only, see [service credentials](service-credentials.md#seeds) |
-| `itmowidgets.isu.base-url` | — | `https://isu.ifmo.ru` |
-| `itmowidgets.isu.identity-url` | — | `https://id.itmo.ru/auth/realms/itmo/` |
-| `itmowidgets.isu.request-delay` | — | `2s` |
-| `itmowidgets.isu.connect-timeout` | — | `10s` |
-| `itmowidgets.isu.request-timeout` | — | `30s` |
-| `itmowidgets.isu.flow-link-max-members` | — | `50`; at most this many flow members for an ISU approval of a flow link, `0` turns it off |
+| cookie seed | `ISU_KEYCLOAK_IDENTITY` | empty; a seed only, see [service credentials](service-credentials.md#seeds) |
+| base URL | - | `https://isu.ifmo.ru` |
+| identity URL | - | `https://id.itmo.ru/auth/realms/itmo/` |
+| request delay | - | `2s` |
+| connect timeout | - | `10s` |
+| request timeout | - | `30s` |
+| flow link max members | - | `50`; at most this many flow members for an ISU approval of a flow link, `0` turns it off |
 
 The backend needs outbound HTTPS to `isu.ifmo.ru` and `id.itmo.ru`.
 
@@ -181,8 +184,10 @@ a session number), `redirects` (too many or bad redirects), `too-large` (a body
 over 5 MiB), `unreadable` (a body that does not parse). A run that did anything logs one line:
 
 ```text
-ISU verification checked=… verified=… unverified=… linksApproved=… linksHeld=… postponed=… requests=…
+ISU verification  checked=... verified=... unverified=... linksApproved=... linksHeld=... postponed=... requests=...
 ```
+
+(the message of the JSON log line and its attributes).
 
 A failed login or request logs `ISU login failed: <line>` or
 `ISU request failed: <line>` at WARN. Cookie values, session numbers, HTML,
@@ -190,19 +195,17 @@ names and review texts never reach the logs or `last_error`.
 
 ## Tests
 
-`HttpIsuClientTest` runs the client against MockWebServer with synthetic pages:
+In `internal/feature/reviews/isu`, `client_test.go` runs the client against a
+local test server with synthetic pages:
 login, redirects, expired and lost sessions, silent session replacement, cookie
-rotation, both header encodings, pagination links and refusing a foreign host.
-`IsuConfigTest` checks the settings and the redacted `toString()`.
-`IsuVerificationServiceTest` covers candidates, the caches, verified and
+rotation, both header encodings, pagination links and failure summaries.
+`verification_test.go` covers candidates, the caches, verified and
 unverified outcomes, postponements, backoff, the cookie statuses and
-replacement; `IsuPotokCachePersistenceTest` the cache and its purge;
-`TeacherReviewPersistenceTest` that only academic pairs give candidate flows.
-`FlowLinkIsuCheckTest` covers flow links: a member of a small flow is approved,
-a large flow or a non-member waits, a run without ISU and a failed request
-postpone the check until a later success approves, a moderator's decision during
-the check wins, and without premoderation ISU is not involved.
-`SubjectLinkServiceTest` covers readers: a forged schedule upload reveals no
-flow link, an unknown flow is queued once, a day-old list answers and an older
-one does not; `IsuVerificationServiceTest` that a queued flow is fetched once and
-that without a cookie the queue is dropped.
+replacement, flow links (a member of a small flow is approved, a run without
+ISU and a failed request postpone the check until a later success approves, a
+moderator's decision during the check wins) and readers (a queued flow is
+fetched once, without a cookie the queue is dropped); `cache_test.go` the
+cache and its purge. `internal/feature/schedule/flows_test.go` covers that only
+academic pairs give candidate flows, and `internal/feature/links/isuqueue_test.go`
+the flow link checks on the links side, including that without premoderation
+ISU is not involved.

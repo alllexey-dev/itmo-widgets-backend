@@ -2,19 +2,26 @@
 
 Backend runs on `alllexey.dev` in Docker Compose behind the shared Caddy edge
 (`stacks/edge/Caddyfile` in the server's `srvscripts` repository, `/srv/platform`).
+The image is the Go backend, built from `deploy/go/Dockerfile`; the switch from
+the Kotlin image and its rollback are in the [Go cut-over runbook](go-cutover.md).
 
 ## Delivery pipeline
 
 Development is deployed by CI; production only after a separate approval.
 
 1. Work happens on `dev`. Every push to `dev` runs `.github/workflows/deliver.yml`:
-   `./gradlew build`, the image
-   `ghcr.io/alllexey-dev/itmo-widgets-backend:sha-<12 hex>` is published, and the
-   server runs `platform deploy itmowidgets-dev <tag>`.
+   `gofmt`, `go vet ./...` and `go test ./...`, the image
+   `ghcr.io/alllexey-dev/itmo-widgets-backend:sha-<12 hex>` is built from
+   `deploy/go/Dockerfile` and published, and the server runs
+   `platform deploy itmowidgets-dev <tag>`. The Kotlin reference in `src/` is
+   built only by the `build` job of `ci.yml` on pull requests.
 2. `platform deploy` takes a `pg_dump` (checked with `pg_restore --list`, kept in
    `/mnt/raid/backups/deploys/<stack>/`), sets `BACKEND_IMAGE` in `.env`, recreates
    `backend` and waits until `/api/app/version-info` answers 200. If that does not
-   happen within 180 s it switches back to the previous image.
+   happen within 180 s it switches back to the previous image. The Go image
+   answers it as soon as it listens, before it holds the leader lease and has
+   migrated, so check `GET /api/health` after a deploy too (200
+   `{"status":"active",...}` once the instance is active).
 3. When development is healthy, CI fast-forwards `master` to the same commit.
    A repository ruleset lets `master` move only to commits whose `deploy-dev`
    check succeeded; `v*` tags cannot be moved or deleted.
@@ -54,12 +61,13 @@ operation from this page) is noted in the issue or PR that asked for it.
 | Directory | `/mnt/raid/srv/web/itmowidgets-dev` | `/mnt/raid/srv/web/itmowidgets` |
 | Compose project | `itmowidgets-dev` | `itmowidgets` |
 | Containers | `itmowidgets-dev`, `itmowidgets-dev-db` | `itmowidgets`, `itmowidgets-db` |
+| `NODE_NAME` (`X-Node`, lease holder) | `home-dev` | `home` |
 | Host DB port (loopback) | 3301 | 3302 |
 | PostgreSQL data | `/mnt/raid/srv/dbs/itmowidgets-dev-postgres` | `/mnt/raid/srv/dbs/itmowidgets-postgres` |
 
-Development runs the head of `dev`; `version` in `build.gradle.kts` stays the
-last released number between releases. Flyway applies pending migrations on
-start; the migrations themselves and their rules are in
+Development runs the head of `dev`. The instance applies pending migrations
+when it takes the leader lease at start, before it reports active; the
+migrations themselves and their rules are in
 [database](database.md#migrations). Look up what runs where as in
 [Where to look](#where-to-look); never infer it from source changes.
 The Caddy edge routes `/api/*` of each domain to its backend container on port
@@ -72,7 +80,9 @@ not publish the loopback DB port for the internal network: use
 `pg_dump`. Backups live under `/mnt/raid/backups/`, mode 0700, outside any build
 context.
 
-Smoke endpoints: `GET /api/app/version-info` (200 anonymously), any social
+Smoke endpoints: `GET /api/app/version-info` (200 anonymously),
+`GET /api/health` (200 on the active instance, 503 otherwise) and
+`GET /api/ready` (200 while the process and its database answer), any social
 route (401 anonymously), `POST /api/pair/challenges` (400 anonymously without a body),
 `GET /api/admin/dashboard`, `GET /api/admin/reviews/sync`,
 `GET /api/admin/reviews/verification`, `GET /api/admin/system/credentials`,
@@ -133,8 +143,8 @@ starts without the proxy; only summary runs fail until it is up.
 (default `false`), `GEMINI_MODEL`, `AI_SUMMARY_DAILY_BUDGET` (default 0),
 `AI_SUMMARY_REQUEST_DELAY` (default `10s`), `GEMINI_THINKING_BUDGET` (default
 empty), `GEMINI_MAX_OUTPUT_TOKENS` (default 2048) and the seed `GEMINI_API_KEY`
-(default empty). With `AI_SUMMARY_ENABLED=true` Backend refuses to start without
-a model and a positive budget. Remove the seed after the first successful run
+(default empty). With `AI_SUMMARY_ENABLED=true` but no model or no positive
+budget, the module stays off and says why at start. Remove the seed after the first successful run
 ([service credentials](service-credentials.md#seeds)).
 
 ## Sheet rules
@@ -144,8 +154,8 @@ a model and a positive budget. Remove the seed after the first successful run
 `SHEET_RULES_USER_REQUESTS_PER_HOUR` (default 5). Turning the feature on also
 needs the host analyzer's socket directory and its group in the backend
 container ([sheet rules](sheet-rules.md#deployment)); with
-`SHEET_RULES_ENABLED=true` Backend refuses to start without an absolute socket
-path and a positive budget.
+`SHEET_RULES_ENABLED=true` but no absolute socket path or no positive budget,
+the feature stays off and says why at start.
 
 ## Web version and the `/app/` route
 
@@ -172,18 +182,17 @@ admin.
 
 ## Manual release procedure
 
-1. Build and test locally: `./gradlew clean build bootJar` with Java 21 and
-   Docker. Record the jar SHA-256 and the commit.
-2. Upload the jar as `itmo-widgets-backend.jar.new` into the deployment
-   directory and compare the hash.
-3. Back up: copy the current jar into the backup directory, tag the current image
-   (`docker tag <current> itmowidgets-dev-backend:pre-<change>-<timestamp>`),
-   and for any schema change run `pg_dump --format=custom` plus
-   `pg_restore --list` as shown below.
-4. Switch: move the jar into place, set `BACKEND_IMAGE` in `.env` to a new tag,
-   then `docker compose --env-file .env -f compose.yaml up -d --build backend`.
-5. Verify: `ps`, backend logs for Flyway (`Successfully validated N migrations`
-   or `Successfully applied`), no `ERROR`, the smoke endpoints, and for schema
+1. Build and test locally: `go test ./...` with Docker, then the image for the
+   server:
+   `docker build --platform linux/amd64 -f deploy/go/Dockerfile -t itmowidgets-dev-backend:<change>-<timestamp> .`
+   Record the commit.
+2. Copy it over: `docker save <image> | gzip | ssh alllexey.dev 'gunzip | docker load'`.
+3. Back up: note the current `BACKEND_IMAGE`, and for any schema change run
+   `pg_dump --format=custom` plus `pg_restore --list` as shown below.
+4. Switch: set `BACKEND_IMAGE` in `.env` to the new image, then
+   `docker compose --env-file .env -f compose.yaml up -d --no-build backend`.
+5. Verify: `ps`, backend logs for `instance is active` (with
+   `migrationsApplied`), no `ERROR`, the smoke endpoints, and for schema
    changes the `flyway_schema_history` rows. After the first start, check
    `service_credentials` with the query in
    [service credentials](service-credentials.md#storage-and-exposure), which
@@ -209,14 +218,16 @@ the backup restores into a separate cluster.
 
 The usual rollback is by the image: `ssh alllexey.dev platform rollback <stack>`,
 or set `BACKEND_IMAGE` to the previous tag and recreate `backend`. Then check
-the logs for `Schema ... is up to date` and no `ERROR`, and the smoke
-endpoints. Keep applied migrations and their data; the next deployment of the
+the logs for `instance is active` (a Kotlin image of the reference, the
+rollback target right after the [cut-over](go-cutover.md#rollback), logs
+`Schema ... is up to date` instead) and no `ERROR`, and the smoke endpoints. Keep applied migrations and their data; the next deployment of the
 newer release uses them as they are.
 
 This works because migrations are expand-only
 ([database](database.md#migrations)): the previous release's image validates
-against the newer schema, its Flyway ignores applied migrations it does not
-know, and Hibernate `validate` ignores extra columns. A release that cannot be
+against the newer schema, its migration runner (Flyway in a Kotlin image)
+ignores applied migrations it does not know, and no image reads columns it
+does not know. A release that cannot be
 rolled back by the image (a dropped table the previous image still reads, a
 changed column) says so in `CHANGELOG.md`; rolling it back means restoring the
 pre-deploy dump into a new directory together with the old image. If users have

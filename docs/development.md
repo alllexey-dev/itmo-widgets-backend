@@ -1,47 +1,45 @@
 # Development
 
+Backend is the Go program under `cmd/` and `internal/` ([architecture](architecture.md)).
+`src/` is the frozen Kotlin reference it was ported from; its build is at the
+end of this page.
+
 ## Prerequisites
 
-- JDK 21. On macOS: `export JAVA_HOME=$(/usr/libexec/java_home -v 21)`.
-- A Docker engine, for the local database and for the tests (Testcontainers).
+- Go at the version of the `go` line of `go.mod` (CI reads it from there).
+- A Docker engine, for the local database and for the tests (testcontainers-go).
   Docker Desktop works as is. With colima, point the tools at its socket and
-  turn off Ryuk (the test JVM then removes its container on exit, and the
-  container of a Go test process stops and removes itself ten seconds after
-  that process is gone):
+  turn off Ryuk (the container of a test process stops and removes itself ten
+  seconds after that process is gone):
 
   ```bash
   export DOCKER_HOST=unix://$HOME/.colima/default/docker.sock
   export TESTCONTAINERS_RYUK_DISABLED=true
   ```
 
-Every dependency is a release from Maven Central; there is nothing to build or
-publish locally first.
-
 ## Build and tests
 
 ```bash
-./gradlew build
+gofmt -l cmd internal migrations.go   # must print nothing
+go build ./...
+go vet ./...
+go test ./...
 ```
 
-`build` compiles, runs every test suite and the checks:
+`go test ./...` runs every test: unit, handler, security, golden and
+PostgreSQL tests, the startup tests over fakes of every outside system, the
+route-set test against `docs/openapi.json` and the package rules
+(`internal/archtest`). The PostgreSQL ones start one disposable
+`postgres:17-alpine` container per test process; they need Docker, not
+`deploy/.env`, credentials or the network. Without Docker they fail; they are
+never skipped. CI runs the same four commands (job `go` of `ci.yml`, and
+`deliver.yml` before it builds the image).
 
-- `test`: unit, controller, contract and PostgreSQL tests. The PostgreSQL ones
-  start one disposable `postgres:17-alpine` container per test JVM; they need
-  Docker, not `deploy/.env`, credentials or the network. Without Docker they
-  fail; they are never skipped.
-- `compatCore120Test`, `compatCore170Test`: released Core versions decode the
-  golden fixtures in `src/test/resources/contract/`, as installed apps do.
-- `architectureTest`: the package rules of [architecture](architecture.md).
+One package or test: `go test ./internal/feature/push/ -run '<pattern>'`.
 
-One test class or pattern: `./gradlew test --tests '*FcmServiceTest'`.
-
-Two generated files fail the build when they are stale. Regenerate them only
-for an intended wire change ([wire compatibility](contracts/compatibility.md)):
-
-```bash
-./gradlew test --rerun --tests '*OpenApiSnapshotTest' -Popenapi.record=true            # docs/openapi.json
-./gradlew test --tests 'dev.alllexey.itmowidgets.backend.contract.*' -Pcontract.record=true  # golden fixtures
-```
+The golden fixtures in `src/test/resources/contract/` and `docs/openapi.json`
+are checked, not generated, by the Go tests; they change only with an intended
+wire change ([wire compatibility](contracts/compatibility.md)).
 
 ## Running locally
 
@@ -57,29 +55,35 @@ for an intended wire change ([wire compatibility](contracts/compatibility.md)):
    (`deploy/postgres/001-app-role.sh`). Stop with `down`; `down -v` deletes
    the data.
 
-2. Run Backend against it; Flyway creates the schema on the first start:
+2. Run Backend against it; it creates the schema on the first start:
 
    ```bash
    DB_URL=jdbc:postgresql://localhost:55432/itmowidgets DB_USER=itmowidgets \
-   DB_PASSWORD="$(sed -n 's/^DB_PASSWORD=//p' deploy/.env)" ./gradlew bootRun
+   DB_PASSWORD="$(sed -n 's/^DB_PASSWORD=//p' deploy/.env)" go run ./cmd/backend
    ```
 
-   `DB_URL`, `DB_USER` and `DB_PASSWORD` are required. Every other setting,
-   `FIREBASE_KEY_PATH` included, has a default in
-   `src/main/resources/application.properties`; do not source the whole
-   `deploy/.env`, it holds the development server's settings.
+   `DB_URL` (JDBC or `postgres://` form), `DB_USER` and `DB_PASSWORD` are
+   required. Every other setting, `FIREBASE_KEY_PATH` included, has a default
+   in `internal/platform/config`; `deploy/go/.env.example` lists them all. Do
+   not source the whole `deploy/.env`, it holds the development server's
+   settings. The log is JSON on stdout: one line per module saying whether it
+   is on, then `instance is active` once it holds the leader lease and has
+   migrated.
 
-The server listens on port 8080; `GET /api/app/version-info` answers without
-authentication. Every other route needs an ITMO.ID access token (checked
-against the `id.itmo.ru` keys) of an enrolled user, or a connection token
-([connected clients](contracts/connections.md)).
+Backend with its own database in containers, the way one host runs it, is
+`deploy/go/compose.yaml` ([image](go-rewrite/image.md#the-single-host)).
+
+The server listens on port 8080 (`SERVER_PORT`); `GET /api/app/version-info`
+and `GET /api/health` answer without authentication. Every other route needs
+an ITMO.ID access token (checked against the `id.itmo.ru` keys) of an enrolled
+user, or a connection token ([connected clients](contracts/connections.md)).
 
 ## What is off without credentials
 
 | Missing | Effect |
 |---|---|
 | Firebase key (`FIREBASE_KEY_PATH` unset or empty) | no Firebase; push messages are logged as not sent instead of delivered |
-| My ITMO technical token (`MY_ITMO_REFRESH_TOKEN` seed, empty `service_credentials` row) | the sport catalog refresh fails and retries; sport queues and teacher names in the web admin have no fresh data |
+| My ITMO technical token (`MY_ITMO_REFRESH_TOKEN` seed, empty `service_credentials` row) | the sport catalog stays idle and says so once in the log; sport queues and teacher names in the web admin have no fresh data |
 | ISU cookie (`ISU_KEYCLOAK_IDENTITY`) | teacher reviews stay unchecked against ISU; pending flow links wait for moderators |
 | Gemini (`AI_SUMMARY_ENABLED=false`, the default) | no AI summaries |
 | `REVIEWS_SYNC_ENABLED=false` (the default) | no copy of reviews from the Reviews project |
@@ -87,3 +91,21 @@ against the `id.itmo.ru` keys) of an enrolled user, or a connection token
 HTTP keeps working in every case. The seeds and how they are stored are in
 [service credentials](ops/service-credentials.md). Use a technical account,
 never your own token.
+
+## The Kotlin reference
+
+Until it is deleted, the `build` job of `ci.yml` builds `src/` on every pull
+request: it still generates `docs/openapi.json` from the Kotlin controllers
+and records the golden fixtures, so both implementations are checked against
+the same files. It needs JDK 21 (on macOS:
+`export JAVA_HOME=$(/usr/libexec/java_home -v 21)`) and Docker:
+
+```bash
+./gradlew build                                                                       # compile, every suite, ktlint
+./gradlew test --rerun --tests '*OpenApiSnapshotTest' -Popenapi.record=true            # docs/openapi.json
+./gradlew test --tests 'dev.alllexey.itmowidgets.backend.contract.*' -Pcontract.record=true  # golden fixtures
+```
+
+`compatCore120Test` and `compatCore170Test` check that released Core versions
+decode the golden fixtures, as installed apps do. Every dependency of the
+reference is a release from Maven Central.
