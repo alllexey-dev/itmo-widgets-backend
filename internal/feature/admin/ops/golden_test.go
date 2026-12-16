@@ -462,6 +462,15 @@ func TestUnreadableRequests(t *testing.T) {
 		{"PUT", fmt.Sprintf("/api/admin/reviews/summaries/%d/hidden", teacherISU), `{"hidden":1}`},
 		{"PUT", fmt.Sprintf("/api/admin/reviews/summaries/%d/hidden", teacherISU), `{}`},
 		{"PUT", fmt.Sprintf("/api/admin/users/%d/agent-access", friendISU), `[]`},
+		// Kotlin's Int fields: a value past 32 bits is an unreadable body, not one out of range.
+		{"PUT", "/api/admin/system/sport/settings", `{"autoSignLimit":3000000000}`},
+		{"PUT", "/api/admin/connection-clients/replay", `{"id":"replay","kind":"agent","name":"R","homepage":null,` +
+			`"iconUrl":null,"deployment":"self_hosted","auth":"public","status":"active","maxPerUser":3000000000,` +
+			`"grants":[],"returnUrl":null,"keys":[]}`},
+		{"POST", "/api/admin/moderation/cases/" + uuid.NewString() + "/decisions",
+			`{"action":"RESTRICT_USER","restriction":{"capability":"VOTE","days":-2147483649}}`},
+		{"PUT", "/api/admin/moderation/settings", `{"policies":{"SUBJECT_RESOURCE":{"premoderation":true,` +
+			`"reportThreshold":3,"voteThreshold":-3,"dailySubmissionLimit":3000000000,"dailyReportLimit":10}}}`},
 	} {
 		t.Run(c.method+" "+c.path+" "+c.body, func(t *testing.T) {
 			f := &fakeBackend{}

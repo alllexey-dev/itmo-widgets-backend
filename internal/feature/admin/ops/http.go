@@ -2,6 +2,7 @@ package ops
 
 import (
 	"context"
+	"math"
 	"net/http"
 	"strings"
 
@@ -99,6 +100,17 @@ func caller(r *http.Request) (uuid.UUID, error) {
 		return uuid.Nil, err
 	}
 	return p.UserID, nil
+}
+
+// fitsKotlinInt reports that every value fits the 32-bit Int of the Kotlin request field; Jackson fails reading a
+// body with a value past it (400 "Invalid request body"), while the Go wire field is a 64-bit int.
+func fitsKotlinInt(values ...int) bool {
+	for _, v := range values {
+		if v < math.MinInt32 || v > math.MaxInt32 {
+			return false
+		}
+	}
+	return true
 }
 
 // queryInt is an Int query parameter with a default for an absent or empty one (Spring @RequestParam defaultValue).
@@ -327,6 +339,9 @@ func (h *Handlers) updateConnectionClient(w http.ResponseWriter, r *http.Request
 	if err := httpx.ReadJSON(r, &body); err != nil {
 		return err
 	}
+	if body.MaxPerUser != nil && !fitsKotlinInt(*body.MaxPerUser) {
+		return apierr.InvalidBody()
+	}
 	return answer(w, r, func(ctx context.Context, id uuid.UUID) (wire.ConnectionClientAdmin, error) {
 		return h.svc.updateConnectionClient(ctx, id, clientID, body)
 	})
@@ -434,6 +449,9 @@ func (h *Handlers) decide(w http.ResponseWriter, r *http.Request) error {
 	if err := httpx.ReadJSON(r, &body); err != nil {
 		return err
 	}
+	if body.Restriction != nil && body.Restriction.Days != nil && !fitsKotlinInt(*body.Restriction.Days) {
+		return apierr.InvalidBody()
+	}
 	return answer(w, r, func(ctx context.Context, id uuid.UUID) (wire.ModerationCase, error) {
 		return h.moderation.Decide(ctx, id, caseID, body)
 	})
@@ -494,6 +512,11 @@ func (h *Handlers) updateModerationSettings(w http.ResponseWriter, r *http.Reque
 	var body wire.ModerationSettings
 	if err := httpx.ReadJSON(r, &body); err != nil {
 		return err
+	}
+	for _, p := range body.Policies {
+		if !fitsKotlinInt(p.ReportThreshold, p.VoteThreshold, p.DailySubmissionLimit, p.DailyReportLimit) {
+			return apierr.InvalidBody()
+		}
 	}
 	return answer(w, r, func(ctx context.Context, id uuid.UUID) (wire.ModerationSettings, error) {
 		return h.moderation.UpdateSettings(ctx, id, body)
