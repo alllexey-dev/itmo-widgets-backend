@@ -18,30 +18,21 @@ import (
 // file: 320240-320249. The entries are named replay-*, so the seeded ones the other scenarios pair with stay as
 // they are.
 const (
-	isuRegAdmin = 320240
-	isuRegUser  = 320241
-	assertAud   = "https://widgets.alllexey.dev"
+	isuClientsRegAdmin   = 320240
+	isuClientsRegUser    = 320241
+	connectionsAssertAud = "https://widgets.alllexey.dev"
 )
 
 func init() {
-	replay.Register(replay.Scenario{Name: "connections/registry", Run: connRegistry})
+	replay.Register(replay.Scenario{Name: "connections/registry", Run: connectionsRegistry})
 }
 
-// makeAdmin gives the user the ADMIN role in both databases (no route grants the first admin).
-func makeAdmin(s *replay.S, isu int) {
-	n := s.ExecBoth(`INSERT INTO user_roles (user_id, role, granted_at) SELECT id, 'ADMIN', now() FROM users WHERE isu = $1
-		ON CONFLICT DO NOTHING`, isu)
-	if n[0] != 1 || n[1] != 1 {
-		s.Failf("admin %d: rows %v", isu, n)
-	}
-}
-
-// assertion is a client assertion of clientID signed with key: the same token goes to both sides, and each
+// connectionsAssertion is a client assertion of clientID signed with key: the same token goes to both sides, and each
 // database records its jti once.
-func assertion(key ed25519.PrivateKey, kid, clientID string, edit func(h, c map[string]any)) string {
+func connectionsAssertion(key ed25519.PrivateKey, kid, clientID string, edit func(h, c map[string]any)) string {
 	now := time.Now().Unix()
 	h := map[string]any{"alg": "EdDSA", "kid": kid, "typ": "JWT"}
-	c := map[string]any{"iss": clientID, "sub": clientID, "aud": assertAud, "jti": b64(16), "iat": now, "exp": now + 50}
+	c := map[string]any{"iss": clientID, "sub": clientID, "aud": connectionsAssertAud, "jti": connectionsB64(16), "iat": now, "exp": now + 50}
 	if edit != nil {
 		edit(h, c)
 	}
@@ -51,8 +42,8 @@ func assertion(key ed25519.PrivateKey, kid, clientID string, edit func(h, c map[
 	return in + "." + base64.RawURLEncoding.EncodeToString(ed25519.Sign(key, []byte(in)))
 }
 
-// jwtClaims are the claims of a compact JWT, nil when it is not one.
-func jwtClaims(token string) map[string]any {
+// connectionsJwtClaims are the claims of a compact JWT, nil when it is not one.
+func connectionsJwtClaims(token string) map[string]any {
 	parts := strings.Split(token, ".")
 	if len(parts) != 3 {
 		return nil
@@ -68,12 +59,12 @@ func jwtClaims(token string) map[string]any {
 	return c
 }
 
-// compareIdentity checks the identity tokens both sides minted at a claim: the opaque rule of the comparison only
+// connectionsCompareIdentity checks the identity tokens both sides minted at a claim: the opaque rule of the comparison only
 // says that both are JWTs, so their claims are compared here, leaving out what is random or per side.
-func compareIdentity(s *replay.S, r *replay.Result, wantName bool) {
+func connectionsCompareIdentity(s *replay.S, r *replay.Result, wantName bool) {
 	var claims [2]map[string]any
 	for i, side := range replay.Sides {
-		claims[i] = jwtClaims(r.Str(side, "data.identity"))
+		claims[i] = connectionsJwtClaims(r.Str(side, "data.identity"))
 		if claims[i] == nil {
 			s.Failf("identity on %s: no JWT", side)
 			return
@@ -95,11 +86,11 @@ func compareIdentity(s *replay.S, r *replay.Result, wantName bool) {
 	}
 }
 
-func connRegistry(s *replay.S) {
-	admin, u := s.User(isuRegAdmin), s.User(isuRegUser)
+func connectionsRegistry(s *replay.S) {
+	admin, u := s.User(isuClientsRegAdmin), s.User(isuClientsRegUser)
 	admin.Enroll()
 	u.Enroll()
-	makeAdmin(s, isuRegAdmin)
+	admin.GrantRole("ADMIN")
 	ab, ub := admin.Bearer(), u.Bearer()
 	put := func(id string) string { return "/api/admin/connection-clients/" + id }
 
@@ -157,7 +148,7 @@ func connRegistry(s *replay.S) {
 
 	// An app entry pairs with protocol 2 only; the user picks identity.
 	const n = "rapp"
-	createChallenge(s, n, map[string]any{"kind": "CONNECT", "clientId": "replay-app", "name": "Replay app on a laptop",
+	connectionsCreateChallenge(s, n, map[string]any{"kind": "CONNECT", "clientId": "replay-app", "name": "Replay app on a laptop",
 		"grants": []map[string]any{{"id": "identity"}}}, 200)
 	open := "/api/users/me/pair/{{" + n + ".code}}/open"
 	s.Step("open without protocol", replay.Req{Method: "POST", Path: open, Auth: ub, Want: 409})
@@ -166,9 +157,9 @@ func connRegistry(s *replay.S) {
 		JSON: map[string]any{"granted": []string{"identity"}}, Want: 400})
 	s.Step("approve", replay.Req{Method: "POST", Path: "/api/users/me/pair/{{" + n + ".challengeId}}/approve", Auth: ub,
 		JSON: map[string]any{"granted": []string{"identity", "widgets:reviews:read"}}, Want: 200}).Capture(n+".connectionId", "data.connectionId")
-	claimPause()
-	r := claim(s, n, "claim with identity", 200).Capture(n+".token", "data.token")
-	compareIdentity(s, r, true)
+	connectionsClaimPause()
+	r := connectionsClaim(s, n, "claim with identity", 200).Capture(n+".token", "data.token")
+	connectionsCompareIdentity(s, r, true)
 	appTok := replay.BearerVar(n + ".token")
 	s.Step("app me", replay.Req{Method: "GET", Path: "/api/client/me", Auth: appTok, Want: 200})
 	s.Step("app reviews", replay.Req{Method: "GET", Path: "/api/teachers/summary-levels?isu=320299", Auth: appTok, Want: 200})
@@ -176,28 +167,28 @@ func connRegistry(s *replay.S) {
 	s.Step("devices with the app", replay.Req{Method: "GET", Path: "/api/users/me/devices", Auth: ub, Want: 200})
 
 	// The cap of the entry is one.
-	createChallenge(s, "rapp2", map[string]any{"kind": "CONNECT", "clientId": "replay-app", "name": "Second"}, 200)
+	connectionsCreateChallenge(s, "rapp2", map[string]any{"kind": "CONNECT", "clientId": "replay-app", "name": "Second"}, 200)
 	s.Step("open over the cap", replay.Req{Method: "POST", Path: "/api/users/me/pair/{{rapp2.code}}/open?protocol=2", Auth: ub, Want: 409})
 
 	// Renewal of an app connection without grants asks for its ITMO grants (none: the refresh grant).
-	s.Step("app renews", replay.Req{Method: "POST", Path: "/api/client/pair/renew", Auth: appTok, JSON: map[string]any{"keyCommitment": b64(32)}, Want: 200}).
+	s.Step("app renews", replay.Req{Method: "POST", Path: "/api/client/pair/renew", Auth: appTok, JSON: map[string]any{"keyCommitment": connectionsB64(32)}, Want: 200}).
 		Capture("rappr.challengeId", "data.challengeId").Capture("rappr.code", "data.code").Capture("rappr.claimSecret", "data.claimSecret")
 	s.Step("open the app renewal", replay.Req{Method: "POST", Path: "/api/users/me/pair/{{rappr.code}}/open?protocol=2", Auth: ub, Want: 200})
 	s.Step("approve the app renewal", replay.Req{Method: "POST", Path: "/api/users/me/pair/{{rappr.challengeId}}/approve", Auth: ub,
-		JSON: map[string]any{"granted": []string{"itmo:refresh:student-personal-cabinet"}, "sealedBundle": b64(80),
-			"itmo": itmoSession("replay-app-sid", 5*24*time.Hour)}, Want: 200})
-	claimPause()
-	claim(s, "rappr", "claim the app renewal", 200)
+		JSON: map[string]any{"granted": []string{"itmo:refresh:student-personal-cabinet"}, "sealedBundle": connectionsB64(80),
+			"itmo": connectionsItmoSession("replay-app-sid", 5*24*time.Hour)}, Want: 200})
+	connectionsClaimPause()
+	connectionsClaim(s, "rappr", "claim the app renewal", 200)
 	s.Step("app renews asking for identity", replay.Req{Method: "POST", Path: "/api/client/pair/renew", Auth: appTok,
-		JSON: map[string]any{"keyCommitment": b64(32), "grants": []map[string]any{{"id": "identity"}}}, Want: 200}).
+		JSON: map[string]any{"keyCommitment": connectionsB64(32), "grants": []map[string]any{{"id": "identity"}}}, Want: 200}).
 		Capture("rappi.challengeId", "data.challengeId").Capture("rappi.code", "data.code").Capture("rappi.claimSecret", "data.claimSecret")
 	s.Step("open the identity renewal", replay.Req{Method: "POST", Path: "/api/users/me/pair/{{rappi.code}}/open?protocol=2", Auth: ub, Want: 200})
 	s.Step("approve the identity renewal", replay.Req{Method: "POST", Path: "/api/users/me/pair/{{rappi.challengeId}}/approve", Auth: ub,
 		JSON: map[string]any{"granted": []string{"identity"}}, Want: 200})
-	claimPause()
-	compareIdentity(s, claim(s, "rappi", "claim the identity renewal", 200), true)
+	connectionsClaimPause()
+	connectionsCompareIdentity(s, connectionsClaim(s, "rappi", "claim the identity renewal", 200), true)
 	s.Step("renew with a widgets grant", replay.Req{Method: "POST", Path: "/api/client/pair/renew", Auth: appTok,
-		JSON: map[string]any{"keyCommitment": b64(32), "grants": []map[string]any{{"id": "widgets:reviews:read"}}}, Want: 400})
+		JSON: map[string]any{"keyCommitment": connectionsB64(32), "grants": []map[string]any{{"id": "widgets:reviews:read"}}}, Want: 400})
 
 	// A confidential entry proves itself with an assertion on create, renew and claim.
 	pub, key, _ := ed25519.GenerateKey(rand.Reader)
@@ -207,13 +198,13 @@ func connRegistry(s *replay.S) {
 		"grants": []map[string]any{{"id": "identity", "required": true, "requestedByDefault": true, "purpose": nil},
 			{"id": "widgets:links:read", "required": false, "requestedByDefault": false, "purpose": nil}}}
 	s.Step("put a confidential entry without keys", replay.Req{Method: "PUT", Path: put("replay-conf"), Auth: ab, JSON: with(conf, "keys", []any{}), Want: 200})
-	createChallenge(s, "conf0", map[string]any{"kind": "CONNECT", "clientId": "replay-conf", "name": "Conf"}, 401)
+	connectionsCreateChallenge(s, "conf0", map[string]any{"kind": "CONNECT", "clientId": "replay-conf", "name": "Conf"}, 401)
 	s.Step("put the key", replay.Req{Method: "PUT", Path: put("replay-conf"), Auth: ab, JSON: conf, Want: 200})
 	s.Step("put a key twice", replay.Req{Method: "PUT", Path: put("replay-conf"), Auth: ab, Want: 400,
 		JSON: with(conf, "keys", []map[string]any{conf["keys"].([]map[string]any)[0], conf["keys"].([]map[string]any)[0]})})
 	s.Step("the registry now", replay.Req{Method: "GET", Path: "/api/admin/connection-clients", Auth: ab, Want: 200})
-	createChallenge(s, "conf1", map[string]any{"kind": "CONNECT", "clientId": "replay-conf", "name": "Conf"}, 401)
-	good := assertion(key, "replay-k1", "replay-conf", nil)
+	connectionsCreateChallenge(s, "conf1", map[string]any{"kind": "CONNECT", "clientId": "replay-conf", "name": "Conf"}, 401)
+	good := connectionsAssertion(key, "replay-k1", "replay-conf", nil)
 	for _, c := range []struct {
 		name string
 		edit func(h, c map[string]any)
@@ -222,7 +213,7 @@ func connRegistry(s *replay.S) {
 		{"wrong alg", func(h, _ map[string]any) { h["alg"] = "HS256" }},
 		{"wrong iss", func(_, c map[string]any) { c["iss"] = "replay-app" }},
 		{"wrong aud", func(_, c map[string]any) { c["aud"] = "https://dev.widgets.alllexey.dev" }},
-		{"aud as an array", func(_, c map[string]any) { c["aud"] = []string{"x", assertAud} }},
+		{"aud as an array", func(_, c map[string]any) { c["aud"] = []string{"x", connectionsAssertAud} }},
 		{"lives 61 s", func(_, c map[string]any) { c["exp"] = c["iat"].(int64) + 61 }},
 		{"expired", func(_, c map[string]any) { c["iat"] = time.Now().Unix() - 200; c["exp"] = time.Now().Unix() - 150 }},
 		{"from the future", func(_, c map[string]any) { c["iat"] = time.Now().Unix() + 120; c["exp"] = time.Now().Unix() + 160 }},
@@ -230,46 +221,46 @@ func connRegistry(s *replay.S) {
 		{"iat a string", func(_, c map[string]any) { c["iat"] = fmt.Sprint(c["iat"]) }},
 	} {
 		s.Step("create: assertion "+c.name, replay.Req{Method: "POST", Path: "/api/pair/challenges",
-			JSON: map[string]any{"kind": "CONNECT", "clientId": "replay-conf", "name": "Conf", "keyCommitment": b64(32),
-				"clientAssertion": assertion(key, "replay-k1", "replay-conf", c.edit)}})
+			JSON: map[string]any{"kind": "CONNECT", "clientId": "replay-conf", "name": "Conf", "keyCommitment": connectionsB64(32),
+				"clientAssertion": connectionsAssertion(key, "replay-k1", "replay-conf", c.edit)}})
 	}
 	s.Step("create: an assertion that is not a JWS", replay.Req{Method: "POST", Path: "/api/pair/challenges", Want: 401,
-		JSON: map[string]any{"kind": "CONNECT", "clientId": "replay-conf", "name": "Conf", "keyCommitment": b64(32), "clientAssertion": "a.b.c"}})
-	createChallenge(s, "conf", map[string]any{"kind": "CONNECT", "clientId": "replay-conf", "name": "Conf", "clientAssertion": good}, 200)
+		JSON: map[string]any{"kind": "CONNECT", "clientId": "replay-conf", "name": "Conf", "keyCommitment": connectionsB64(32), "clientAssertion": "a.b.c"}})
+	connectionsCreateChallenge(s, "conf", map[string]any{"kind": "CONNECT", "clientId": "replay-conf", "name": "Conf", "clientAssertion": good}, 200)
 	s.Step("the same assertion again", replay.Req{Method: "POST", Path: "/api/pair/challenges", Want: 401,
-		JSON: map[string]any{"kind": "CONNECT", "clientId": "replay-conf", "name": "Conf", "keyCommitment": b64(32), "clientAssertion": good}})
+		JSON: map[string]any{"kind": "CONNECT", "clientId": "replay-conf", "name": "Conf", "keyCommitment": connectionsB64(32), "clientAssertion": good}})
 	s.Step("open the confidential pairing", replay.Req{Method: "POST", Path: "/api/users/me/pair/{{conf.code}}/open?protocol=2", Auth: ub, Want: 200})
 	s.Step("approve it", replay.Req{Method: "POST", Path: "/api/users/me/pair/{{conf.challengeId}}/approve", Auth: ub,
 		JSON: map[string]any{"granted": []string{"identity"}}, Want: 200}).Capture("conf.connectionId", "data.connectionId")
-	claimPause()
-	claim(s, "conf", "claim without an assertion", 401)
-	claimPause()
+	connectionsClaimPause()
+	connectionsClaim(s, "conf", "claim without an assertion", 401)
+	connectionsClaimPause()
 	s.Step("conf: claim with an assertion of another entry", replay.Req{Method: "POST", Path: "/api/pair/challenges/{{conf.challengeId}}/claim", Want: 401,
-		JSON: map[string]any{"claimSecret": "{{conf.claimSecret}}", "clientAssertion": assertion(key, "replay-k1", "replay-app", nil)}})
-	claimPause()
+		JSON: map[string]any{"claimSecret": "{{conf.claimSecret}}", "clientAssertion": connectionsAssertion(key, "replay-k1", "replay-app", nil)}})
+	connectionsClaimPause()
 	s.Step("conf: claim with a wrong secret and a good assertion", replay.Req{Method: "POST", Path: "/api/pair/challenges/{{conf.challengeId}}/claim", Want: 404,
-		JSON: map[string]any{"claimSecret": b64(32), "clientAssertion": assertion(key, "replay-k1", "replay-conf", nil)}})
-	claimPause()
+		JSON: map[string]any{"claimSecret": connectionsB64(32), "clientAssertion": connectionsAssertion(key, "replay-k1", "replay-conf", nil)}})
+	connectionsClaimPause()
 	r = s.Step("conf: claim", replay.Req{Method: "POST", Path: "/api/pair/challenges/{{conf.challengeId}}/claim", Want: 200,
-		JSON: map[string]any{"claimSecret": "{{conf.claimSecret}}", "clientAssertion": assertion(key, "replay-k1", "replay-conf", nil)}}).
+		JSON: map[string]any{"claimSecret": "{{conf.claimSecret}}", "clientAssertion": connectionsAssertion(key, "replay-k1", "replay-conf", nil)}}).
 		Capture("conf.token", "data.token")
-	compareIdentity(s, r, true)
+	connectionsCompareIdentity(s, r, true)
 	confTok := replay.BearerVar("conf.token")
 	s.Step("identity-only me", replay.Req{Method: "GET", Path: "/api/client/me", Auth: confTok, Want: 200})
 	s.Step("identity-only on a scoped route", replay.Req{Method: "GET", Path: "/api/teachers/summary-levels?isu=320299", Auth: confTok, Want: 403})
 	s.Step("identity-only scopes", replay.Req{Method: "PUT", Path: "/api/users/me/connections/{{conf.connectionId}}/scopes", Auth: ub,
 		JSON: map[string]any{"scopes": []string{"links:read"}}})
-	s.Step("conf renews without an assertion", replay.Req{Method: "POST", Path: "/api/client/pair/renew", Auth: confTok, JSON: map[string]any{"keyCommitment": b64(32)}, Want: 401})
+	s.Step("conf renews without an assertion", replay.Req{Method: "POST", Path: "/api/client/pair/renew", Auth: confTok, JSON: map[string]any{"keyCommitment": connectionsB64(32)}, Want: 401})
 	s.Step("conf renews", replay.Req{Method: "POST", Path: "/api/client/pair/renew", Auth: confTok, Want: 200,
-		JSON: map[string]any{"keyCommitment": b64(32), "clientAssertion": assertion(key, "replay-k1", "replay-conf", nil)}})
+		JSON: map[string]any{"keyCommitment": connectionsB64(32), "clientAssertion": connectionsAssertion(key, "replay-k1", "replay-conf", nil)}})
 	s.Step("devices with every kind", replay.Req{Method: "GET", Path: "/api/users/me/devices", Auth: ub, Want: 200})
 
 	// Suspending an entry revokes its connections and ends its challenges.
 	s.Step("suspend replay-app", replay.Req{Method: "PUT", Path: put("replay-app"), Auth: ab, JSON: with(app, "status", "suspended"), Want: 200})
 	s.Step("the suspended app's token", replay.Req{Method: "GET", Path: "/api/client/me", Auth: appTok, Want: 401})
-	createChallenge(s, "rapp3", map[string]any{"kind": "CONNECT", "clientId": "replay-app", "name": "After"}, 403)
+	connectionsCreateChallenge(s, "rapp3", map[string]any{"kind": "CONNECT", "clientId": "replay-app", "name": "After"}, 403)
 	s.Step("open the challenge of a suspended entry", replay.Req{Method: "POST", Path: "/api/users/me/pair/{{rapp2.code}}/open?protocol=2", Auth: ub, Want: 404})
 	s.Step("devices after the suspension", replay.Req{Method: "GET", Path: "/api/users/me/devices", Auth: ub, Want: 200})
 	s.Step("the registry at the end", replay.Req{Method: "GET", Path: "/api/admin/connection-clients", Auth: ab, Want: 200})
-	releasePairingBudget(s)
+	connectionsReleasePairingBudget(s)
 }

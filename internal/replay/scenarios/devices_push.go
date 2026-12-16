@@ -14,17 +14,17 @@ import (
 
 // Pushes on the stand: both backends hold a made-up Firebase key (stand.MakeFirebaseKey) and really send, to the
 // fake (fake/fcm.go). A scenario takes mark := s.OutsideMark() before the steps that push, then
-// comparePushes(s, "what", mark, n) waits for n FCM sends per side and compares the messages.
+// devicesComparePushes(s, "what", mark, n) waits for n FCM sends per side and compares the messages.
 
-// isFCMSend is an FCM HTTP v1 send.
-func isFCMSend(c fake.Call) bool {
+// devicesIsFCMSend is an FCM HTTP v1 send.
+func devicesIsFCMSend(c fake.Call) bool {
 	return c.Host == "fcm.googleapis.com" && c.Method == "POST" && strings.HasSuffix(c.Path, "/messages:send")
 }
 
-// fcmMessage is the message of a send, with the JSON strings of its data map parsed, so that the comparison sees
+// devicesFcmMessage is the message of a send, with the JSON strings of its data map parsed, so that the comparison sees
 // the payload's fields (key order, UUIDs, date-times) and not one opaque string. The SDK's own envelope
 // (validate_only) is left out: it is the client library's, not the backend's.
-func fcmMessage(c fake.Call) any {
+func devicesFcmMessage(c fake.Call) any {
 	var body struct {
 		Message map[string]any `json:"message"`
 	}
@@ -41,14 +41,14 @@ func fcmMessage(c fake.Call) any {
 			}
 		}
 	}
-	roundClockFields(body.Message)
+	devicesRoundClockFields(body.Message)
 	return body.Message
 }
 
-// roundClockFields rounds the two fields each backend computes from its own clock at the send, the Android TTL
+// devicesRoundClockFields rounds the two fields each backend computes from its own clock at the send, the Android TTL
 // ("43199.974s", the time left until the push expires) and the APNs expiration (epoch seconds), to 10 seconds: the
 // sides send some milliseconds apart, and a real difference (another deadline) is minutes or hours.
-func roundClockFields(m map[string]any) {
+func devicesRoundClockFields(m map[string]any) {
 	if a, ok := m["android"].(map[string]any); ok {
 		if ttl, ok := a["ttl"].(string); ok {
 			if f, err := strconv.ParseFloat(strings.TrimSuffix(ttl, "s"), 64); err == nil {
@@ -67,7 +67,7 @@ func roundClockFields(m map[string]any) {
 	}
 }
 
-func fcmToken(c fake.Call) string {
+func devicesFcmToken(c fake.Call) string {
 	var body struct {
 		Message struct {
 			Token string `json:"token"`
@@ -77,12 +77,12 @@ func fcmToken(c fake.Call) string {
 	return body.Message.Token
 }
 
-// comparePushes waits until each side sent want FCM messages since mark (10 s at most) and compares them, ordered
+// devicesComparePushes waits until each side sent want FCM messages since mark (10 s at most) and compares them, ordered
 // by device token. want 0 waits 2 s and checks that both sides sent the same (none, usually).
-func comparePushes(s *replay.S, name string, mark int64, want int) {
+func devicesComparePushes(s *replay.S, name string, mark int64, want int) {
 	if want == 0 {
 		time.Sleep(2 * time.Second)
 	}
-	s.CompareOutside("pushes: "+name, mark, replay.Outside{Match: isFCMSend, View: fcmMessage, Key: fcmToken,
+	s.CompareOutside("pushes: "+name, mark, replay.Outside{Match: devicesIsFCMSend, View: devicesFcmMessage, Key: devicesFcmToken,
 		Want: want, Wait: 10 * time.Second})
 }
