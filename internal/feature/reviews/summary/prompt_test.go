@@ -80,7 +80,7 @@ func TestTheInstructionAndTheSchemaAskForTagsBackedByAReviewNumber(t *testing.T)
 					Type       string `json:"type"`
 					Properties struct {
 						Code     struct{ Enum []string } `json:"code"`
-						Evidence struct{ Type string } `json:"evidence"`
+						Evidence struct{ Type string }   `json:"evidence"`
 					} `json:"properties"`
 					Required []string `json:"required"`
 				} `json:"items"`
