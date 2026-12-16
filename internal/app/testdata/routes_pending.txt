@@ -57,9 +57,6 @@ GET /api/moderation/settings
 PUT /api/moderation/settings
 POST /api/reviews/{id}/report
 PUT /api/reviews/{id}/vote
-GET /api/sport/friends/sport-bookings
-POST /api/sport/sign/sync
-GET /api/sport/users/{isu}/bookings
 GET /api/subjects/{subjectId}/links
 PUT /api/subjects/{subjectId}/links/pin
 GET /api/teachers/summary-levels
