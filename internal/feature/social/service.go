@@ -40,7 +40,9 @@ type Service struct {
 
 // FriendReader.
 
-func (s *Service) Friends(ctx context.Context, isu int) ([]int, error) { return s.store.friends(ctx, isu) }
+func (s *Service) Friends(ctx context.Context, isu int) ([]int, error) {
+	return s.store.friends(ctx, isu)
+}
 
 func (s *Service) IncomingRequests(ctx context.Context, isu int) ([]int, error) {
 	return s.store.incoming(ctx, isu)
