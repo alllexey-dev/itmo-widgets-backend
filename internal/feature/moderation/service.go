@@ -61,7 +61,9 @@ func (s *service) lockAll(ctx context.Context) error {
 	return nil
 }
 
-func (s *service) revertibleUntil(d ports.ModerationDecision) time.Time { return d.CreatedAt.Add(s.window) }
+func (s *service) revertibleUntil(d ports.ModerationDecision) time.Time {
+	return d.CreatedAt.Add(s.window)
+}
 
 // Cases opened and closed by the targets (Kotlin ModerationService).
 
