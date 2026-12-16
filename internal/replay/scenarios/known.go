@@ -12,6 +12,7 @@ func init() {
 	const firewall = `platform.md "Go differences", row "Unusual paths": Kotlin's StrictHttpFirewall answers 400 with Spring's or Tomcat's own error body and no security headers; Go answers 404 (401 anonymously) in the envelope`
 	const accept = `platform.md "Go differences", row "Accept without JSON": Kotlin 406 with an empty body, Go 200 JSON`
 	const acceptPatch = `platform.md "Go differences", row "OPTIONS Accept-Patch": Kotlin sends an empty Accept-Patch header`
+	const rfd = `platform.md "Go differences", row "Reflected file download": Kotlin adds Content-Disposition inline;filename=f.txt for a last path segment that looks like a file name`
 	const precision = `platform.md "Go differences", row "Date-time precision": clock values carry 9 fraction digits in Kotlin, at most 6 in Go`
 	// springError accepts what an answer of Spring's or Tomcat's own error handling differs in from Go's envelope.
 	springError := func(id, scenario, step, reason string) []replay.Known {
@@ -38,7 +39,6 @@ func init() {
 	const charset = `platform.md "Go differences", row "Request charset": Kotlin 415 for an unknown charset, Go reads UTF-8`
 	const depth = `platform.md "Go differences", row "JSON nesting depth": Jackson refuses 2000 levels, encoding/json reads them`
 	const limits = `platform.md "Go differences", row "Connection limits": Tomcat refuses a request line or headers over 8 KiB with its HTML page, Go reads up to 64 KiB`
-	const intBody = `platform.md "Go differences", row "Kotlin Int fields in request bodies": Go accepts a value over 32 bits and the integer column refuses it`
 	replay.Accept(springError("unusual-path", "auth/edges", "unusual path*", firewall)...)
 	replay.Accept(springError("unusual-method", "platform/http", "*method*", methods)...)
 	replay.Accept(springError("trace", "platform/http", "TRACE", methods)...)
@@ -56,8 +56,6 @@ func init() {
 		replay.Known{ID: "unknown-charset-body", Class: replay.ClassBody, Scenario: "platform/bodies", Step: "an unknown charset", Reason: charset},
 		replay.Known{ID: "nesting-status", Class: replay.ClassStatus, Scenario: "platform/bodies", Step: "deeply nested*", Kotlin: "400", Go: "200", Reason: depth},
 		replay.Known{ID: "nesting-body", Class: replay.ClassBody, Scenario: "platform/bodies", Step: "deeply nested*", Reason: depth},
-		replay.Known{ID: "int-over-32-bits-status", Class: replay.ClassStatus, Scenario: "platform/bodies", Step: "an int over 32 bits", Kotlin: "400", Go: "500", Reason: intBody},
-		replay.Known{ID: "int-over-32-bits-error", Class: replay.ClassError, Scenario: "platform/bodies", Step: "an int over 32 bits", Reason: intBody},
 		replay.Known{ID: "accept-html-content-type", Class: replay.ClassHeader, Step: "Accept*", Where: "Content-Type", Kotlin: "text/html*", Reason: accept},
 		replay.Known{ID: "accept-html-content-language", Class: replay.ClassHeader, Step: "Accept*", Where: "Content-Language", Go: "<absent>", Reason: accept},
 	)
@@ -67,6 +65,8 @@ func init() {
 		replay.Known{ID: "accept-xml-content-type", Class: replay.ClassHeader, Step: "Accept*", Where: "Content-Type", Kotlin: "<absent>", Reason: accept},
 		replay.Known{ID: "accept-xml-body", Class: replay.ClassBody, Step: "Accept*", Where: "", Kotlin: "", Note: "JSON on one side only", Reason: accept},
 		replay.Known{ID: "options-accept-patch", Class: replay.ClassHeader, Step: "OPTIONS*", Where: "Accept-Patch", Kotlin: "", Go: "<absent>", Reason: acceptPatch},
+		replay.Known{ID: "reflected-file-download", Class: replay.ClassHeader, Where: "Content-Disposition",
+			Kotlin: "inline;filename=f.txt", Go: "<absent>", Reason: rfd},
 		replay.Known{ID: "clock-precision", Class: replay.ClassBody, Note: replay.NotePrecisionNearNow + ":*", Reason: precision},
 		replay.Known{ID: "probe-health", Op: "GET /api/health", Reason: probes},
 		replay.Known{ID: "probe-ready", Op: "GET /api/ready", Reason: probes},

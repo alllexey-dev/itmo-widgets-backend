@@ -65,6 +65,7 @@ func platformHTTP(s *replay.S) {
 	s.Step("upper-case prefix, enrolled", replay.Req{Method: "GET", Path: "/API/users/me/data", Auth: bearer, Op: "GET /api/users/me/data"})
 	s.Step("upper-case segment, enrolled", replay.Req{Method: "GET", Path: "/api/Users/me/data", Auth: bearer, Op: "GET /api/users/me/data"})
 	s.Step("upper-case /api/App, anonymous", replay.Req{Method: "GET", Path: "/api/App/version-info", Auth: anon, Op: "GET /api/app/version-info"})
+	s.Step("path ending in a file extension", replay.Req{Method: "GET", Path: "/api/users/320701.0", Auth: bearer, Op: "GET /api/users/{isu}"})
 	s.Step("lower-case method name", replay.Req{Method: "get", Path: "/api/app/version-info", Auth: anon})
 	s.Step("unknown method", replay.Req{Method: "PROPFIND", Path: "/api/app/version-info", Auth: anon})
 	s.Step("TRACE", replay.Req{Method: "TRACE", Path: "/api/app/version-info", Auth: anon})

@@ -206,6 +206,28 @@ func TestDecodeCoercesScalars(t *testing.T) {
 	}
 }
 
+// A Go int is a Kotlin Int: Jackson refuses a value outside 32 bits, so it must not reach a 32-bit column. A Kotlin
+// Long is an int64.
+func TestDecodeIntIsThirtyTwoBits(t *testing.T) {
+	var v struct {
+		Int   int     `json:"int"`
+		Ptr   *int    `json:"ptr"`
+		List  []int   `json:"list"`
+		Long  int64   `json:"long"`
+		Longs []int64 `json:"longs"`
+	}
+	ok := `{"int":2147483647,"ptr":-2147483648,"list":[1,2147483647],"long":99999999999,"longs":[99999999999]}`
+	if err := Unmarshal([]byte(ok), &v); err != nil || v.Int != 2147483647 || *v.Ptr != -2147483648 || v.Long != 99999999999 {
+		t.Fatalf("%v %+v", err, v)
+	}
+	for _, body := range []string{`{"int":2147483648}`, `{"int":99999999999}`, `{"ptr":-2147483649}`, `{"list":[1,4294967296]}`,
+		`{"int":"99999999999"}`, `{"int":3e10}`} {
+		if err := Unmarshal([]byte(body), &v); err == nil {
+			t.Errorf("%s accepted", body)
+		}
+	}
+}
+
 func TestStrictRefusesUnknownKeysAndKeepsOffsets(t *testing.T) {
 	var v struct {
 		At OffsetDateTime `json:"at"`
