@@ -90,7 +90,11 @@ func (a *socketAnalyzer) Call(ctx context.Context, op Op, sheetID string) Result
 	if status == "" {
 		status = "ok"
 	}
-	attrs := []any{"op", string(op), "status", status, "code", code, "durationMs", time.Since(started).Milliseconds()}
+	logged := "null"
+	if code != nil {
+		logged = *code
+	}
+	attrs := []any{"op", string(op), "status", status, "code", logged, "durationMs", time.Since(started).Milliseconds()}
 	switch result.Failure {
 	case "", statusClosed, statusNotFound, statusInsufficient:
 		a.log.Info("Sheet analyzer", attrs...)
