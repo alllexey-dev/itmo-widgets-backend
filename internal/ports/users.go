@@ -261,12 +261,29 @@ type UserRoleID struct {
 	Role   wire.UserRole
 }
 
+// UserSearch is the filter of the admin user list (Kotlin AdminUserSearchRepository.search). Pattern is a lowercase
+// `%...%` LIKE pattern escaped with `!` that matches a part of the name or of a stored group name; ISUPrefix matches
+// the ISU as text (empty matches nothing); a nil Pattern lists everybody. Role keeps holders of the role. Restricted
+// keeps users among RestrictedIDs (true) or outside them (false); RestrictedIDs are the users with a restriction in
+// force, which moderation answers (ModerationReads.RestrictedUserIDs).
+type UserSearch struct {
+	Pattern       *string
+	ISUPrefix     string
+	Role          *wire.UserRole
+	Restricted    *bool
+	RestrictedIDs []uuid.UUID
+	Limit         int
+	Offset        int64
+}
+
 // UserAdmin is what the admin pages read and change on users directly. Kotlin admin calls UserRepository and
 // UserRoleRepository; the Go provider exposes the same queries.
 //
 // Consumers: admin (AdminUserSummaries, AdminUsersService, AdminFriendsService, AdminAuditPageService). Reads join
 // the caller's tx; Grant and Revoke join it too (the caller audits in the same tx).
 type UserAdmin interface {
+	// Search is a page of the users that match, newest first (created_at DESC, id), and the number of all that match.
+	Search(ctx context.Context, search UserSearch) ([]UserSummaryRow, int64, error)
 	SummaryRows(ctx context.Context, ids []uuid.UUID) ([]UserSummaryRow, error)
 	SummaryRowsByISU(ctx context.Context, isus []int) ([]UserSummaryRow, error)
 	GroupRows(ctx context.Context, ids []uuid.UUID) ([]UserGroupRow, error)

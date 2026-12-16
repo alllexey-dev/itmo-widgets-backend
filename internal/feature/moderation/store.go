@@ -531,6 +531,16 @@ func (s *store) countActiveRestrictions(ctx context.Context, userIDs []uuid.UUID
 	})
 }
 
+// restrictedUserIDs are the users with a restriction in force at now.
+func (s *store) restrictedUserIDs(ctx context.Context, now time.Time) ([]uuid.UUID, error) {
+	rows, err := s.db.Q(ctx).Query(ctx, `SELECT DISTINCT r.user_id FROM user_restrictions r WHERE `+restrictionInForce,
+		pgx.NamedArgs{"now": now})
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+}
+
 // Settings.
 
 // settingsOf are the stored settings whose key starts with prefix.

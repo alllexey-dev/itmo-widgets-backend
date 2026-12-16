@@ -2,7 +2,9 @@ package users
 
 import (
 	"context"
+	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -427,5 +429,82 @@ func TestAdminRowsAndRoleGrants(t *testing.T) {
 	}
 	if roles, _ := f.s.RolesOf(ctx, a); len(roles) != 0 {
 		t.Fatal(roles)
+	}
+}
+
+// The admin user list (Kotlin AdminUserSearchRepository): an ISU prefix, a part of the name or of a stored group
+// name ignoring case, `%` and `_` literal; role and restricted narrow it; newest first; the total counts the list.
+func TestAdminSearch(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	statistics := f.m.Statistics()
+	at := func(minutes int) time.Time { return now.Add(time.Duration(minutes) * time.Minute) }
+	anna := f.insert(t, 984801, userOpts{name: "Synthetic Anna", createdAt: at(1)})
+	boris := f.insert(t, 984802, userOpts{name: "Synthetic Boris 100%", createdAt: at(2)})
+	vera := f.insert(t, 975803, userOpts{name: "Synthetic_Vera", createdAt: at(3)})
+	nameless := f.insert(t, 975804, userOpts{createdAt: at(4)})
+	f.exec(t, `INSERT INTO qualifications (code, name) VALUES (984800, 'Synthetic')`)
+	f.exec(t, `INSERT INTO faculties (id, name, short_name) VALUES (984800, 'Synthetic', 'SYN')`)
+	group := uuid.New()
+	f.exec(t, `INSERT INTO study_groups (id, name, course, qualification_id, faculty_id) VALUES ($1, 'P3215', 3, 984800, 984800)`, group)
+	f.exec(t, `INSERT INTO user_study_groups (user_id, group_id) VALUES ($1, $2)`, nameless, group)
+	f.exec(t, `INSERT INTO user_roles (user_id, role, granted_at) VALUES ($1, 'MODERATOR', $2)`, boris, now)
+
+	search := func(text string, role *wire.UserRole, restricted *bool, restrictedIDs []uuid.UUID, limit int,
+		offset int64) ([]uuid.UUID, int64) {
+		t.Helper()
+		s := ports.UserSearch{Role: role, Restricted: restricted, RestrictedIDs: restrictedIDs, Limit: limit, Offset: offset}
+		if text != "" {
+			// The pattern as the admin half builds it from the trimmed, lowered text.
+			pattern := "%" + strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(text) + "%"
+			s.Pattern = &pattern
+			if strings.Trim(text, "0123456789") == "" {
+				s.ISUPrefix = text + "%"
+			}
+		}
+		rows, total, err := statistics.Search(ctx, s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids := make([]uuid.UUID, len(rows))
+		for i, r := range rows {
+			ids[i] = r.ID
+		}
+		return ids, total
+	}
+	moderator := wire.UserRoleModerator
+	yes, no := true, false
+	for _, c := range []struct {
+		name       string
+		text       string
+		role       *wire.UserRole
+		restricted *bool
+		ids        []uuid.UUID
+		limit      int
+		offset     int64
+		want       []uuid.UUID
+		total      int64
+	}{
+		{name: "everybody newest first", limit: 20, want: []uuid.UUID{nameless, vera, boris, anna}, total: 4},
+		{name: "a page", limit: 2, offset: 1, want: []uuid.UUID{vera, boris}, total: 4},
+		{name: "ISU prefix", text: "9848", limit: 20, want: []uuid.UUID{boris, anna}, total: 2},
+		{name: "name part", text: "anna", limit: 20, want: []uuid.UUID{anna}, total: 1},
+		{name: "group name", text: "p32", limit: 20, want: []uuid.UUID{nameless}, total: 1},
+		{name: "literal percent", text: "100%", limit: 20, want: []uuid.UUID{boris}, total: 1},
+		{name: "literal underscore", text: "c_v", limit: 20, want: []uuid.UUID{vera}, total: 1},
+		{name: "underscore is no wildcard", text: "c_a", limit: 20, want: []uuid.UUID{}, total: 0},
+		{name: "role", role: &moderator, limit: 20, want: []uuid.UUID{boris}, total: 1},
+		{name: "restricted", restricted: &yes, ids: []uuid.UUID{anna, vera}, limit: 20, want: []uuid.UUID{vera, anna}, total: 2},
+		{name: "not restricted", restricted: &no, ids: []uuid.UUID{anna, vera}, limit: 20, want: []uuid.UUID{nameless, boris}, total: 2},
+		{name: "nobody restricted", restricted: &yes, limit: 20, want: []uuid.UUID{}, total: 0},
+		{name: "all filters", text: "synthetic", role: &moderator, restricted: &no, ids: []uuid.UUID{anna}, limit: 20,
+			want: []uuid.UUID{boris}, total: 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got, total := search(c.text, c.role, c.restricted, c.ids, c.limit, c.offset)
+			if !slices.Equal(got, c.want) || total != c.total {
+				t.Fatalf("%v %d, want %v %d", got, total, c.want, c.total)
+			}
+		})
 	}
 }

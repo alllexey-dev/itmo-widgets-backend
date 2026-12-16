@@ -207,6 +207,10 @@ func (p readsPort) CountActiveRestrictionsByUsers(ctx context.Context, userIDs [
 	return p.s.store.countActiveRestrictions(ctx, userIDs, now)
 }
 
+func (p readsPort) RestrictedUserIDs(ctx context.Context, now time.Time) ([]uuid.UUID, error) {
+	return p.s.store.restrictedUserIDs(ctx, now)
+}
+
 func (p readsPort) RestrictionRows(ctx context.Context, isu *int, activeOnly bool, now time.Time, page, size int,
 	pattern *string, isuPrefix string) ([]ports.AdminRestrictionRow, int64, error) {
 	return p.s.store.restrictionRows(ctx, isu, activeOnly, now, page, size, pattern, isuPrefix)
