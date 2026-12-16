@@ -359,7 +359,11 @@ func (h *handlers) events(w http.ResponseWriter, r *http.Request) error {
 	}
 	slice, err := h.b.poll(r.Context(), c, a, wt, itmo)
 	if err != nil {
+		// Kotlin refuses a bad after or itmo before it starts its asynchronous answer: counted and timed.
 		return err
 	}
+	// Every other answer is Kotlin's asynchronous one (a DeferredResult), which stats_daily counts but never times,
+	// whether it waited or not.
+	httpx.Untimed(r)
 	return httpx.OK(w, slice.page())
 }
