@@ -230,8 +230,16 @@ type queued struct {
 // next is the next teacher of a run: admin requests first, then the most reviewed. A teacher is tried at most once
 // per run unless an admin asks again after the attempt.
 func (s *Store) next(ctx context.Context, runStartedAt time.Time) (*queued, error) {
-	var q queued
-	err := s.db.Q(ctx).QueryRow(ctx, `
+	list, err := s.queue(ctx, runStartedAt, 1)
+	if err != nil || len(list) == 0 {
+		return nil, err
+	}
+	return &list[0], nil
+}
+
+// queue is the first limit teachers of the queue, in order.
+func (s *Store) queue(ctx context.Context, runStartedAt time.Time, limit int) ([]queued, error) {
+	rows, err := s.db.Q(ctx).Query(ctx, `
 		SELECT teacher_isu, input_hash, input_count FROM teacher_summaries
 		WHERE input_hash IS NOT NULL AND hidden_at IS NULL
 			AND (requested_at IS NOT NULL OR content_hash IS NULL OR content_hash <> input_hash)
@@ -239,14 +247,16 @@ func (s *Store) next(ctx context.Context, runStartedAt time.Time) (*queued, erro
 			AND (last_attempt_at IS NULL OR last_attempt_at < $2
 				OR (requested_at IS NOT NULL AND last_attempt_at < requested_at))
 		ORDER BY requested_at ASC NULLS LAST, input_count DESC, teacher_isu
-		LIMIT 1`, s.maxAttempts, runStartedAt).Scan(&q.isu, &q.inputHash, &q.inputCount)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, nil
-	}
+		LIMIT $3`, s.maxAttempts, runStartedAt, limit)
 	if err != nil {
 		return nil, persistence(err)
 	}
-	return &q, nil
+	list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (queued, error) {
+		var q queued
+		err := row.Scan(&q.isu, &q.inputHash, &q.inputCount)
+		return q, err
+	})
+	return list, persistence(err)
 }
 
 // takeBudget takes one request of the budget of the day of now in the budget zone, as Google resets the quota; a new
