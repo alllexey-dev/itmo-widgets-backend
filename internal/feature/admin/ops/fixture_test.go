@@ -65,6 +65,17 @@ type world struct {
 	requested   []int
 	sumStarts   int
 	teachers    map[int]string
+
+	buildsSince   func(since time.Time) []ports.ClientBuildCount
+	kindRows      []ports.ClientKindCount
+	groupRows     []ports.ClientBuildGroupCount
+	platformRows  []ports.ClientPlatformCount
+	dailyRows     []ports.ClientDayCount
+	dailyFrom     jsonx.LocalDate
+	outcomeRows   []ports.SportOutcomeRow
+	errorRows     []ports.SportErrorRow
+	sportLatest   []ports.SportUpdateLog
+	sportLastSent *time.Time
 }
 
 func (w *world) touch(name string) {
@@ -171,7 +182,7 @@ func (w *world) group(t *testing.T, user uuid.UUID, name string, course int) {
 	w.exec(t, `INSERT INTO user_study_groups (user_id, group_id) VALUES ($1, $2)`, user, id)
 }
 
-// audits are the audit rows, oldest first, as "ACTION target details" by actor.
+// audits are the audit rows as "ACTION target details", "-" for no details.
 func (w *world) audits(t *testing.T) []string {
 	t.Helper()
 	ctx := context.Background()
@@ -194,12 +205,14 @@ func (w *world) audits(t *testing.T) []string {
 	return out
 }
 
+// wantAudits compares the audit rows in any order: the fake clock stands still, so rows of one test share a time.
 func (w *world) wantAudits(t *testing.T, want ...string) {
 	t.Helper()
-	if want == nil {
-		want = []string{}
-	}
-	if got := w.audits(t); !slices.Equal(got, want) {
+	want = append([]string{}, want...)
+	got := w.audits(t)
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
 		t.Fatalf("audit %q, want %q", got, want)
 	}
 }
@@ -284,9 +297,12 @@ func (f fakePush) AdminDevices(_ context.Context, id uuid.UUID) ([]wire.AdminDev
 	return f.w.devices[id], nil
 }
 
-func (f fakePush) CountActiveByClientBuild(context.Context, time.Time) ([]ports.ClientBuildCount, error) {
+func (f fakePush) CountActiveByClientBuild(_ context.Context, since time.Time) ([]ports.ClientBuildCount, error) {
 	f.w.touch("CountActiveByClientBuild")
-	return nil, nil
+	if f.w.buildsSince == nil {
+		return nil, nil
+	}
+	return f.w.buildsSince(since), nil
 }
 
 type fakeLinks struct {
@@ -311,22 +327,23 @@ func (f fakeClients) InstancesOf(_ context.Context, id uuid.UUID) ([]ports.Clien
 
 func (f fakeClients) CountActiveByKind(context.Context, time.Time, time.Time, time.Time) ([]ports.ClientKindCount, error) {
 	f.w.touch("CountActiveByKind")
-	return nil, nil
+	return f.w.kindRows, nil
 }
 
 func (f fakeClients) CountActiveByBuildGroup(context.Context, time.Time, time.Time) ([]ports.ClientBuildGroupCount, error) {
 	f.w.touch("CountActiveByBuildGroup")
-	return nil, nil
+	return f.w.groupRows, nil
 }
 
 func (f fakeClients) CountActiveByPlatform(context.Context, time.Time) ([]ports.ClientPlatformCount, error) {
 	f.w.touch("CountActiveByPlatform")
-	return nil, nil
+	return f.w.platformRows, nil
 }
 
-func (f fakeClients) Daily(context.Context, jsonx.LocalDate) ([]ports.ClientDayCount, error) {
+func (f fakeClients) Daily(_ context.Context, from jsonx.LocalDate) ([]ports.ClientDayCount, error) {
 	f.w.touch("Daily")
-	return nil, nil
+	f.w.dailyFrom = from
+	return f.w.dailyRows, nil
 }
 
 type fakeConnections struct {
@@ -418,22 +435,22 @@ type fakeCatalog struct {
 
 func (f fakeCatalog) CountOutcomesSince(context.Context, time.Time) ([]ports.SportOutcomeRow, error) {
 	f.w.touch("CountOutcomesSince")
-	return nil, nil
+	return f.w.outcomeRows, nil
 }
 
 func (f fakeCatalog) CountErrorsSince(context.Context, time.Time) ([]ports.SportErrorRow, error) {
 	f.w.touch("CountErrorsSince")
-	return nil, nil
+	return f.w.errorRows, nil
 }
 
 func (f fakeCatalog) LastAt(context.Context, wire.SportUpdateOutcome) (*time.Time, error) {
 	f.w.touch("LastAt")
-	return nil, nil
+	return f.w.sportLastSent, nil
 }
 
 func (f fakeCatalog) Latest(context.Context) ([]ports.SportUpdateLog, error) {
 	f.w.touch("Latest")
-	return nil, nil
+	return f.w.sportLatest, nil
 }
 
 type fakeQueue struct {
