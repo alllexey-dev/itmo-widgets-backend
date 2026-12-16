@@ -27,9 +27,8 @@ import (
 // Name is the module name and the switch name.
 const Name = "reviews"
 
-// Deps are what the module is built from. Kick, FlowTeachers, Copies, Summaries and MyItmo may be nil when their
-// module is off: a save then queues no check, a teacher is known by the other sources only, there are no copies and
-// no summaries, and official names are unavailable.
+// Deps are what the module is built from. Kick and MyItmo may be nil: a save then queues no ISU check (the job's next
+// run finds the review anyway) and official teacher names are unavailable.
 type Deps struct {
 	DB    *db.DB
 	Clock clock.Clock
