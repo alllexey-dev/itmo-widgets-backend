@@ -88,6 +88,10 @@ func New(deps Deps) *Module {
 	return &Module{service: s, statistics: &Statistics{db: deps.DB}, api: s, recentAuth: recentAuth}
 }
 
+// BindDeletion sets the other features' parts of an account deletion, most of them built after users. Call it before
+// the first request.
+func (m *Module) BindDeletion(d AccountDeleters) { m.service.deleters = d }
+
 // Name is the switch name: FEATURE_USERS_ENABLED.
 func (m *Module) Name() string { return Name }
 

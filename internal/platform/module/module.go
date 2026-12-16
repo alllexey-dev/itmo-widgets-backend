@@ -48,6 +48,12 @@ type OwnSwitch interface {
 	Switch() string
 }
 
+// Idler is a module with its own switch that tells why it does no work: its switch is off, or it lacks on this node
+// what it needs (a key, a socket, a valid setting). The startup log says it; "" means the module works.
+type Idler interface {
+	Idle() string
+}
+
 var validName = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 
 // ValidName reports whether name can be a module name: lower snake case, starting with a letter, so that

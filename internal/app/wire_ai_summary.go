@@ -10,8 +10,8 @@ import (
 // only place that binds this module's internal/ports providers to their consumers; only the ai_summary unit edits this
 // file.
 //
-// Provides the summaries to reviews (TeacherSummaries) and admin (SummariesAdmin). Reviews is built later: the
-// integration binds its SummaryCandidates with Module.Bind.
+// Provides the summaries to reviews (TeacherSummaries) and admin (SummariesAdmin). Reviews is built later: its
+// SummaryCandidates are bound with Module.Bind once every module is built.
 func wireAiSummary(a *App) module.Module {
 	m := summary.New(summary.Deps{
 		DB:          a.db,
@@ -24,9 +24,9 @@ func wireAiSummary(a *App) module.Module {
 		Credentials: provided[ports.CredentialStore](a),
 		Copies:      provided[ports.ExternalReviews](a),
 		Coaches:     provided[ports.SportCoaches](a),
-		Candidates:  provided[ports.SummaryCandidates](a),
 	})
 	provide[ports.TeacherSummaries](a, m.Summaries())
 	provide[ports.SummariesAdmin](a, m.Admin())
+	afterBuild(a, func() { m.Bind(provided[ports.SummaryCandidates](a)) })
 	return m
 }

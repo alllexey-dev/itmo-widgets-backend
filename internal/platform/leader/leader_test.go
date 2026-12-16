@@ -1,8 +1,11 @@
 package leader_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -155,7 +158,8 @@ func TestSelfDemotionWithoutARenewal(t *testing.T) {
 func TestRunTakesRenewsAndReleaseHandsOver(t *testing.T) {
 	d := pgtest.New(t)
 	fast := leader.Options{Term: 2 * time.Second, RenewEvery: 50 * time.Millisecond, CheckEvery: 50 * time.Millisecond, RetryEvery: 50 * time.Millisecond, DemoteAfter: time.Second}
-	a := leader.New(d, "n1", fast, nil)
+	var out bytes.Buffer
+	a := leader.New(d, "n1", fast, slog.New(slog.NewTextHandler(&out, nil)))
 	b := leader.New(d, "n2", fast, nil)
 	acquiredB := make(chan struct{}, 1)
 	b.OnAcquire(func() { acquiredB <- struct{}{} })
@@ -185,6 +189,10 @@ func TestRunTakesRenewsAndReleaseHandsOver(t *testing.T) {
 	}
 	if _, token, _ := row(t, d); token != 2 {
 		t.Fatalf("token %d", token)
+	}
+	// A release on shutdown is no loss.
+	if logs := out.String(); strings.Contains(logs, "lost") || !strings.Contains(logs, "level=INFO msg=\"leader lease released\"") {
+		t.Fatalf("logs:\n%s", logs)
 	}
 }
 

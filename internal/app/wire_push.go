@@ -35,6 +35,7 @@ func wirePush(a *App) module.Module {
 	provide[ports.InstallDevices](a, s)
 	provide[ports.DeviceLastLogin](a, s)
 	provide[ports.PushAdmin](a, s)
+	provide[ports.PushAccountDeletion](a, m.AccountDeletion())
 	return m
 }
 

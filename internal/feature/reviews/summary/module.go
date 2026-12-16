@@ -150,6 +150,14 @@ func (m *Module) Available() (bool, string) {
 	return m.service.unavailable == "", m.service.unavailable
 }
 
+// Idle says why the module does no work (module.Idler): its switch is off or it cannot run on this node.
+func (m *Module) Idle() string {
+	if !m.service.enabled {
+		return m.Switch() + "=false"
+	}
+	return m.service.unavailable
+}
+
 // Routes registers nothing: the admin page of the summaries is admin's, the summaries reach users through reviews.
 func (m *Module) Routes(r *httpx.Router) {}
 

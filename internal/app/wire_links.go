@@ -43,6 +43,7 @@ func wireLinks(a *App) module.Module {
 	provide[ports.FlowLinkIsuQueue](a, m.IsuQueue())
 	provide[ports.SharedLinks](a, m.Shared())
 	provide[ports.LinksAdmin](a, m.Admin())
+	provide[ports.LinksAccountDeletion](a, m.AccountDeletion())
 	// Moderation acts on subject links through its target registry; with moderation off there is nobody to register
 	// with.
 	if r := provided[ports.ModerationTargetRegistry](a); r != nil {
@@ -51,11 +52,6 @@ func wireLinks(a *App) module.Module {
 	addUsage(a, m.UsageSources()...)
 	return m
 }
-
-// noFlowMembers answers that nobody is a member of a flow.
-type noFlowMembers struct{}
-
-func (noFlowMembers) IsMember(context.Context, uuid.UUID, int64) (bool, error) { return false, nil }
 
 // lateLinkUsers is the part of the users ports links calls, looked up at the call.
 type lateLinkUsers struct{ a *App }

@@ -80,6 +80,14 @@ func (m *Module) Name() string { return Name }
 // Switch is the module's own switch (module.OwnSwitch).
 func (m *Module) Switch() string { return "REVIEWS_SYNC_ENABLED" }
 
+// Idle says why the module does no work (module.Idler): its switch is off.
+func (m *Module) Idle() string {
+	if !m.syncer.enabled {
+		return m.Switch() + "=false"
+	}
+	return ""
+}
+
 // Routes registers nothing: the admin page of the sync is admin's.
 func (m *Module) Routes(r *httpx.Router) {}
 

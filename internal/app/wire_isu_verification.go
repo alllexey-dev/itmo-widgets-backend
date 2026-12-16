@@ -12,7 +12,7 @@ import (
 //
 // Provides the ISU flows to links and reviews (IsuFlowMembers, IsuFlowTeachers, IsuVerificationKick) and the
 // listener of credential replacements to credentials. Reviews (ReviewVerificationQueue) and links (FlowLinkIsuQueue)
-// are built later: the integration binds them with Module.Bind.
+// are built later and bound with Module.Bind once every module is built.
 func wireIsuVerification(a *App) module.Module {
 	m := isu.New(isu.Deps{
 		DB:          a.db,
@@ -24,12 +24,13 @@ func wireIsuVerification(a *App) module.Module {
 		Credentials: provided[ports.CredentialStore](a),
 		Rotation:    provided[ports.CredentialRotation](a),
 		Users:       provided[ports.UserReader](a),
-		Reviews:     provided[ports.ReviewVerificationQueue](a),
-		Links:       provided[ports.FlowLinkIsuQueue](a),
 	})
 	provide[ports.IsuVerificationKick](a, m.Kick())
 	provide[ports.IsuFlowMembers](a, m.FlowMembers())
 	provide[ports.IsuFlowTeachers](a, m.FlowTeachers())
 	provide[ports.CredentialReplacedListener](a, m.CredentialListener())
+	afterBuild(a, func() {
+		m.Bind(provided[ports.ReviewVerificationQueue](a), provided[ports.FlowLinkIsuQueue](a))
+	})
 	return m
 }
