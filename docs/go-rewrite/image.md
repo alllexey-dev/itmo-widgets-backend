@@ -2,9 +2,11 @@
 
 What wave 2 built for running the Go Backend: the image, a stack for one host
 with its own PostgreSQL, the variables file, and what has to change in the
-running deployment at the cut-over. Until then `deploy/Dockerfile`,
-`deploy/compose.yaml`, `deliver.yml`, `release.yml` and
-[deployment](../ops/deployment.md) describe the Kotlin image that runs.
+running deployment at the cut-over. Since the cut-over change,
+`deploy/compose.yaml`, `deliver.yml` and [deployment](../ops/deployment.md)
+describe the Go image; `deploy/Dockerfile` is the image of the frozen Kotlin
+reference, which nothing deploys. The switch itself is the
+[cut-over runbook](../ops/go-cutover.md).
 
 | File | What it is |
 |---|---|
@@ -79,8 +81,8 @@ docker compose up -d --build
   the database answers and this instance is active (it holds the lease and
   has run the migrations). On one host the only instance is always active.
 - A directory of its own (`deploy/go/`), because Compose reads `.env` from
-  the directory of the compose file and `deploy/.env` belongs to the Kotlin
-  stack.
+  the directory of the compose file and `deploy/.env` belongs to the server
+  stacks' template `deploy/compose.yaml` and the local database.
 - The Firebase key and the analyzer socket are commented examples in the
   compose file; Gemini needs a proxy (`GEMINI_PROXY_HOST`) the stack does not
   bring.
@@ -109,8 +111,28 @@ own variables (`COMPOSE_PROJECT_NAME`, `POSTGRES_DB`, `POSTGRES_IMAGE`,
 
 ## At the cut-over
 
-`deploy/compose.yaml` (and the server's copies in `itmowidgets-dev` and
-`itmowidgets`):
+The plan as wave 2 wrote it. The cut-over change carried it out with these
+corrections (the server's edits are in the
+[runbook](../ops/go-cutover.md#server-changes)):
+
+- The server's stack files are not plain copies of `deploy/compose.yaml`: they
+  add `JAVA_TOOL_OPTIONS`, `MALLOC_ARENA_MAX`, the analyzer socket mount and
+  `group_add`, have no `gemini-proxy` sidecar (the shared `egress` stack joins
+  the `gemini` network) and pass no `CONNECTIONS_IDENTITY_KEY`.
+- `JAVA_TOOL_OPTIONS` and `MALLOC_ARENA_MAX` stay on the server while
+  `platform rollback` can return to Kotlin; the Go binary reads neither.
+- Nothing Go-only goes into the stack files while Kotlin is a rollback target:
+  no `read_only: true` (the JVM writes to `/tmp`), no compose healthcheck
+  through `backend healthcheck`, and `SMOKE_URLS` stays `version-info`, which
+  Go answers as soon as it listens, before it is active; the owner checks
+  `/api/health` after a deploy instead.
+- `cap_drop: [ALL]` and `no-new-privileges` were added; the Kotlin image runs
+  with them as well. `NODE_NAME` is required (`home-dev`, `home`).
+- `deliver.yml` does not run `./gradlew build`: the Kotlin reference is checked
+  on pull requests only.
+
+The plan for `deploy/compose.yaml` (and the server's copies in
+`itmowidgets-dev` and `itmowidgets`):
 
 - `backend.build` points at the Go image: `context: ..`,
   `dockerfile: deploy/go/Dockerfile` (only for local builds; the server pulls
@@ -151,7 +173,8 @@ the Go runner writes and ignores `V44`.
 ## Still to check
 
 The image against a copy of the development database (the last item of the
-definition of done) needs the owner: a dump of `itmowidgets-dev` restored into
+definition of done) needs the owner; the commands are in the
+[runbook](../ops/go-cutover.md#the-copy-check-and-the-rollback-rehearsal): a dump of `itmowidgets-dev` restored into
 a scratch PostgreSQL 17 with the same role, then this image started with that
 `DB_URL`, `DB_USER` and `DB_PASSWORD` and no seeds or keys. Expected: the
 bootstrap applies only `V44` (the schema has no `job_leader` yet, so the log
