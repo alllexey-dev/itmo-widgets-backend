@@ -16,6 +16,7 @@ type Known struct {
 	Where    string // the JSON path, header, table
 	Kotlin   string // a pattern of Kotlin's value
 	Go       string // a pattern of Go's value
+	Note     string // a pattern of the difference's note
 	Reason   string
 }
 
@@ -40,7 +41,7 @@ func KnownDifferences() []Known {
 
 func (k Known) matches(scenario, op string, d *Diff) bool {
 	return (k.Class == "" || k.Class == d.Class) && glob(k.Op, op) && glob(k.Scenario, scenario) &&
-		glob(k.Where, d.Where) && glob(k.Kotlin, d.Kotlin) && glob(k.Go, d.Go)
+		glob(k.Where, d.Where) && glob(k.Kotlin, d.Kotlin) && glob(k.Go, d.Go) && glob(k.Note, d.Note)
 }
 
 func (r *Runner) accept(scenario, op string, d *Diff) {

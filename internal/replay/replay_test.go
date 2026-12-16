@@ -99,8 +99,12 @@ func TestTimestamps(t *testing.T) {
 	if d := compareStrings(t, norm, f(now, ms), f(now.Add(10*time.Minute), ms)); len(d) != 1 {
 		t.Errorf("fresh times 10 min apart: %v", d)
 	}
-	if d := compareStrings(t, norm, f(now, ms), f(now, time.RFC3339Nano)); len(d) != 1 || !strings.Contains(d[0].Note, "format") {
-		t.Errorf("formats differ: %v", d)
+	if d := compareStrings(t, norm, f(now, "2006-01-02T15:04:05.000000000Z07:00"), f(now, "2006-01-02T15:04:05.000000Z07:00")); len(d) != 1 ||
+		!strings.Contains(d[0].Note, "precision differs: 9 vs 6") {
+		t.Errorf("precision differs: %v", d)
+	}
+	if d := compareStrings(t, norm, f(now, ms), f(now.In(moscow), ms)); len(d) != 1 || !strings.Contains(d[0].Note, "format") {
+		t.Errorf("zones differ: %v", d)
 	}
 	old := now.AddDate(-1, 0, 0)
 	if d := compareStrings(t, norm, f(old, ms), f(old.Add(time.Second), ms)); len(d) != 1 {

@@ -1,6 +1,7 @@
 package replay
 
 import (
+	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
@@ -207,6 +208,15 @@ func timeShape(s string) (time.Time, string, bool) {
 	return t, shape, true
 }
 
+// fraction is the number of fraction digits of a time shape.
+func fraction(shape string) int {
+	_, after, ok := strings.Cut(shape, ".")
+	if !ok {
+		return 0
+	}
+	return len(after) - len(strings.TrimLeft(after, "d"))
+}
+
 var moscow = func() *time.Location {
 	l, err := time.LoadLocation("Europe/Moscow")
 	if err != nil {
@@ -227,6 +237,10 @@ func (n *Norm) sameTime(k, g string) (equal bool, isTime bool, note string) {
 		return true, true, ""
 	}
 	if sk != sg {
+		if fk, fg := fraction(sk), fraction(sg); fk != fg && strings.Replace(sk, "."+strings.Repeat("d", fk), "", 1) ==
+			strings.Replace(sg, "."+strings.Repeat("d", fg), "", 1) {
+			return false, true, fmt.Sprintf("date-time precision differs: %d vs %d fraction digits", fk, fg)
+		}
 		return false, true, "date-time format differs: " + sk + " vs " + sg
 	}
 	if tk.Before(n.Fresh) || tg.Before(n.Fresh) {
