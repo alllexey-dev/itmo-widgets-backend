@@ -12,9 +12,9 @@ import (
 
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/config"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/db"
-	"github.com/alllexey-dev/itmo-widgets-backend/internal/wire"
 	testclock "github.com/alllexey-dev/itmo-widgets-backend/internal/testkit/clock"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/testkit/pgtest"
+	"github.com/alllexey-dev/itmo-widgets-backend/internal/wire"
 )
 
 var vNow = time.Date(2026, 9, 24, 9, 0, 0, 0, time.UTC)
