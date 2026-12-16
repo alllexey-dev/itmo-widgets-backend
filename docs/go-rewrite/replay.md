@@ -39,6 +39,14 @@ deploy/replay/stand.sh down                   # containers, network, volume and 
   the default `empty`, each backend migrates its own empty database and the run
   compares the two schemas (`pg_dump --schema-only`) and the
   `flyway_schema_history` rows.
+- A dump of a real database (development) holds real data and stored upstream
+  credentials: restore it only into this stand, whose backends have no route
+  out, and write its reports outside the repository (`run -out DIR`). The
+  scenario `crawl/existing-users` signs in as every user of the snapshot (the
+  fake realm mints a token for any ISU number) and reads every GET operation,
+  the ones with path parameters filled from earlier answers; it sends no
+  writes and does nothing on `empty`. Scenarios that make up users refuse an
+  ISU number the snapshot already has.
 - Several stands run at once: the Compose project is `iwb-replay-<directory of
   the checkout>` unless `--project NAME` (or `REPLAY_PROJECT`) says otherwise,
   and the five published ports are `REPLAY_PORT_BASE` + 0..4 on 127.0.0.1

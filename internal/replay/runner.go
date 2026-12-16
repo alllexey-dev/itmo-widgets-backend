@@ -48,6 +48,8 @@ type Runner struct {
 
 	fakeSeq int64
 	report  *Report
+	// snapshot are the ISU numbers of the users the snapshot brought, read before the first scenario.
+	snapshot []int
 }
 
 // NewRunner prepares a run against the stand.
@@ -95,6 +97,9 @@ func (r *Runner) Run(ctx context.Context) error {
 	for _, c := range seq {
 		r.fakeSeq = max(r.fakeSeq, c.Seq)
 		r.report.Outbound = append(r.report.Outbound, OutboundRecord{Step: "before the run", Call: c})
+	}
+	if r.snapshot, err = snapshotUsers(ctx, r.opt.Stand); err != nil {
+		return fmt.Errorf("users of the snapshot: %w", err)
 	}
 	for _, sc := range Scenarios(r.opt.Only) {
 		r.runScenario(sc)

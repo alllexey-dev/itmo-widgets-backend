@@ -4,6 +4,7 @@ import (
 	"crypto/rsa"
 	"fmt"
 	"maps"
+	"slices"
 	"time"
 
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/replay/stand"
@@ -44,10 +45,23 @@ func (g Group) claim() map[string]any {
 var DefaultGroup = Group{Name: "R3999", Course: 2, FacultyID: 900001, FacultyName: "Факультет тестовых данных",
 	FacultyShort: "ФТД", Qualification: 9000001, QualName: "Бакалавр"}
 
-// User is an actor with a made-up profile: "Тестов<isu> Тест", one group.
+// User is an actor with a made-up profile: "Тестов<isu> Тест", one group. A made-up ISU number that a user of the
+// snapshot already has stops the scenario: scenarios must never act as a real user (see Existing).
 func (s *S) User(isu int) *Actor {
+	if slices.Contains(s.r.snapshot, isu) {
+		panic(fmt.Sprintf("the made-up ISU number %d belongs to a user of the snapshot; pick another", isu))
+	}
 	return &Actor{s: s, ISU: isu, Sid: fmt.Sprintf("replay-sid-%d", isu), Family: fmt.Sprintf("Тестов%d", isu),
 		Given: "Тест", Email: fmt.Sprintf("u%d@example.invalid", isu), Groups: []Group{DefaultGroup}}
+}
+
+// SnapshotUsers are the ISU numbers of the users the snapshot brought, in order; none on the empty snapshot.
+func (s *S) SnapshotUsers() []int { return slices.Clone(s.r.snapshot) }
+
+// Existing is a user of the snapshot, for read-only scenarios: only its access tokens are meaningful, the profile
+// is empty because the stand has no ID token of a real user.
+func (s *S) Existing(isu int) *Actor {
+	return &Actor{s: s, ISU: isu, Sid: fmt.Sprintf("replay-sid-%d", isu)}
 }
 
 func (a *Actor) access(now time.Time, authAge time.Duration) map[string]any {

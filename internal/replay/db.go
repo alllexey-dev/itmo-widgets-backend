@@ -26,7 +26,7 @@ var IgnoredColumns = map[string]bool{
 	"poll_secret_hash":                     true,
 	"refresh_hash":                         true,
 	"previous_refresh_hash":                true,
-	"pairing_challenges.code":              true,
+	"connection_pair_challenges.code":      true,
 	"flyway_schema_history.installed_on":   true,
 	"flyway_schema_history.execution_time": true,
 }
@@ -158,6 +158,20 @@ func readTables(ctx context.Context, conn *pgx.Conn) (map[string]*tableRows, err
 		out[name] = tr
 	}
 	return out, nil
+}
+
+// snapshotUsers are the ISU numbers in users of the Kotlin database (both start from the same snapshot).
+func snapshotUsers(ctx context.Context, st *stand.Stand) ([]int, error) {
+	conn, err := pgx.Connect(ctx, st.DSN(Databases[Kotlin]))
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Close(ctx)
+	rows, err := conn.Query(ctx, `SELECT isu FROM users ORDER BY isu`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[int])
 }
 
 func anchorUsers(ctx context.Context, conn *pgx.Conn, norm *Norm, side Side) error {
