@@ -111,9 +111,9 @@ func TestTheSheetIDComesOnlyFromANormalizedGoogleSheetsURL(t *testing.T) {
 func TestLinksNormalizeHostStripTrackingFragmentsAndTrailingSlashesButRetainUsefulQuery(t *testing.T) {
 	cases := map[string]string{
 		" HTTPS://GITHUB.COM:443/example/?utm_source=app&tab=readme&fbclid=discard#intro ": "https://github.com/example?tab=readme",
-		"https://github.com/example?%75tm_source=x&a=1":                                   "https://github.com/example?a=1",
-		"https://example.org/page#section":                                                "https://example.org/page",
-		"https://[::1]/x":                                                                 "https://[::1]/x",
+		"https://github.com/example?%75tm_source=x&a=1":                                    "https://github.com/example?a=1",
+		"https://example.org/page#section":                                                 "https://example.org/page",
+		"https://[::1]/x":                                                                  "https://[::1]/x",
 	}
 	for raw, want := range cases {
 		r := mustNormalize(t, raw)
