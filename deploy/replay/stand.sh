@@ -162,6 +162,8 @@ reset() {
   log "waiting for both backends"
   wait_http "http://127.0.0.1:$(var REPLAY_PORT_GO)/api/health" 120 || { dc logs --tail 50 go; die "Go is not up"; }
   wait_http "http://127.0.0.1:$(var REPLAY_PORT_KOTLIN)/api/app/version-info" 240 || { dc logs --tail 80 kotlin; die "Kotlin is not up"; }
+  # The answered Kotlin probe counts in stats_daily; one on Go too keeps the daily counters of the two equal.
+  curl -fsS -o /dev/null "http://127.0.0.1:$(var REPLAY_PORT_GO)/api/app/version-info" || true
   log "both backends answer: kotlin 127.0.0.1:$(var REPLAY_PORT_KOTLIN), go 127.0.0.1:$(var REPLAY_PORT_GO)"
 }
 

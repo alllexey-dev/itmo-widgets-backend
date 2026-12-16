@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os/exec"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -107,7 +108,11 @@ func CompareDatabases(ctx context.Context, st *stand.Stand, norm *Norm, settled 
 			notes = append(notes, fmt.Sprintf("%s: only the first %d rows of a side were read", t, maxRows))
 		}
 		compared++
-		diffs = append(diffs, compareTable(norm, t, k.rows, g.rows, all)...)
+		kr, gr := k.rows, g.rows
+		if t == "stats_daily" {
+			kr, gr = foldLatency(kr), foldLatency(gr)
+		}
+		diffs = append(diffs, compareTable(norm, t, kr, gr, all)...)
 	}
 	notes = append(notes, fmt.Sprintf("%d tables compared", compared))
 	return diffs, notes, nil
@@ -158,6 +163,34 @@ func readTables(ctx context.Context, conn *pgx.Conn) (map[string]*tableRows, err
 		out[name] = tr
 	}
 	return out, nil
+}
+
+// foldLatency sums the http_ms rows of stats_daily over their latency bucket (dim2): which bucket a request falls
+// into is the speed of the side, not its behavior, while the count per route group must agree.
+func foldLatency(rows []*jsontree.Node) []*jsontree.Node {
+	out := make([]*jsontree.Node, 0, len(rows))
+	sums := map[[3]string]int64{}
+	var order [][3]string
+	for _, r := range rows {
+		if r.Get("metric") == nil || r.Get("metric").Text != "http_ms" {
+			out = append(out, r)
+			continue
+		}
+		key := [3]string{r.Get("day").Text, "http_ms", r.Get("dim1").Text}
+		if _, ok := sums[key]; !ok {
+			order = append(order, key)
+		}
+		v, _ := strconv.ParseInt(r.Get("value").Text, 10, 64)
+		sums[key] += v
+	}
+	for _, key := range order {
+		str := func(s string) *jsontree.Node { return &jsontree.Node{Kind: jsontree.String, Text: s} }
+		out = append(out, &jsontree.Node{Kind: jsontree.Object,
+			Keys: []string{"day", "dim1", "dim2", "value", "metric"},
+			Vals: []*jsontree.Node{str(key[0]), str(key[2]), str("any latency"),
+				{Kind: jsontree.Number, Text: strconv.FormatInt(sums[key], 10)}, str(key[1])}})
+	}
+	return out
 }
 
 // snapshotUsers are the ISU numbers in users of the Kotlin database (both start from the same snapshot).

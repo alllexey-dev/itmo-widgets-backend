@@ -229,3 +229,45 @@ func TestPercentile(t *testing.T) {
 		t.Errorf("pct: %v %v %v", pct(v, 50), pct(v, 99), pct(v, 1))
 	}
 }
+
+func TestOutboundDuringRequest(t *testing.T) {
+	t0 := time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
+	s := SideRecord{start: t0, end: t0.Add(100 * time.Millisecond)}
+	for _, c := range []struct {
+		at   time.Duration
+		want bool
+	}{{50 * time.Millisecond, true}, {-10 * time.Millisecond, true}, {-time.Second, false}, {time.Second, false}} {
+		if got := s.during(t0.Add(c.at)); got != c.want {
+			t.Errorf("during(%v) = %v, want %v", c.at, got, c.want)
+		}
+	}
+	if (SideRecord{}).during(t0) {
+		t.Error("a side that sent nothing has no calls")
+	}
+}
+
+func TestFoldLatency(t *testing.T) {
+	row := func(s string) *jsontree.Node {
+		n, err := jsontree.Parse([]byte(s))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	got := foldLatency([]*jsontree.Node{
+		row(`{"day":"2026-12-17","dim1":"users","dim2":"10","value":3,"metric":"http_ms"}`),
+		row(`{"day":"2026-12-17","dim1":"users","dim2":"25","value":2,"metric":"http_ms"}`),
+		row(`{"day":"2026-12-17","dim1":"users","dim2":"2xx","value":5,"metric":"http"}`),
+	})
+	var texts []string
+	for _, n := range got {
+		texts = append(texts, n.String())
+	}
+	want := []string{
+		`{"day":"2026-12-17","dim1":"users","dim2":"2xx","value":5,"metric":"http"}`,
+		`{"day":"2026-12-17","dim1":"users","dim2":"any latency","value":5,"metric":"http_ms"}`,
+	}
+	if strings.Join(texts, "\n") != strings.Join(want, "\n") {
+		t.Errorf("got\n%s\nwant\n%s", strings.Join(texts, "\n"), strings.Join(want, "\n"))
+	}
+}

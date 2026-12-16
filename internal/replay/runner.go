@@ -242,6 +242,8 @@ func (r *Runner) send(s *S, side Side, req Req, out *SideRecord) *Resp {
 		hreq.Header.Set(k, s.Subst(side, v))
 	}
 	start := time.Now()
+	out.start = start
+	defer func() { out.end = time.Now() }()
 	resp, err := r.client.Do(hreq)
 	if err != nil {
 		out.Ms = ms(time.Since(start))
@@ -331,16 +333,18 @@ func (r *Runner) outbound(rec *StepRecord) {
 	for _, c := range calls {
 		r.fakeSeq = max(r.fakeSeq, c.Seq)
 		line := fmt.Sprintf("%s https://%s%s -> %d %s", c.Method, c.Host, c.Path, c.Status, c.Answer)
+		side, ok := map[string]Side{"kotlin": Kotlin, "go": Go}[c.Side]
+		// A call outside the side's request is a background job's (the jobs run on their own clocks on both
+		// sides), so it is kept in the report but not held against the step that happened to be running.
+		if !ok || !rec.Side[side].during(c.Time) {
+			r.report.Outbound = append(r.report.Outbound, OutboundRecord{Step: BackgroundStep, Call: c})
+			continue
+		}
 		r.report.Outbound = append(r.report.Outbound, OutboundRecord{Step: rec.Scenario + " #" + fmt.Sprint(rec.N), Call: c})
 		if c.Answer == "realm" {
 			continue
 		}
-		switch c.Side {
-		case "kotlin":
-			rec.Side[Kotlin].Outbound = append(rec.Side[Kotlin].Outbound, line)
-		case "go":
-			rec.Side[Go].Outbound = append(rec.Side[Go].Outbound, line)
-		}
+		rec.Side[side].Outbound = append(rec.Side[side].Outbound, line)
 	}
 }
 

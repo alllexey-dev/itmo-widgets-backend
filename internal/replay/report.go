@@ -56,6 +56,18 @@ type SideRecord struct {
 	Body     string      `json:"body,omitempty"`
 	Err      string      `json:"err,omitempty"`
 	Outbound []string    `json:"outbound,omitempty"`
+
+	start, end time.Time // the request on this side, to tell its outside calls from a background job's
+}
+
+// BackgroundStep is the step of an outside call made while no request of its side was in flight.
+const BackgroundStep = "between steps (background)"
+
+// outboundSlack covers the clock of the fake (in the Docker VM) against the host's.
+const outboundSlack = 25 * time.Millisecond
+
+func (s SideRecord) during(t time.Time) bool {
+	return !s.start.IsZero() && !t.Before(s.start.Add(-outboundSlack)) && !t.After(s.end.Add(outboundSlack))
 }
 
 // OutboundRecord is a call to the outside world and the step it happened in.
