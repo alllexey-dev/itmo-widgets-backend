@@ -146,11 +146,12 @@ func (s *service) updateSportSettings(ctx context.Context, adminID uuid.UUID,
 		if err != nil {
 			return err
 		}
-		if before.Limit != request.AutoSignLimit {
-			if err := s.SportQueue.StoreAutoSignLimit(ctx, request.AutoSignLimit, adminID, s.Clock.Now()); err != nil {
+		limit := int(request.AutoSignLimit)
+		if before.Limit != limit {
+			if err := s.SportQueue.StoreAutoSignLimit(ctx, limit, adminID, s.Clock.Now()); err != nil {
 				return err
 			}
-			details := fmt.Sprintf("autoSignLimit %d -> %d", before.Limit, request.AutoSignLimit)
+			details := fmt.Sprintf("autoSignLimit %d -> %d", before.Limit, limit)
 			if err := s.record(ctx, adminID, audit.SportSettingsChanged, "sport-settings", &details); err != nil {
 				return err
 			}
