@@ -43,8 +43,6 @@ GET /api/admin/users/{isu}
 PUT /api/admin/users/{isu}/agent-access
 DELETE /api/admin/users/{isu}/roles/{role}
 PUT /api/admin/users/{isu}/roles/{role}
-GET /api/app/version
-GET /api/app/version-info
 GET /api/client/events
 GET /api/client/me
 POST /api/client/pair/renew
