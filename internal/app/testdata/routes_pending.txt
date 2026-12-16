@@ -48,14 +48,6 @@ GET /api/client/me
 POST /api/client/pair/renew
 DELETE /api/client/self
 PUT /api/client/status
-GET /api/friends
-GET /api/friends/requests/incoming
-GET /api/friends/requests/outgoing
-DELETE /api/friends/{isu}
-POST /api/friends/{isu}/accept
-POST /api/friends/{isu}/cancel
-POST /api/friends/{isu}/reject
-POST /api/friends/{isu}/request
 DELETE /api/links/{id}
 PUT /api/links/{id}
 POST /api/links/{id}/report
