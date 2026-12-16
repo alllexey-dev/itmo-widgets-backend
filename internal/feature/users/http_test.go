@@ -362,7 +362,7 @@ func TestPushesAreHandedOverOnlyAfterTheCommit(t *testing.T) {
 	if _, err := f.s.Act(ctx, viewer, ownerISU, ports.ProfileActionRequest); err != nil {
 		t.Fatal(err)
 	}
-	got := f.social.delivered()
+	got := f.delivered()
 	if len(got) != 1 || got[0].ActorISU != viewerISU || got[0].Event != wire.FriendshipEventRequestReceived || f.social.inTx[0] {
 		t.Fatalf("%+v %v", got, f.social.inTx)
 	}
@@ -370,7 +370,7 @@ func TestPushesAreHandedOverOnlyAfterTheCommit(t *testing.T) {
 	if _, err := f.s.Act(ctx, viewer, 999999, ports.ProfileActionRequest); apierr.From(err).Code != apierr.NotFound {
 		t.Fatal(err)
 	}
-	if got := f.social.delivered(); len(got) != 1 {
+	if got := f.delivered(); len(got) != 1 {
 		t.Fatalf("%+v", got)
 	}
 	// A failed delivery is logged and the change stands.
@@ -379,7 +379,7 @@ func TestPushesAreHandedOverOnlyAfterTheCommit(t *testing.T) {
 	if p, err := f.s.Act(ctx, viewer, ownerISU, ports.ProfileActionAccept); err != nil || p.Relationship != wire.RelationshipStateFriends {
 		t.Fatalf("%+v %v", p, err)
 	}
-	if got := f.social.delivered(); len(got) != 2 || got[1].Event != wire.FriendshipEventRequestAccepted {
+	if got := f.delivered(); len(got) != 2 || got[1].Event != wire.FriendshipEventRequestAccepted {
 		t.Fatalf("%+v", got)
 	}
 }
@@ -698,5 +698,25 @@ func TestSecurity(t *testing.T) {
 	f.scalar(t, &strangers, `SELECT count(*) FROM users WHERE isu = 100004`)
 	if strangers != 0 {
 		t.Fatalf("%d", strangers)
+	}
+}
+
+// The answer does not wait for the push: a slow FCM delays the notice, not the friend action.
+func TestAFriendActionDoesNotWaitForThePush(t *testing.T) {
+	f := setup(t)
+	viewer := f.insert(t, viewerISU, userOpts{})
+	f.insert(t, ownerISU, userOpts{})
+	f.social.hold = make(chan struct{})
+
+	p, err := f.s.Act(context.Background(), viewer, ownerISU, ports.ProfileActionRequest)
+	if err != nil || p.Relationship != wire.RelationshipStateOutgoing {
+		t.Fatalf("%+v %v", p, err)
+	}
+	if got := f.social.delivered(); len(got) != 0 {
+		t.Fatalf("delivered while FCM is still waiting: %+v", got)
+	}
+	close(f.social.hold)
+	if got := f.delivered(); len(got) != 1 || got[0].Event != wire.FriendshipEventRequestReceived {
+		t.Fatalf("%+v", got)
 	}
 }

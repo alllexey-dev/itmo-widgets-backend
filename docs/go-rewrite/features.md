@@ -374,8 +374,8 @@ Wave 1 is merged. What it left for wave 2 (W3 unless said otherwise):
   `/api/moderation` answering `reauth_required`; the consent route of the connections security test; the whole
   process end to end (the startup test).
 - Small clean-ups: reviews applies the target state rule locally instead of `ports.TargetState.After`; moderation
-  duplicates the admin search and page validation; the friendship push is sent in the request (open decision, see
-  [platform.md](platform.md#feature-differences)).
+  duplicates the admin search and page validation; the shutdown does not wait for friendship pushes in flight
+  (`users.Service.WaitNotices` exists for it).
 
 ### Wave 2: composition (3 agents in parallel after wave 1 merges)
 

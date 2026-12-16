@@ -563,7 +563,7 @@ Spring or of the single process are dropped, behavior a client or the database r
 | ID token for `/api/users/me` | Jackson coercions: `isu` as a string is accepted | `isu` must be a JSON integer and the groups claim is parsed strictly; a string `isu` is 409 "Not found isu in idToken" | nobody: ITMO.ID sends an integer |
 | User without a settings row | 500 | the SQL defaults (FRIENDS, FRIENDS, ALL) | nobody: every user has the row |
 | Groups of one course in a profile | sorted by name in UTF-16 order | sorted in byte order | nobody for real group names |
-| Friendship push | handed to an in-memory queue of 256; the request answers at once | sent in the request after the commit, bounded by 10 s; open decision whether to detach it | users: a friend action waits for FCM |
+| Friendship push | handed to an in-memory executor queue of 256 with an abort policy; a full queue drops the push | sent after the commit on a goroutine of its own, bounded by 10 s; no queue and no cap, the answer does not wait for FCM | nobody: at most once and lost with the process, as before |
 | Moderation lists (cases by status, active restrictions, active reports) | no tie-breaker | `id` as the last sort key | moderators: a stable order |
 | Moderation settings audit and upserts | the key order of the request's JSON map | the order of the enum types and keys | admins reading the audit |
 | Moderation policy cache (30 s) | also used inside read-only transactions | used only outside a transaction | nobody |

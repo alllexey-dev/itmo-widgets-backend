@@ -52,6 +52,8 @@ type fakeSocial struct {
 	notice []ports.FriendshipNotice
 	inTx   []bool
 	failMu error
+	// hold, when set, keeps every Deliver waiting until it is closed (a slow FCM).
+	hold chan struct{}
 }
 
 func newFakeSocial(clock func() time.Time) *fakeSocial {
@@ -211,6 +213,9 @@ func (f *fakeSocial) RemoveFriend(ctx context.Context, viewer, other int) ([]por
 }
 
 func (f *fakeSocial) Deliver(ctx context.Context, n ports.FriendshipNotice) error {
+	if f.hold != nil {
+		<-f.hold
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.notice = append(f.notice, n)
@@ -392,3 +397,9 @@ func (f *fixture) scalar(t *testing.T, dest any, sql string, args ...any) {
 func vis(v wire.SharingVisibility) *wire.SharingVisibility { return &v }
 
 func str(s string) *string { return &s }
+
+// delivered are the friendship notices sent so far, once the ones in flight have landed.
+func (f *fixture) delivered() []ports.FriendshipNotice {
+	f.s.WaitNotices()
+	return f.social.delivered()
+}

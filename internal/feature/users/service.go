@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"sync"
 
 	"github.com/google/uuid"
 
@@ -30,6 +31,9 @@ type Service struct {
 	notifier     ports.FriendshipNotifier
 	restrictions ports.Restrictions
 	sessions     ports.ItmoSessionRecorder
+
+	// notices counts the friendship pushes in flight (deliver).
+	notices sync.WaitGroup
 }
 
 func userNotFoundByID(id uuid.UUID) error { return apierr.NotFoundf("User not found with ID: %s", id) }

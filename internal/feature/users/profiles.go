@@ -2,6 +2,7 @@ package users
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -148,7 +149,7 @@ func (s *Service) Act(ctx context.Context, viewerID uuid.UUID, isu int, action p
 			return err
 		}
 		if len(notices) > 0 {
-			db.AfterCommit(ctx, func() { s.deliver(ctx, notices) })
+			db.AfterCommit(ctx, func() { s.notices.Go(func() { s.deliver(ctx, notices) }) })
 		}
 		owner, err := s.UserByISU(ctx, isu)
 		if err != nil {
@@ -160,10 +161,16 @@ func (s *Service) Act(ctx context.Context, viewerID uuid.UUID, isu int, action p
 	return out, err
 }
 
-// deliver hands the notices of a committed change to social's notifier. It runs in the request, after the commit
-// and before the answer: no transaction, not cancelled when the client goes away, bounded by NoticeDeliveryTimeout.
-// A failure is logged and the change stands: a push is at most once.
+// deliver hands the notices of a committed change to social's notifier. It runs after the commit on a goroutine of
+// its own, so the answer does not wait for FCM: no transaction, not cancelled when the request ends, bounded by
+// NoticeDeliveryTimeout. A failure is logged and the change stands: a push is at most once, and one in flight when
+// the process dies is lost, as it was in the Kotlin executor queue.
 func (s *Service) deliver(ctx context.Context, notices []ports.FriendshipNotice) {
+	defer func() {
+		if p := recover(); p != nil {
+			s.log.Error("Friendship notification panicked", "panic", fmt.Sprint(p))
+		}
+	}()
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(db.NoTx(ctx)), NoticeDeliveryTimeout)
 	defer cancel()
 	for _, notice := range notices {
@@ -232,3 +239,7 @@ func distinct(isus []int) []int {
 	}
 	return out
 }
+
+// WaitNotices returns once the friendship pushes handed off so far were delivered or gave up. Tests call it before
+// they look at what was sent; a shutdown may call it to let the pushes in flight finish.
+func (s *Service) WaitNotices() { s.notices.Wait() }

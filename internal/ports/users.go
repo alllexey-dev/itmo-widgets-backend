@@ -121,7 +121,8 @@ const (
 type Profiles interface {
 	// Act applies action between the viewer and isu and returns isu's profile, in one tx that joins the caller's
 	// (pair locks are taken by social). The friendship pushes it causes are delivered after commit through
-	// social's FriendshipNotifier; the Kotlin in-memory queue goes away (README, multi-node requirement 8).
+	// social's FriendshipNotifier on a goroutine of their own, so the caller does not wait for FCM; the Kotlin
+	// executor queue goes away (README, multi-node requirement 8).
 	// Mirrors UserProfileService.act.
 	Act(ctx context.Context, viewerID uuid.UUID, isu int, action ProfileAction) (wire.UserProfile, error)
 
