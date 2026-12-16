@@ -42,6 +42,9 @@ func wirePush(a *App) module.Module {
 // firebaseSender is the FCM sender of the configured key, nil when there is none or it cannot be read: a missing key
 // turns pushes off, never the start.
 func firebaseSender(a *App) push.Sender {
+	if a.opt.Upstreams.Push != nil {
+		return a.opt.Upstreams.Push
+	}
 	path := a.cfg.FirebaseKeyPath
 	if path == "" {
 		a.log.Info("push: Firebase is not configured; pushes are logged, not sent", "variable", "FIREBASE_KEY_PATH")

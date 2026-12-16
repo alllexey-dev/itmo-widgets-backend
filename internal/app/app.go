@@ -40,6 +40,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/alllexey-dev/itmo-widgets-backend/internal/feature/push"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/auth"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/clock"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/config"
@@ -99,9 +100,20 @@ type Options struct {
 	Modules []module.Module
 	// Listener is where Run serves; nil means TCP on cfg.HTTP.Port.
 	Listener net.Listener
+	// Upstreams replace the outside endpoints the configuration has no variable for (tests point them at fakes).
+	Upstreams Upstreams
 	// DrainTimeout, JobsStopTimeout: zero means the constants of the same name.
 	DrainTimeout    time.Duration
 	JobsStopTimeout time.Duration
+}
+
+// Upstreams are endpoints of outside services that only tests change; the zero value is production.
+type Upstreams struct {
+	// MyItmoBaseURL and ItmoIDIssuer are My ITMO and the ITMO.ID realm of the technical account's token refresh.
+	MyItmoBaseURL string
+	ItmoIDIssuer  string
+	// Push delivers FCM messages instead of the Firebase client of FIREBASE_KEY_PATH.
+	Push push.Sender
 }
 
 // ModuleState is one module and whether it is registered.
