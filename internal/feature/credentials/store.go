@@ -142,7 +142,9 @@ func (r row) equal(o row) bool {
 		eqPtr(r.updatedBy, o.updatedBy) && eqPtr(r.updatedSource, o.updatedSource)
 }
 
-func eqPtr[T comparable](a, b *T) bool { return a == nil && b == nil || a != nil && b != nil && *a == *b }
+func eqPtr[T comparable](a, b *T) bool {
+	return a == nil && b == nil || a != nil && b != nil && *a == *b
+}
 
 func eqTime(a, b *time.Time) bool { return a == nil && b == nil || a != nil && b != nil && a.Equal(*b) }
 
