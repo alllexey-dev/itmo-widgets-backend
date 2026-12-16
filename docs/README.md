@@ -34,15 +34,17 @@
   reason codes and the rule shape.
 - [Admin API](contracts/admin.md) — web admin routes, role matrix and response shapes.
 
-Backend owns the wire types (the `web` package of each feature, see
+Backend owns the wire types (`internal/wire`, see
 [Architecture](architecture.md)); the golden fixtures in
-`src/test/resources/contract/` pin their JSON, and released Core 1.2.0 and 1.7.0
-decode them in the `compatCore120Test` and `compatCore170Test` suites.
+`src/test/resources/contract/` pin their JSON, the Go golden tests reproduce
+them, and released Core 1.2.0 and 1.7.0 decode them in the `compatCore120Test`
+and `compatCore170Test` suites of the Kotlin reference.
 
-[`openapi.json`](openapi.json) is the generated OpenAPI 3.1 catalog of every
-route, tagged by feature; `./gradlew test --rerun --tests '*OpenApiSnapshotTest' -Popenapi.record=true`
-regenerates it, and the
-build fails when it is stale
+[`openapi.json`](openapi.json) is the OpenAPI 3.1 catalog of every route,
+tagged by feature, generated from the Kotlin reference;
+`./gradlew test --rerun --tests '*OpenApiSnapshotTest' -Popenapi.record=true`
+regenerates it, the reference build fails when it is stale, and the Go
+route-set test fails when the registered routes differ from it
 ([wire compatibility](contracts/compatibility.md#generated-openapi-document)).
 
 ## Operations
@@ -74,19 +76,28 @@ build fails when it is stale
 - [Deployment](ops/deployment.md) — the delivery pipeline, environments, where
   to look up what runs where, backups, rollback, the web container and the
   `/app/` route.
+- [Go cut-over](ops/go-cutover.md) - the runbook that switches development and
+  production from the Kotlin image to the Go one: checks before, the server's
+  stack edits, what to watch, the pass over the clients, rollback, and what is
+  deleted later.
 
 ## Decisions
 
 - [Decisions](decisions/README.md) - Backend decisions that were argued once:
   migrations, privacy audiences, friendships, people search, the push guard,
-  subject link moderation, review verification, AI summaries and sheet rules.
+  subject link moderation, review verification, AI summaries, sheet rules,
+  the client platform and the Go rewrite.
 
 ## Code
 
-- [Development](development.md) — local setup, running Backend, build and tests.
-- [Architecture](architecture.md) — feature and platform packages, layer rules,
-  the boundary test and its allowlists, where a route, DTO, entity, migration
-  and test go.
+- [Development](development.md) — local setup, running Backend, build and
+  tests, the Kotlin reference.
+- [Architecture](architecture.md) — modules and platform packages, the package
+  rules and their test, where a route, wire type, SQL, job, migration and test
+  go.
+- [Go rewrite](go-rewrite/README.md) - the record of the port from Kotlin:
+  decisions, wire and job behavior, the intended differences, multi-node, the
+  image, baseline latencies.
 
 ## Rules
 
