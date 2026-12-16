@@ -313,11 +313,12 @@ Done: it compiles, and `go build`, `go vet` and `go test ./...` pass (PostgreSQL
   `internal/ports/*` with the re-homings of section 1; one stub per module under `internal/feature` (it registers
   no routes and no jobs) and its `internal/app/wire_<module>.go`; the package-rule test; the route-set test.
 - Route-set test (`internal/app/routes_test.go`): every registered route must be an operation of
-  `docs/openapi.json`, and every operation must be registered or listed in
-  `internal/app/testdata/routes_pending.txt`. An entry can only be removed: one that is registered, or not an
-  operation, fails, so the change that registers a route removes its line. The two Go-only probes are allowlisted.
-  The test is green by default; `ROUTE_SET_STRICT=1` also fails while the list is not empty (130 entries after
-  wave 0, 42 after wave 1: the admin routes and `DELETE /api/users/me`), which is the definition of done of wave 2.
+  `docs/openapi.json`, and every operation must be registered. The two Go-only probes are allowlisted. It was
+  green over a list of pending operations during waves 0 and 1 (130 entries after wave 0, 42 after wave 1); wave 2
+  registered the rest and removed the list, so the test is strict with no switch. `TestContractIndex`
+  (`internal/app/contract_index_test.go`, the port of `ContractIndexTest`) also checks that every registered route
+  has an http fixture in `src/test/resources/contract/index.json` and that the index names exactly the fixture
+  files present.
 
 ### Wave 1: features (10 agents in parallel)
 
@@ -349,7 +350,7 @@ Conventions every unit follows:
   `provide[T]` and takes what it consumes with `provided[T]` (`internal/app/provide.go`). A consumer built before
   its provider gets nil; those pairs, and the stand-ins for a module that is switched off, are bound by W3. A
   module never calls a port while it is being built.
-- Routes: the change that registers a route removes its line from `internal/app/testdata/routes_pending.txt`.
+- Routes: a route must be an operation of `docs/openapi.json` and have an http fixture in the contract index.
 - Tests: handler, golden and security tests serve the module with `internal/testkit/apitest` (the real security
   chain over the fakes); PostgreSQL tests use `pgtest.New`. A fake of another feature's port lives in the
   consumer's own `_test.go` files; `internal/testkit/fakes/<provider>.go` belongs to the provider's unit.
@@ -376,6 +377,15 @@ Wave 1 is merged. What it left for wave 2 (W3 unless said otherwise):
 - Small clean-ups: reviews applies the target state rule locally instead of `ports.TargetState.After`; moderation
   duplicates the admin search and page validation; the shutdown does not wait for friendship pushes in flight
   (`users.Service.WaitNotices` exists for it).
+
+Wave 2 (W3) closed these: an off module is still built and its read ports stay real, and the ports that would do
+its work (pushes, agent events, My ITMO calls, ISU kicks, queue runs) are stand-ins (`internal/app/standins.go`);
+`TestEachModuleOff` switches each of the 19 modules off in turn and runs every remaining route sample and job.
+Ports are published after their module is built, so a consumer built before its provider binds late or by call
+(`afterBuild`). The interrupts channel is closed on shutdown and on losing the lease and reopened on becoming
+active again. The shutdown waits for friendship pushes in flight within the drain. `TestStartupEndToEnd` runs
+the whole process against fakes of every outside system. No "on becoming active" hook was needed: the ISU job
+runs 1 min after the start and every 5 min, and the catalog has its own `sport.startup` job per term.
 
 ### Wave 2: composition (3 agents in parallel after wave 1 merges)
 
