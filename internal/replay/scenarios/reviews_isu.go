@@ -1,6 +1,7 @@
 package scenarios
 
 import (
+	"strconv"
 	"time"
 
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/replay"
@@ -48,6 +49,20 @@ func reviewsField(path, want string) func(*replay.Resp) bool {
 	}
 }
 
+// reviewsFieldFrom is a check of Await: the number at path is the Kotlin answer of base plus delta. The sides' base
+// answers are compared by their own step; a base that differs fails the scenario here too.
+func reviewsFieldFrom(s *replay.S, base *replay.Result, path string, delta int) func(*replay.Resp) bool {
+	k, g := base.Str(replay.Kotlin, path), base.Str(replay.Go, path)
+	if k != g {
+		s.Failf("%s: kotlin %s, go %s before", path, k, g)
+	}
+	n, err := strconv.Atoi(k)
+	if err != nil {
+		s.Failf("%s: %q is not a number", path, k)
+	}
+	return reviewsField(path, strconv.Itoa(n+delta))
+}
+
 // reviewsItemField is a check of Await: the item of the array at list whose key has the text keyValue has field = want.
 func reviewsItemField(list, key, keyValue, field, want string) func(*replay.Resp) bool {
 	return func(r *replay.Resp) bool {
@@ -78,12 +93,13 @@ func reviewsIsuVerification(s *replay.S) {
 	}
 	credentials := replay.Req{Method: "GET", Path: "/api/admin/system/credentials", Auth: ab, Want: 200}
 	counters := replay.Req{Method: "GET", Path: "/api/admin/reviews/verification", Auth: ab, Want: 200}
-	s.Step("counters before", counters)
+	// The counters cover every review of the stand, earlier scenarios' too, so the checks below count from here.
+	before := s.Step("counters before", counters)
 	s.Step("the cookie before", credentials)
 
 	s.Step("a review before the cookie is there", replay.Req{Method: "PUT", Path: reviewsPath(reviewsIsuIsuTeacher, "/mine"),
 		Auth: users[reviewsIsuIsuMember].Bearer(), Want: 200, JSON: reviewsSave("Алгоритмы", reviewsText("ведёт алгоритмы"), true, 3205003, 3205001)})
-	s.Await("without a cookie the check waits", counters, reviewsIsuWait, reviewsField("data.pending", "1"), reviewsIsuHosts...)
+	s.Await("without a cookie the check waits", counters, reviewsIsuWait, reviewsFieldFrom(s, before, "data.pending", 1), reviewsIsuHosts...)
 
 	s.Step("an admin stores the cookie", replay.Req{Method: "PUT", Path: "/api/admin/system/credentials/ISU_KEYCLOAK_IDENTITY",
 		Auth: ab, JSON: map[string]any{"value": fake.IsuReviewsCookie}, Want: 200})
@@ -96,8 +112,8 @@ func reviewsIsuVerification(s *replay.S) {
 		Auth: users[reviewsIsuIsuStranger].Bearer(), Want: 200, JSON: reviewsSave(nil, reviewsText("ведёт алгоритмы у соседнего потока"), true, 3205002, 3205003)})
 	s.Step("a review whose author is on the second report page", replay.Req{Method: "PUT", Path: reviewsPath(reviewsIsuIsuPagedT, "/mine"),
 		Auth: users[reviewsIsuIsuPaged].Bearer(), Want: 200, JSON: reviewsSave(nil, reviewsText("ведёт большой поток"), true, 3205006)})
-	s.Await("verified and unverified", counters, reviewsIsuWait, reviewsField("data.verified", "2"), reviewsIsuHosts...)
-	s.Step("counters", counters)
+	s.Await("verified and unverified", counters, reviewsIsuWait, reviewsFieldFrom(s, before, "data.verified", 2), reviewsIsuHosts...)
+	verified := s.Step("counters", counters)
 	s.Step("the verified author's view", replay.Req{Method: "GET", Path: reviewsPath(reviewsIsuIsuTeacher, ""), Auth: users[reviewsIsuIsuMember].Bearer(), Want: 200})
 	s.Step("the unverified author's view", replay.Req{Method: "GET", Path: reviewsPath(reviewsIsuIsuTeacher, ""), Auth: users[reviewsIsuIsuStranger].Bearer(), Want: 200})
 	s.Step("the moderator sees the state of the check", replay.Req{Method: "GET", Path: "/api/moderation/cases", Auth: ab, Want: 200})
@@ -106,7 +122,7 @@ func reviewsIsuVerification(s *replay.S) {
 	// An edit of an unverified review makes it due again; the flow pages come from the cache this time.
 	s.Step("the unverified author edits", replay.Req{Method: "PUT", Path: reviewsPath(reviewsIsuIsuTeacher, "/mine"),
 		Auth: users[reviewsIsuIsuStranger].Bearer(), Want: 200, JSON: reviewsSave(nil, reviewsText("ведёт алгоритмы у соседнего потока, правка"), true, 3205002)})
-	s.Await("unverified again", counters, reviewsIsuWait, reviewsField("data.unverified", "1"), reviewsIsuHosts...)
+	s.Await("unverified again", counters, reviewsIsuWait, reviewsFieldFrom(s, verified, "data.unverified", 0), reviewsIsuHosts...)
 
 	s.Step("a members page without the report", replay.Req{Method: "PUT", Path: reviewsPath(reviewsIsuIsuMappingT, "/mine"),
 		Auth: users[reviewsIsuIsuMapping].Bearer(), Want: 200, JSON: reviewsSave(nil, reviewsText("ведёт поток без списка"), true, 3205005)})

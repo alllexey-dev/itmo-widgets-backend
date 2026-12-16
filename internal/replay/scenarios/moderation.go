@@ -3,6 +3,7 @@ package scenarios
 import (
 	"fmt"
 	"net/url"
+	"strconv"
 	"time"
 
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/replay"
@@ -187,6 +188,22 @@ func moderationAgo(s *replay.S, author int, d time.Duration) {
 		WHERE m.decision_id = x.decision_id`, author, at)
 }
 
+// moderationNoticesSent waits until each side's minute job has sent the recipient's due notices, so the databases
+// compare the same sent state and the job's work is seen on both sides. Each SQL call waits at most 12 s a side
+// (one seed call has 30 s for both sides); six of them cover the minute tick. A side that never sends shows in the
+// database diff.
+func moderationNoticesSent(s *replay.S, recipient int) {
+	for range 6 {
+		s.SeedSQL(`DO $$ BEGIN
+			FOR i IN 1..12 LOOP
+				EXIT WHEN NOT EXISTS (SELECT 1 FROM moderation_notices n JOIN users u ON u.id = n.recipient_id
+					WHERE u.isu = ` + strconv.Itoa(recipient) + ` AND n.sent_at IS NULL AND n.due_at <= now());
+				PERFORM pg_sleep(1);
+			END LOOP;
+		END $$`)
+	}
+}
+
 func moderationCaseLife(s *replay.S) {
 	admin := reviewsAdmin(s, moderationIsuLifeAdmin)
 	mod := reviewsModerator(s, admin, moderationIsuLifeMod)
@@ -248,6 +265,7 @@ func moderationCaseLife(s *replay.S) {
 	s.Step("no notices inside the undo window", replay.Req{Method: "GET", Path: "/api/users/me/moderation-notices", Auth: author.Bearer(), Want: 200})
 	// The window of these decisions has passed: they cannot be undone, and the notices are due.
 	moderationAgo(s, moderationIsuAuthor, 11*time.Minute)
+	moderationNoticesSent(s, moderationIsuAuthor)
 	revert("the window has passed", "c3", "d3", other.Bearer(), 409)
 	s.Step("the notices", replay.Req{Method: "GET", Path: "/api/users/me/moderation-notices", Auth: author.Bearer(), Want: 200})
 	s.Step("the reporter has none", replay.Req{Method: "GET", Path: "/api/users/me/moderation-notices", Auth: reporter.Bearer(), Want: 200})
@@ -291,7 +309,8 @@ func moderationRestrictions(s *replay.S) {
 	s.Step("another author writes", replay.Req{Method: "PUT", Path: reviewsPath(moderationIsuRestrT, "/mine"), Auth: other.Bearer(), Want: 200,
 		JSON: reviewsSave(nil, tOther, true)}).Capture("otherRev", "data.mine.id")
 	reviewsCase(s, "its case", ab, tOther, "co")
-	reviewsDecide(s, "approve it", ab, "co", map[string]any{"action": "APPROVE"}, 200)
+	s.Step("approve it through the admin route", replay.Req{Method: "POST", Path: "/api/admin/moderation/cases/{{co}}/decisions",
+		Op: "POST /api/admin/moderation/cases/{id}/decisions", Auth: ab, JSON: map[string]any{"action": "APPROVE"}, Want: 200})
 	s.Step("the user writes", replay.Req{Method: "PUT", Path: reviewsPath(moderationIsuRestrT, "/mine"), Auth: ub, Want: 200,
 		JSON: reviewsSave(nil, tUser, false)})
 	reviewsCase(s, "the user's case", ab, tUser, "cu")
