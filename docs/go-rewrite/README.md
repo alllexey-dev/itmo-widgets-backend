@@ -287,6 +287,17 @@ What it left for wave 2 is listed in
 modules do differently from Kotlin is in
 [platform.md](platform.md#feature-differences).
 
+Wave 2 is in place: admin in two halves, account deletion, the wiring of the
+real modules with stand-ins for a module that is off, the startup test over
+fakes of every outside system, the image and the single-host stack
+([image.md](image.md)). All 130 operations of `docs/openapi.json` are
+registered and the route-set test is strict. Of the definition of done below,
+two checks are still open and both belong to the cut-over rehearsal: the
+image against a copy of the development database, and Kotlin's Flyway run
+against a database the Go binary itself migrated (today a Kotlin test
+validates a history written the way the Go runner writes it, with the
+checksums both sides pin).
+
 ## Definition of done
 
 - `go build ./...`, `go vet ./...` and `go test ./...` pass, PostgreSQL tests
