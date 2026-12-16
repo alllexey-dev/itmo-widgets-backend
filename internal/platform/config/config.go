@@ -5,6 +5,9 @@
 package config
 
 import (
+	"crypto/ed25519"
+	"crypto/x509"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"maps"
@@ -104,6 +107,36 @@ type Connections struct {
 	Audience           string
 	IdentityPrivateKey string // base64 of a PKCS#8 Ed25519 key; empty: the identity grant is unavailable
 	IdentityKeyID      string
+}
+
+// IdentityKey is the key identity tokens are signed with, nil when IdentityPrivateKey is empty. PEM armour lines and
+// whitespace are ignored, as the Kotlin parser ignored them. The error never carries the key.
+func (c Connections) IdentityKey() (ed25519.PrivateKey, error) {
+	if strings.TrimSpace(c.IdentityPrivateKey) == "" {
+		return nil, nil
+	}
+	var body strings.Builder
+	for _, line := range strings.Split(c.IdentityPrivateKey, "\n") {
+		if strings.HasPrefix(strings.TrimLeft(line, "\r"), "-----") {
+			continue
+		}
+		body.WriteString(strings.Join(strings.Fields(line), ""))
+	}
+	der, err := base64.StdEncoding.DecodeString(body.String())
+	if err != nil {
+		if der, err = base64.RawStdEncoding.DecodeString(body.String()); err != nil {
+			return nil, errors.New("config: the identity key is not base64")
+		}
+	}
+	parsed, err := x509.ParsePKCS8PrivateKey(der)
+	if err != nil {
+		return nil, errors.New("config: the identity key is not a PKCS#8 private key")
+	}
+	key, ok := parsed.(ed25519.PrivateKey)
+	if !ok {
+		return nil, errors.New("config: the identity key is not an Ed25519 key")
+	}
+	return key, nil
 }
 
 // Account is account deletion.
@@ -378,6 +411,8 @@ func (c *Config) validate(r *reader) {
 	check(c.Connections.WebIdle > 0, "WEB_CONNECTION_IDLE", "must be positive")
 	check(c.Connections.AdminMaxAge > 0, "WEB_ADMIN_MAX_AGE", "must be positive")
 	check(nodeName.MatchString(c.Connections.IdentityKeyID), "CONNECTIONS_IDENTITY_KEY_ID", "must be 1-64 characters of A-Z, a-z, 0-9, ., _ and -")
+	_, keyErr := c.Connections.IdentityKey()
+	check(keyErr == nil, "CONNECTIONS_IDENTITY_KEY", "must be base64 of a PKCS#8 Ed25519 private key")
 	check(c.Account.RecentAuth > 0, "ACCOUNT_RECENT_AUTH", "must be positive")
 	check(c.Retention.SportUpdateLogDays > 0, "SPORT_UPDATE_LOG_RETENTION_DAYS", "must be positive")
 	check(c.Retention.BatchSize > 0, "TECHNICAL_LOG_RETENTION_BATCH_SIZE", "must be positive")
