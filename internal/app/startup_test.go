@@ -85,7 +85,7 @@ func (p *process) runJob(t *testing.T, name string) {
 	}
 	for _, j := range p.Jobs() {
 		if j.Name == name && j.LastError != "" {
-			t.Fatalf("%s failed: %s", name, j.LastError)
+			t.Fatalf("%s failed: %s\nlog:\n%s", name, j.LastError, strings.Join(p.o.logs.lines(""), "\n"))
 		}
 	}
 }
