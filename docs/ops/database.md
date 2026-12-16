@@ -80,7 +80,15 @@ is. Names since `V34__table_names.sql`:
 | Push and clients | `push_devices`, `client_installs`, `connections`, `connection_users`, `connection_events`, `connection_pair_challenges`, `connection_clients`, `connection_client_grants`, `connection_client_keys`, `connection_client_assertions` | a push registration, an install the `X-Client` header reports, a connected client, its user's event log (and the inert agent beta grant), a pairing, a registered client app, a grant it may request, a confidential client's public key and an assertion id it used |
 | Sheet rules | `sheet_rules`, `sheet_rule_state` | the AI rule of a Google sheet, the state of the analysis job |
 | Statistics | `stats_daily`, `stats_people_daily`, `stats_clients_daily`, `stats_user_active_weeks` | a daily counter, the nightly active people and builds, an account's active week |
-| Service | `app_settings`, `service_credentials`, `admin_audit` | a setting, a service credential, an admin action |
+| Service | `app_settings`, `service_credentials`, `admin_audit`, `job_leader` | a setting, a service credential, an admin action, the one leader lease of background work |
+
+`V44__job_leader.sql` is for the Go Backend
+([multi-node](https://github.com/alllexey-dev/itmo-widgets-backend/blob/go-rewrite-prep/docs/go-rewrite/multi-node.md)): the `job_leader` row (`holder`,
+`fencing_token`, `expires_at`; seeded empty and expired) and the nullable
+`lease_holder` and `lease_expires_at` of `external_review_sync_state`,
+`teacher_summary_state` and `sheet_rule_state`. The Kotlin image neither reads
+nor writes them: its run leases stay `running_since`. They hold instance
+names, no user data.
 
 Only tables were renamed in V34: columns, constraints, indexes and sequences
 keep their names, so `fk_user_active_weeks_user` belongs to

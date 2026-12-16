@@ -10,9 +10,10 @@
 -- are withdrawn, reports on them are removed. Moderation history and the admin audit point at the placeholder
 -- instead of the account.
 --
--- Covers the schema of V1–V43. A later migration that references users needs a
--- matching change here and in AccountDeletionRunbookTest. Running it again for the same ISU changes nothing; an
--- account recreated after the deletion is deleted into a new placeholder.
+-- Covers the schema of V1–V44. A later migration that references users needs a
+-- matching change here and in AccountDeletionRunbookTest. V44 (job_leader and the lease columns of the three job
+-- state tables) holds instance names, no account data: nothing here touches it. Running it again for the same
+-- ISU changes nothing; an account recreated after the deletion is deleted into a new placeholder.
 
 \set ON_ERROR_STOP on
 
