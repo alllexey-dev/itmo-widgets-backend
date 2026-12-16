@@ -51,8 +51,6 @@ POST /api/friends/{isu}/accept
 POST /api/friends/{isu}/cancel
 POST /api/friends/{isu}/reject
 POST /api/friends/{isu}/request
-GET /api/links/{id}/sheet-rule
-POST /api/links/{id}/sheet-rule
 GET /api/moderation/cases
 POST /api/moderation/cases/{id}/decisions
 GET /api/moderation/restrictions

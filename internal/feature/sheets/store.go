@@ -152,14 +152,6 @@ func (s *store) release(ctx context.Context, holder string) error {
 	return err
 }
 
-func (s *store) hasPending(ctx context.Context) (bool, error) {
-	var ok bool
-	err := s.db.InNewReadTx(ctx, func(ctx context.Context) error {
-		return s.db.Q(ctx).QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM sheet_rules WHERE status = 'PENDING')`).Scan(&ok)
-	})
-	return ok, err
-}
-
 // next is the oldest request the run has not tried yet: an attempt sets checked_at to its time.
 func (s *store) next(ctx context.Context, runStartedAt time.Time) (*row, error) {
 	var out *row
@@ -274,5 +266,21 @@ func (s *store) deferRow(ctx context.Context, sheetID, code string, now time.Tim
 func (s *store) deferAllPending(ctx context.Context, code string, now time.Time) error {
 	_, err := s.exec(ctx, `UPDATE sheet_rules SET last_error = $1, updated_at = $2
 		WHERE status = 'PENDING' AND last_error IS DISTINCT FROM $1`, code, now)
+	return err
+}
+
+// hasWork: some sheet waits, or a run that is gone left one RUNNING (claim puts it back).
+func (s *store) hasWork(ctx context.Context) (bool, error) {
+	var ok bool
+	err := s.db.InNewReadTx(ctx, func(ctx context.Context) error {
+		return s.db.Q(ctx).QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM sheet_rules WHERE status IN ('PENDING', 'RUNNING'))`).Scan(&ok)
+	})
+	return ok, err
+}
+
+// unmark puts a RUNNING row back to PENDING as it is, without an attempt or a reason.
+func (s *store) unmark(ctx context.Context, sheetID string, now time.Time) error {
+	_, err := s.exec(ctx, `UPDATE sheet_rules SET status = 'PENDING', updated_at = $2 WHERE sheet_id = $1 AND status = 'RUNNING'`,
+		sheetID, now)
 	return err
 }
