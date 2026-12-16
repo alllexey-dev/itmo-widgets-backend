@@ -215,6 +215,9 @@ func (r *Runner) send(s *S, side Side, req Req, out *SideRecord) *Resp {
 	if body == nil {
 		hreq.Body = http.NoBody
 		hreq.ContentLength = 0
+	} else if req.Chunked {
+		hreq.Body = io.NopCloser(bytes.NewReader(body))
+		hreq.ContentLength = -1
 	}
 	ct := req.ContentType
 	if ct == "" && (req.JSON != nil || req.Body != "") {

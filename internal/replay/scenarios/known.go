@@ -13,23 +13,55 @@ func init() {
 	const accept = `platform.md "Go differences", row "Accept without JSON": Kotlin 406 with an empty body, Go 200 JSON`
 	const acceptPatch = `platform.md "Go differences", row "OPTIONS Accept-Patch": Kotlin sends an empty Accept-Patch header`
 	const precision = `platform.md "Go differences", row "Date-time precision": clock values carry 9 fraction digits in Kotlin, at most 6 in Go`
-	unusual := func(id string, k replay.Known) replay.Known {
-		k.ID, k.Scenario, k.Step, k.Reason = "unusual-path-"+id, "auth/edges", "unusual path*", firewall
-		return k
+	// springError accepts what an answer of Spring's or Tomcat's own error handling differs in from Go's envelope.
+	springError := func(id, scenario, step, reason string) []replay.Known {
+		k := func(part string, x replay.Known) replay.Known {
+			x.ID, x.Scenario, x.Step, x.Reason = id+"-"+part, scenario, step, reason
+			return x
+		}
+		return []replay.Known{
+			k("security-headers", replay.Known{Class: replay.ClassHeader, Kotlin: "<absent>"}),
+			k("content-type", replay.Known{Class: replay.ClassHeader, Where: "Content-Type", Kotlin: "text/html*"}),
+			k("content-type-filter", replay.Known{Class: replay.ClassHeader, Where: "Content-Type", Kotlin: "application/json", Go: "application/json;charset=UTF-8"}),
+			k("content-language", replay.Known{Class: replay.ClassHeader, Where: "Content-Language", Go: "<absent>"}),
+			k("spring-error-timestamp", replay.Known{Class: replay.ClassBody, Where: "timestamp", Go: "<absent>"}),
+			k("spring-error-status", replay.Known{Class: replay.ClassBody, Where: "status", Kotlin: "4*", Go: "<absent>"}),
+			k("spring-error-path", replay.Known{Class: replay.ClassBody, Where: "path", Go: "<absent>"}),
+			k("envelope-success", replay.Known{Class: replay.ClassBody, Where: "success", Kotlin: "<absent>", Go: "*"}),
+			k("envelope-data", replay.Known{Class: replay.ClassBody, Where: "data", Kotlin: "<absent>", Go: "*"}),
+			k("envelope-error", replay.Known{Class: replay.ClassBody, Where: "error", Kotlin: `"*"`}),
+			k("tomcat-page", replay.Known{Class: replay.ClassBody, Where: "", Kotlin: "<!doctype html>*"}),
+		}
+	}
+	const methods = `platform.md "Go differences", row "Unusual methods": Kotlin's firewall 400 (TRACE 405) with Spring's error JSON, Go 405 in the envelope`
+	const cors = `platform.md "Go differences", row "CORS preflight": Kotlin's preflight answer on a permitted route lists every method in Allow`
+	const charset = `platform.md "Go differences", row "Request charset": Kotlin 415 for an unknown charset, Go reads UTF-8`
+	const depth = `platform.md "Go differences", row "JSON nesting depth": Jackson refuses 2000 levels, encoding/json reads them`
+	const limits = `platform.md "Go differences", row "Connection limits": Tomcat refuses a request line or headers over 8 KiB with its HTML page, Go reads up to 64 KiB`
+	const intBody = `platform.md "Go differences", row "Kotlin Int fields in request bodies": Go accepts a value over 32 bits and the integer column refuses it`
+	replay.Accept(springError("unusual-path", "auth/edges", "unusual path*", firewall)...)
+	replay.Accept(springError("unusual-method", "platform/http", "*method*", methods)...)
+	replay.Accept(springError("trace", "platform/http", "TRACE", methods)...)
+	for _, step := range []string{"header of 9 KiB", "header of 100 KiB", "URL of 9 KiB", "bearer of 9 KiB"} {
+		replay.Accept(springError("size-"+step, "platform/http", step, limits)...)
 	}
 	replay.Accept(
-		unusual("status", replay.Known{Class: replay.ClassStatus, Kotlin: "400", Go: "40*"}),
-		unusual("security-headers", replay.Known{Class: replay.ClassHeader, Kotlin: "<absent>"}),
-		unusual("content-type", replay.Known{Class: replay.ClassHeader, Where: "Content-Type", Kotlin: "text/html*"}),
-		unusual("content-type-401", replay.Known{Class: replay.ClassHeader, Where: "Content-Type", Kotlin: "application/json", Go: "application/json;charset=UTF-8"}),
-		unusual("content-language", replay.Known{Class: replay.ClassHeader, Where: "Content-Language", Kotlin: "en", Go: "<absent>"}),
-		unusual("spring-error-body", replay.Known{Class: replay.ClassBody, Where: "timestamp", Go: "<absent>"}),
-		unusual("spring-error-status", replay.Known{Class: replay.ClassBody, Where: "status", Kotlin: "400", Go: "<absent>"}),
-		unusual("spring-error-path", replay.Known{Class: replay.ClassBody, Where: "path", Go: "<absent>"}),
-		unusual("envelope-success", replay.Known{Class: replay.ClassBody, Where: "success", Kotlin: "<absent>", Go: "false"}),
-		unusual("envelope-data", replay.Known{Class: replay.ClassBody, Where: "data", Kotlin: "<absent>", Go: "null"}),
-		unusual("envelope-error", replay.Known{Class: replay.ClassBody, Where: "error", Kotlin: `"Bad Request"`}),
-		unusual("tomcat-page", replay.Known{Class: replay.ClassBody, Where: "", Kotlin: "<!doctype html>*"}),
+		replay.Known{ID: "unusual-path-status", Class: replay.ClassStatus, Scenario: "auth/edges", Step: "unusual path*", Kotlin: "400", Go: "40*", Reason: firewall},
+		replay.Known{ID: "unusual-method-status", Class: replay.ClassStatus, Scenario: "platform/http", Step: "*method*", Kotlin: "400", Go: "405", Reason: methods},
+		replay.Known{ID: "trace-allow", Class: replay.ClassHeader, Scenario: "platform/http", Step: "TRACE", Where: "Allow", Reason: methods},
+		replay.Known{ID: "cors-preflight-allow", Class: replay.ClassHeader, Scenario: "platform/http", Step: "CORS preflight on /api/app*",
+			Where: "Allow", Kotlin: "GET, HEAD, POST, PUT, DELETE, OPTIONS, TRACE, PATCH", Go: "GET,HEAD,OPTIONS", Reason: cors},
+		replay.Known{ID: "size-status", Class: replay.ClassStatus, Scenario: "platform/http", Step: "* of * KiB", Kotlin: "400", Reason: limits},
+		replay.Known{ID: "unknown-charset-status", Class: replay.ClassStatus, Scenario: "platform/bodies", Step: "an unknown charset", Kotlin: "415", Go: "200", Reason: charset},
+		replay.Known{ID: "unknown-charset-body", Class: replay.ClassBody, Scenario: "platform/bodies", Step: "an unknown charset", Reason: charset},
+		replay.Known{ID: "nesting-status", Class: replay.ClassStatus, Scenario: "platform/bodies", Step: "deeply nested*", Kotlin: "400", Go: "200", Reason: depth},
+		replay.Known{ID: "nesting-body", Class: replay.ClassBody, Scenario: "platform/bodies", Step: "deeply nested*", Reason: depth},
+		replay.Known{ID: "int-over-32-bits-status", Class: replay.ClassStatus, Scenario: "platform/bodies", Step: "an int over 32 bits", Kotlin: "400", Go: "500", Reason: intBody},
+		replay.Known{ID: "int-over-32-bits-error", Class: replay.ClassError, Scenario: "platform/bodies", Step: "an int over 32 bits", Reason: intBody},
+		replay.Known{ID: "accept-html-content-type", Class: replay.ClassHeader, Step: "Accept*", Where: "Content-Type", Kotlin: "text/html*", Reason: accept},
+		replay.Known{ID: "accept-html-content-language", Class: replay.ClassHeader, Step: "Accept*", Where: "Content-Language", Go: "<absent>", Reason: accept},
+	)
+	replay.Accept(
 		replay.Known{ID: "accept-xml-status", Class: replay.ClassStatus, Step: "Accept*", Kotlin: "406", Go: "200", Reason: accept},
 		replay.Known{ID: "accept-xml-accept", Class: replay.ClassHeader, Step: "Accept*", Where: "Accept", Go: "<absent>", Reason: accept},
 		replay.Known{ID: "accept-xml-content-type", Class: replay.ClassHeader, Step: "Accept*", Where: "Content-Type", Kotlin: "<absent>", Reason: accept},
