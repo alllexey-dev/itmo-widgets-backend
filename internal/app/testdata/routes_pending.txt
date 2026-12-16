@@ -43,4 +43,3 @@ GET /api/admin/users/{isu}
 PUT /api/admin/users/{isu}/agent-access
 DELETE /api/admin/users/{isu}/roles/{role}
 PUT /api/admin/users/{isu}/roles/{role}
-DELETE /api/users/me

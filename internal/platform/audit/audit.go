@@ -16,6 +16,7 @@ package audit
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -118,4 +119,41 @@ func take(s string, n int) string {
 		count++
 	}
 	return s
+}
+
+// AccountDeleted is the action of an account deletion (docs/ops/account-deletion.md). It is no admin change and not
+// one of Actions: the audit page cannot filter by it, as the Kotlin enum never named it.
+const AccountDeleted Action = "ACCOUNT_DELETED"
+
+// MoveUser makes the audit name a deleted account's placeholder: the entries the account made, and the targets
+// `user:<ISU>` (role changes name their target by ISU). Requires the transaction of the deletion.
+func (w *Writer) MoveUser(ctx context.Context, fromID, toID uuid.UUID, fromISU, toISU int) error {
+	if err := db.MustTx(ctx); err != nil {
+		return err
+	}
+	q := w.db.Q(ctx)
+	if _, err := q.Exec(ctx, `UPDATE admin_audit SET actor_id = $2 WHERE actor_id = $1`, fromID, toID); err != nil {
+		return fmt.Errorf("audit: move the actor: %w", err)
+	}
+	if _, err := q.Exec(ctx, `UPDATE admin_audit SET target = $2 WHERE target = $1`,
+		fmt.Sprintf("user:%d", fromISU), fmt.Sprintf("user:%d", toISU)); err != nil {
+		return fmt.Errorf("audit: move the target: %w", err)
+	}
+	return nil
+}
+
+// RecordAccountDeleted records an account deletion against its placeholder: the placeholder is the actor and
+// `user:<placeholder ISU>` the target, without details, at the deletion's time. Requires the transaction of the
+// deletion.
+func (w *Writer) RecordAccountDeleted(ctx context.Context, placeholderID uuid.UUID, placeholderISU int, at time.Time) error {
+	if err := db.MustTx(ctx); err != nil {
+		return err
+	}
+	_, err := w.db.Q(ctx).Exec(ctx,
+		`INSERT INTO admin_audit (id, actor_id, action, target, details, created_at) VALUES ($1, $2, $3, $4, NULL, $5)`,
+		uuid.New(), placeholderID, string(AccountDeleted), fmt.Sprintf("user:%d", placeholderISU), at)
+	if err != nil {
+		return fmt.Errorf("audit: record %s: %w", AccountDeleted, err)
+	}
+	return nil
 }

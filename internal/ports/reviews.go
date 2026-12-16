@@ -122,3 +122,16 @@ type ReviewsAdmin interface {
 	// CountByVerification mirrors TeacherReviewRepository.countByVerification.
 	CountByVerification(ctx context.Context, verification wire.ReviewVerification) (int64, error)
 }
+
+// ReviewsAccountDeletion is reviews' part of deleting an account (docs/ops/account-deletion.md).
+//
+// Consumer: users (account deletion, Kotlin AccountDeletionService). Requires the caller's tx, which already holds
+// the moderation lock of TEACHER_REVIEW.
+type ReviewsAccountDeletion interface {
+	// DeleteAccount deletes the account's votes on own reviews and on Reviews copies and recalculates the scores they
+	// counted in; deletes the reviews others do not see now the way an author's delete does (open cases withdrawn,
+	// reports removed); and moves the reviews others see to placeholderID, anonymous, with the content of their latest
+	// approved revision, a pending revision withdrawn with its case, a pending ISU check ended as UNVERIFIED, no
+	// candidate flows and updated_at = now.
+	DeleteAccount(ctx context.Context, userID, placeholderID uuid.UUID, now time.Time) error
+}

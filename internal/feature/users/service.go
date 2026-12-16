@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/apierr"
+	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/audit"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/clock"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/db"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/ports"
@@ -18,7 +19,7 @@ import (
 )
 
 // Service is the users feature behind its ports: the security port auth.UserIdentity, UserReader, UserLocker,
-// Enrollment, Privacy, Profiles and Roles.
+// Enrollment, Privacy, Profiles and Roles; and the account deletion.
 type Service struct {
 	db       *db.DB
 	store    *store
@@ -31,6 +32,8 @@ type Service struct {
 	notifier     ports.FriendshipNotifier
 	restrictions ports.Restrictions
 	sessions     ports.ItmoSessionRecorder
+	deleters     AccountDeleters
+	audit        *audit.Writer
 
 	// notices counts the friendship pushes in flight (deliver).
 	notices sync.WaitGroup

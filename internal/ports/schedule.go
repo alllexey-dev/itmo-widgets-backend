@@ -51,3 +51,20 @@ type TeacherLessons interface {
 	// UserSubjectFlowRepository.findRecentFlowIds.
 	RecentFlowIDs(ctx context.Context, userID uuid.UUID, limit int) ([]int64, error)
 }
+
+// ScheduleFlowKey names one schedule flow of a subject in a period.
+type ScheduleFlowKey struct {
+	SubjectID int64
+	PeriodKey string
+	FlowID    int64
+}
+
+// ScheduleAccountDeletion is schedule's part of deleting an account (docs/ops/account-deletion.md).
+//
+// Consumer: users (account deletion, Kotlin AccountDeletionService). Requires the caller's tx: the deletion of one
+// account commits or rolls back as a whole.
+type ScheduleAccountDeletion interface {
+	// DeleteAccount copies the account's flows among kept to the placeholder (they label the links that move to it),
+	// then deletes the account's schedule flows and its lessons, which are keyed by ISU without a foreign key.
+	DeleteAccount(ctx context.Context, userID uuid.UUID, isu int, placeholderID uuid.UUID, kept []ScheduleFlowKey) error
+}

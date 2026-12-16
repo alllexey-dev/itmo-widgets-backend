@@ -134,3 +134,11 @@ type PushAdmin interface {
 	CountLastLoginPerDay(ctx context.Context, from time.Time, zone string) ([]LabelCount, error)
 	AdminDevices(ctx context.Context, userID uuid.UUID) ([]wire.AdminDevice, error)
 }
+
+// PushAccountDeletion is push's part of deleting an account (docs/ops/account-deletion.md).
+//
+// Consumer: users (account deletion, Kotlin AccountDeletionService). Requires the caller's tx.
+type PushAccountDeletion interface {
+	// DeleteAccount deletes the account's devices.
+	DeleteAccount(ctx context.Context, userID uuid.UUID) error
+}

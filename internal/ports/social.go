@@ -113,3 +113,11 @@ type SocialAdmin interface {
 	CountFriendsOf(ctx context.Context, userID uuid.UUID) (int64, error)
 	GraphRows(ctx context.Context) ([]GraphLinkRow, error)
 }
+
+// SocialAccountDeletion is social's part of deleting an account (docs/ops/account-deletion.md).
+//
+// Consumer: users (account deletion, Kotlin AccountDeletionService). Requires the caller's tx.
+type SocialAccountDeletion interface {
+	// DeleteAccount deletes the account's friendships and requests in both directions, without any push.
+	DeleteAccount(ctx context.Context, userID uuid.UUID) error
+}
