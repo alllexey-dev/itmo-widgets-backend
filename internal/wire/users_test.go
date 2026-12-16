@@ -142,4 +142,11 @@ func TestIdTokenAndConsentRequestRules(t *testing.T) {
 			t.Errorf("%s: %v", body, err)
 		}
 	}
+	// Jackson refuses a version past Int; jsonx refuses it too instead of handing it to the database.
+	for _, body := range []string{`{"version":2147483648}`, `{"version":99999999999}`, `{"version":-2147483649}`} {
+		var r wire.ConsentRequest
+		if err := jsonx.Unmarshal([]byte(body), &r); err == nil {
+			t.Errorf("%s was read as %d", body, r.Version)
+		}
+	}
 }

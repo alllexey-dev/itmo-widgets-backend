@@ -287,7 +287,7 @@ func (m *Module) consent(w http.ResponseWriter, r *http.Request) error {
 	if req.Version < 1 {
 		return apierr.InvalidRequestDataf("version must be positive")
 	}
-	version := req.Version
+	version := int(req.Version)
 	if err := m.api.Enroll(r.Context(), p.UserID, &version); err != nil {
 		return err
 	}
