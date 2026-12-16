@@ -266,7 +266,7 @@ Language-neutral assets and how Go uses them (`internal/testkit/contract`, wave 
 - `docs/openapi.json`: route-set equality (method + path template; Spring `{id}` = Go 1.22 `ServeMux` syntax) and tag -> feature package ownership; optional response schema validation with kin-openapi.
 - SQL: the migrations (runner tests), `docs/ops/account-deletion.sql` (runbook test like `AccountDeletionRunbookTest`), native SQL strings copied from Kotlin.
 - Not reusable as code: MockMvc security tests (15 `*SecurityTest.kt`; port as table tests: method, path, credential kind -> status and `error.code`), JPA/PG tests (port the scenarios), migration tests (the schema is already applied; Go only tests the runner), compat suites (keep running in Gradle while fixtures can change).
-- Go PG harness: testcontainers-go `postgres:17-alpine`, one container per `go test` process, migrate once into a template database, `CREATE DATABASE t_<n> TEMPLATE ...` per test.
+- Go PG harness: testcontainers-go `postgres:17-alpine`, one container per `go test` process, migrate once into a template database, `CREATE DATABASE t_<n> TEMPLATE ...` per test. The container stops and removes itself ten seconds after its test process is gone, however it ended, so nothing is left behind with Ryuk switched off.
 
 ## 6. Slicing for parallel agents
 

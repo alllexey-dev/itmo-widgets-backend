@@ -5,7 +5,9 @@
 - JDK 21. On macOS: `export JAVA_HOME=$(/usr/libexec/java_home -v 21)`.
 - A Docker engine, for the local database and for the tests (Testcontainers).
   Docker Desktop works as is. With colima, point the tools at its socket and
-  turn off Ryuk (the test JVM then removes its container on exit):
+  turn off Ryuk (the test JVM then removes its container on exit, and the
+  container of a Go test process stops and removes itself ten seconds after
+  that process is gone):
 
   ```bash
   export DOCKER_HOST=unix://$HOME/.colima/default/docker.sock
