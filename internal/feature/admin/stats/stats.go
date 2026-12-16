@@ -80,7 +80,9 @@ type Handlers struct {
 }
 
 // New builds the half.
-func New(deps Deps) *Handlers { return &Handlers{api: &service{deps: deps}} }
+func New(deps Deps) *Handlers {
+	return &Handlers{api: &service{deps: deps, audits: pgAuditStore{db: deps.DB}}}
+}
 
 // Routes registers the statistics, dashboard and audit routes.
 func (h *Handlers) Routes(r *httpx.Router) {

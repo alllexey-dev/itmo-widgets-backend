@@ -45,9 +45,12 @@ type fakeRoles struct {
 	ports.Roles
 	admins     map[uuid.UUID]bool
 	moderators map[uuid.UUID]bool
+	// checks counts the role checks.
+	checks int
 }
 
 func (f *fakeRoles) RequireAdmin(_ context.Context, id uuid.UUID) error {
+	f.checks++
 	if !f.admins[id] {
 		return apierr.PermissionDeniedf("Admin role required")
 	}
@@ -95,6 +98,11 @@ type figures struct {
 	http          metrics.HTTPStats
 	teachers      map[int]string
 	sources       []stats.UsageSource
+	summaries     []ports.UserSummaryRow
+
+	// fillDays makes the daily series that are unset one zero row per day of the asked period, as the real
+	// providers answer.
+	fillDays bool
 
 	// asked are the arguments the figures were asked with.
 	periods    []stats.Period
@@ -122,6 +130,7 @@ func (f *figures) deps(roles ports.Roles, c interface{ Now() time.Time }) Deps {
 		Usage:        func() []stats.UsageSource { return f.sources },
 		Roles:        roles,
 		Users:        fakeUsers{f},
+		UserAdmin:    fakeUserAdmin{f: f},
 		People:       fakePeople{f},
 		Social:       fakeSocial{f: f},
 		Connections:  fakeConnections{f: f},
@@ -172,6 +181,45 @@ func (u fakeUsers) AccountsAmong(_ context.Context, ids map[uuid.UUID]struct{}) 
 		return u.f.accountsAmong(ids), nil
 	}
 	return ids, nil
+}
+
+// fakeUserAdmin knows the users of the figures by id and ISU.
+type fakeUserAdmin struct {
+	ports.UserAdmin
+	f *figures
+}
+
+func (u fakeUserAdmin) SummaryRows(_ context.Context, ids []uuid.UUID) ([]ports.UserSummaryRow, error) {
+	var out []ports.UserSummaryRow
+	for _, row := range u.f.summaries {
+		for _, id := range ids {
+			if row.ID == id {
+				out = append(out, row)
+			}
+		}
+	}
+	return out, nil
+}
+
+func (u fakeUserAdmin) SummaryRowsByISU(_ context.Context, isus []int) ([]ports.UserSummaryRow, error) {
+	var out []ports.UserSummaryRow
+	for _, row := range u.f.summaries {
+		for _, isu := range isus {
+			if row.ISU == isu {
+				out = append(out, row)
+			}
+		}
+	}
+	return out, nil
+}
+
+func (u fakeUserAdmin) IDByISU(_ context.Context, isu int) (uuid.UUID, bool, error) {
+	for _, row := range u.f.summaries {
+		if row.ISU == isu {
+			return row.ID, true, nil
+		}
+	}
+	return uuid.Nil, false, nil
 }
 
 type fakePeople struct{ f *figures }
@@ -262,6 +310,9 @@ type fakeLinks struct{ f *figures }
 
 func (l fakeLinks) VotesPerDay(_ context.Context, p stats.Period) ([]stats.DayCount, error) {
 	l.f.period("links.votesPerDay", p)
+	if l.f.linkVotes == nil && l.f.fillDays {
+		return p.ZeroFilled(nil)
+	}
 	return l.f.linkVotes, nil
 }
 
@@ -288,7 +339,13 @@ type fakeModeration struct {
 
 func (m fakeModeration) Stats(_ context.Context, p stats.Period) (ports.ModerationStats, error) {
 	m.f.period("moderation.stats", p)
-	return m.f.moderation, nil
+	out := m.f.moderation
+	if out.Days == nil && m.f.fillDays {
+		for _, d := range p.Days() {
+			out.Days = append(out.Days, ports.ModerationStatsDay{Day: d})
+		}
+	}
+	return out, nil
 }
 
 func (m fakeModeration) CountCasesByStatus(_ context.Context, status wire.ModerationCaseStatus) (int64, error) {
@@ -303,7 +360,13 @@ type fakeReviews struct {
 
 func (r fakeReviews) Stats(_ context.Context, p stats.Period) (ports.ReviewStats, error) {
 	r.f.period("reviews.stats", p)
-	return r.f.reviews, nil
+	out := r.f.reviews
+	if out.Days == nil && r.f.fillDays {
+		for _, d := range p.Days() {
+			out.Days = append(out.Days, ports.ReviewStatsDay{Day: d})
+		}
+	}
+	return out, nil
 }
 
 type fakeSport struct {
@@ -313,7 +376,13 @@ type fakeSport struct {
 
 func (s fakeSport) Stats(_ context.Context, p stats.Period) (ports.SportStats, error) {
 	s.f.period("sport.stats", p)
-	return s.f.sport, nil
+	out := s.f.sport
+	if out.Days == nil && s.f.fillDays {
+		for _, d := range p.Days() {
+			out.Days = append(out.Days, ports.SportStatsDay{Day: d})
+		}
+	}
+	return out, nil
 }
 
 func (s fakeSport) CountActiveAuto(context.Context) (int64, error) {

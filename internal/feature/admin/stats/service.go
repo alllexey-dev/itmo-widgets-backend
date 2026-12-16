@@ -13,7 +13,8 @@ import (
 // service is the api over the ports: the Kotlin AdminAuditPageService, AdminDashboardService and the five
 // Admin*StatsService classes.
 type service struct {
-	deps Deps
+	deps   Deps
+	audits auditStore
 }
 
 // readTx runs fn in one read-only transaction, the @Transactional(readOnly = true) of the Kotlin services.

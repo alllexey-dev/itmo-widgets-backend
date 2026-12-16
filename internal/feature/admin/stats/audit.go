@@ -12,8 +12,10 @@ import (
 
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/feature/admin/page"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/apierr"
+	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/db"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/jsonx"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/stats"
+	"github.com/alllexey-dev/itmo-widgets-backend/internal/ports"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/wire"
 )
 
@@ -91,7 +93,7 @@ func (s *service) auditEntries(ctx context.Context, adminID uuid.UUID, filter au
 		}
 		q.actorID = &actorID
 	}
-	total, rows, err := s.auditRows(ctx, q, request)
+	total, rows, err := s.audits.page(ctx, q, request)
 	if err != nil {
 		return wire.AdminPage[wire.AdminAuditEntry]{}, err
 	}
@@ -110,9 +112,11 @@ func (s *service) auditEntries(ctx context.Context, adminID uuid.UUID, filter au
 			userISUs = append(userISUs, isu)
 		}
 	}
-	actorRows, err := s.deps.UserAdmin.SummaryRows(ctx, actorIDs)
-	if err != nil {
-		return wire.AdminPage[wire.AdminAuditEntry]{}, err
+	var actorRows []ports.UserSummaryRow
+	if len(actorIDs) > 0 {
+		if actorRows, err = s.deps.UserAdmin.SummaryRows(ctx, actorIDs); err != nil {
+			return wire.AdminPage[wire.AdminAuditEntry]{}, err
+		}
 	}
 	type actor struct {
 		isu  int
@@ -198,9 +202,16 @@ const auditFilters = `
 	  AND ($5::timestamptz IS NULL OR created_at >= $5)
 	  AND ($6::timestamptz IS NULL OR created_at < $6)`
 
-// auditRows counts the filtered entries and reads one page of them, newest first; the id breaks ties so pages never
+// auditStore reads the audit table, admin's own.
+type auditStore interface {
+	page(ctx context.Context, q auditQuery, request page.Request) (int64, []auditRow, error)
+}
+
+type pgAuditStore struct{ db *db.DB }
+
+// page counts the filtered entries and reads one page of them, newest first; the id breaks ties so pages never
 // overlap.
-func (s *service) auditRows(ctx context.Context, q auditQuery, request page.Request) (int64, []auditRow, error) {
+func (s pgAuditStore) page(ctx context.Context, q auditQuery, request page.Request) (int64, []auditRow, error) {
 	var action *string
 	if q.filter.action != nil {
 		a := string(*q.filter.action)
@@ -217,12 +228,12 @@ func (s *service) auditRows(ctx context.Context, q auditQuery, request page.Requ
 	}
 	args := []any{q.actorID, action, q.filter.targetType, q.filter.target, from, until}
 
-	db := s.deps.DB.Q(ctx)
+	conn := s.db.Q(ctx)
 	var total int64
-	if err := db.QueryRow(ctx, `SELECT count(*) FROM admin_audit`+auditFilters, args...).Scan(&total); err != nil {
+	if err := conn.QueryRow(ctx, `SELECT count(*) FROM admin_audit`+auditFilters, args...).Scan(&total); err != nil {
 		return 0, nil, fmt.Errorf("adminstats: count audit entries: %w", err)
 	}
-	rows, err := db.Query(ctx, `SELECT id, actor_id, action, target, details, created_at FROM admin_audit`+auditFilters+`
+	rows, err := conn.Query(ctx, `SELECT id, actor_id, action, target, details, created_at FROM admin_audit`+auditFilters+`
 		ORDER BY created_at DESC, id DESC LIMIT $7 OFFSET $8`, append(args, request.Limit(), request.Offset())...)
 	if err != nil {
 		return 0, nil, fmt.Errorf("adminstats: read audit entries: %w", err)
