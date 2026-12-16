@@ -66,6 +66,12 @@ services:
     environment:
       <<: *backend-env
       DB_URL: jdbc:postgresql://db:5432/kotlin
+      # The JVM limits of the server's stacks: without them the JVM sizes itself for the whole machine and sits
+      # at about 1 GB, which several stands side by side cannot afford, and the bench would measure another GC.
+      JAVA_TOOL_OPTIONS: >-
+        -Xms64m -Xmx512m -Xmn32m -XX:+UseSerialGC -XX:MinHeapFreeRatio=20 -XX:MaxHeapFreeRatio=40
+        -XX:TrimNativeHeapInterval=60000 -XX:+ExitOnOutOfMemoryError
+      MALLOC_ARENA_MAX: "2"
     volumes:
       # The JVM's trust store with only the stand CA: id.itmo.ru and the rest are the fake.
       - ${REPLAY_STATE:?}/cacerts:/opt/java/openjdk/lib/security/cacerts:ro
