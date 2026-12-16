@@ -25,11 +25,11 @@ const (
 )
 
 var (
-	sent        = time.Date(2026, 9, 15, 9, 0, 0, 0, time.UTC)
-	audiences   = []wire.SharingVisibility{wire.SharingVisibilityAll, wire.SharingVisibilityFriends, wire.SharingVisibilityNobody}
-	relations   = []wire.RelationshipState{wire.RelationshipStateNone, wire.RelationshipStateOutgoing, wire.RelationshipStateIncoming, wire.RelationshipStateFriends}
-	sentWire    = "2026-09-15T09:00:00Z"
-	nowWire     = "2026-09-15T10:00:00Z"
+	sent      = time.Date(2026, 9, 15, 9, 0, 0, 0, time.UTC)
+	audiences = []wire.SharingVisibility{wire.SharingVisibilityAll, wire.SharingVisibilityFriends, wire.SharingVisibilityNobody}
+	relations = []wire.RelationshipState{wire.RelationshipStateNone, wire.RelationshipStateOutgoing, wire.RelationshipStateIncoming, wire.RelationshipStateFriends}
+	sentWire  = "2026-09-15T09:00:00Z"
+	nowWire   = "2026-09-15T10:00:00Z"
 )
 
 func visible(audience wire.SharingVisibility, state wire.RelationshipState) bool {
