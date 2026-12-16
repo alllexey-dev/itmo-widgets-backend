@@ -457,3 +457,11 @@ func day(text string) jsonx.LocalDate {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+func mustTime(text string) jsonx.LocalTime {
+	t, err := jsonx.ParseLocalTime(text)
+	if err != nil {
+		panic(err)
+	}
+	return t
+}
