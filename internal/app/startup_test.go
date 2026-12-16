@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/feature/users"
+	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/config"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/db"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/testkit/fakes"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/testkit/pgtest"
@@ -38,14 +39,14 @@ type process struct {
 	http caller
 }
 
-func startProcess(t *testing.T, o *outside, url string, change func(cfg *Options)) *process {
+func startProcess(t *testing.T, o *outside, url string, change func(cfg *config.Config)) *process {
 	t.Helper()
 	cfg := testConfig(t, url, "n-startup")
 	o.configure(cfg)
-	opt := o.options(Options{})
 	if change != nil {
-		change(&opt)
+		change(cfg)
 	}
+	opt := o.options(Options{})
 	r := start(t, cfg, opt)
 	eventually(t, 15*time.Second, "health 200", isStatus(t, r.url+"/api/health", 200))
 	return &process{running: r, o: o, d: openDB(t, url), http: caller{t: t, url: r.url}}
