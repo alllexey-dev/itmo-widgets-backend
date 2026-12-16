@@ -17,6 +17,8 @@ x-backend-env: &backend-env
   DB_USER: iw_app
   DB_PASSWORD: ${REPLAY_DB_PASSWORD:-replay}
   CONNECTIONS_IDENTITY_KEY: ${REPLAY_IDENTITY_KEY:-}
+  # A made-up service-account key (stand.MakeFirebaseKey): both backends send their pushes, to the fake.
+  FIREBASE_KEY_PATH: /run/replay/firebase-key.json
   TZ: UTC
 
 services:
@@ -75,6 +77,7 @@ services:
     volumes:
       # The JVM's trust store with only the stand CA: id.itmo.ru and the rest are the fake.
       - ${REPLAY_STATE:?}/cacerts:/opt/java/openjdk/lib/security/cacerts:ro
+      - ${REPLAY_STATE:?}/firebase-key.json:/run/replay/firebase-key.json:ro
     networks: [inner]
     stop_grace_period: 30s
 
@@ -91,6 +94,7 @@ services:
     volumes:
       # The CA bundle Go reads on Alpine, holding only the stand CA.
       - ${REPLAY_STATE:?}/ca.pem:/etc/ssl/certs/ca-certificates.crt:ro
+      - ${REPLAY_STATE:?}/firebase-key.json:/run/replay/firebase-key.json:ro
     networks: [inner]
     stop_grace_period: 60s
 
@@ -107,6 +111,7 @@ services:
       # Both trust files, so either image trusts the stand CA (each reads only its own).
       - ${REPLAY_STATE:?}/cacerts:/opt/java/openjdk/lib/security/cacerts:ro
       - ${REPLAY_STATE:?}/ca.pem:/etc/ssl/certs/ca-certificates.crt:ro
+      - ${REPLAY_STATE:?}/firebase-key.json:/run/replay/firebase-key.json:ro
     networks: [inner]
     stop_grace_period: 60s
 

@@ -169,7 +169,21 @@ func (s *S) Step(name string, req Req) *Result {
 	for _, side := range Sides {
 		rec.Path[side] = s.Subst(side, req.Path)
 		res.Resp[side] = r.send(s, side, req, &rec.Side[side])
+		r.learn(side, res.Resp[side])
 	}
+	return s.record(rec, res, req)
+}
+
+// learn lets the normalizer see the UUIDs of an answer, in the order the answers came.
+func (r *Runner) learn(side Side, resp *Resp) {
+	if resp != nil && resp.JSON != nil {
+		r.norm.Learn(side, resp.JSON)
+	}
+}
+
+// record compares a step both sides answered and adds it to the report.
+func (s *S) record(rec *StepRecord, res *Result, req Req) *Result {
+	r := s.r
 	pathOnly, _, _ := strings.Cut(rec.Path[Kotlin], "?")
 	rec.Op = req.Op
 	if rec.Op == "" {
@@ -263,7 +277,6 @@ func (r *Runner) send(s *S, side Side, req Req, out *SideRecord) *Resp {
 	if len(bytes.TrimSpace(b)) > 0 {
 		if n, err := jsontree.Parse(b); err == nil {
 			res.JSON = n
-			r.norm.Learn(side, n)
 		}
 	}
 	out.Status = resp.StatusCode
@@ -326,7 +339,7 @@ func (r *Runner) fakeCalls(after int64) ([]fake.Call, error) {
 }
 
 // outbound records the calls each side made to the outside world while the step ran. The key set fetches of the
-// realm are left out: when each backend refreshes its cache is its own business.
+// realm and the FCM token exchanges are left out: when each backend refreshes its cache is its own business.
 func (r *Runner) outbound(rec *StepRecord) {
 	calls, err := r.fakeCalls(r.fakeSeq)
 	if err != nil {
@@ -344,7 +357,8 @@ func (r *Runner) outbound(rec *StepRecord) {
 			continue
 		}
 		r.report.Outbound = append(r.report.Outbound, OutboundRecord{Step: rec.Scenario + " #" + fmt.Sprint(rec.N), Call: c})
-		if c.Answer == "realm" {
+		// The FCM access token, like the realm's key set, is fetched when each side's cache wants it.
+		if c.Answer == "realm" || c.Host == "oauth2.googleapis.com" {
 			continue
 		}
 		rec.Side[side].Outbound = append(rec.Side[side].Outbound, line)

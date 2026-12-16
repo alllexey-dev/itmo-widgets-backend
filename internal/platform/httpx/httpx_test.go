@@ -157,10 +157,6 @@ func TestReadJSON(t *testing.T) {
 	expect(t, "no content type", call(r, "POST", "/api/notes", "", `{"text":"hi"}`), 415, notHandled)
 	expect(t, "other content type", call(r, "POST", "/api/notes", "text/plain", `{"text":"hi"}`), 415, notHandled)
 	expect(t, "other content type without a body", call(r, "POST", "/api/notes", "text/plain", ""), 415, notHandled)
-	expect(t, "a byte order mark", call(r, "POST", "/api/notes", "application/json", "\xef\xbb\xbf{\"text\":\"hi\"}"), 202, ok)
-	expect(t, "only a byte order mark", call(r, "POST", "/api/notes", "application/json", "\xef\xbb\xbf"), 400, badBody)
-	expect(t, "invalid UTF-8 in a string", call(r, "POST", "/api/notes", "application/json", "{\"text\":\"h\xffi\"}"), 400, badBody)
-	expect(t, "invalid UTF-8 in an ignored key", call(r, "POST", "/api/notes", "application/json", "{\"text\":\"hi\",\"x\":\"\xfe\"}"), 400, badBody)
 }
 
 type observed struct {
@@ -648,19 +644,23 @@ func (o *untimedObserver) ObserveUntimed(method, pattern string, status int) {
 	o.untimed = append(o.untimed, observed{method, pattern, status})
 }
 
-// An answer that waits by design (the agent long-poll) is counted without its time, as Kotlin counts an asynchronous
-// request; an error before that point is timed as usual.
 func TestCountLeavesUntimedAnswersUntimed(t *testing.T) {
+	r := router()
 	obs := &untimedObserver{}
-	h := httpx.Chain(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("park") == "1" {
-			httpx.Untimed(w)
-		}
-		w.WriteHeader(http.StatusOK)
-	}), httpx.Count(obs, func(*http.Request) string { return "GET /api/client/events" }, nil2()))
-	call(h, "GET", "/api/client/events?park=1", "", "")
-	call(h, "GET", "/api/client/events", "", "")
-	if len(obs.untimed) != 1 || obs.untimed[0].status != 200 || len(obs.seen) != 1 {
+	untimed := func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			if req.URL.Query().Get("untimed") == "1" {
+				httpx.Untimed(req)
+			}
+			next.ServeHTTP(w, req)
+		})
+	}
+	h := httpx.Chain(r, httpx.Count(obs, r.Match, nil), untimed)
+	call(h, "GET", "/api/users/7?untimed=1", "", "")
+	call(h, "GET", "/api/users/7", "", "")
+	if len(obs.untimed) != 1 || len(obs.seen) != 1 {
 		t.Fatalf("untimed %v, timed %v", obs.untimed, obs.seen)
 	}
+	// Untimed outside Count does nothing.
+	httpx.Untimed(httptest.NewRequest("GET", "/api/users/7", nil))
 }

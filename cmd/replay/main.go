@@ -57,7 +57,9 @@ func main() {
 		fs := flag.NewFlagSet("keys", flag.ExitOnError)
 		dir := fs.String("dir", "", "the state directory")
 		_ = fs.Parse(os.Args[2:])
-		err = stand.MakeKeys(*dir)
+		if err = stand.MakeKeys(*dir); err == nil {
+			err = stand.MakeFirebaseKey(*dir)
+		}
 	case "identity-key":
 		var k string
 		k, err = stand.IdentityKey()

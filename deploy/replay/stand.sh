@@ -159,6 +159,8 @@ reset() {
   psql_admin -c 'DROP DATABASE IF EXISTS kotlin' -c 'DROP DATABASE IF EXISTS go' \
     -c "CREATE DATABASE kotlin OWNER iw_app TEMPLATE $template" -c "CREATE DATABASE go OWNER iw_app TEMPLATE $template"
   set_var REPLAY_RESET_AT "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  # Keys a stand made before a new key file existed get it now (the backends mount every file of the state).
+  (cd "$root" && go run ./cmd/replay keys -dir "$state")
   dc --profile backends up -d kotlin go
   log "waiting for both backends"
   wait_http "http://127.0.0.1:$(var REPLAY_PORT_GO)/api/health" 120 || { dc logs --tail 50 go; die "Go is not up"; }
