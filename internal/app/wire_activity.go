@@ -31,7 +31,6 @@ func wireActivity(a *App) module.Module {
 	return m
 }
 
-
 // lateConnectionLastUsed is ports.ConnectionLastUsed of the connections module, looked up at the call.
 type lateConnectionLastUsed struct{ a *App }
 
