@@ -2,10 +2,12 @@ package ports
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/apierr"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/jsonx"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/stats"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/wire"
@@ -30,9 +32,8 @@ const (
 // TargetState is what a single-target decision changes on its target and when the owner last changed it; the
 // `prior_*` columns of `moderation_decisions` (Kotlin TargetState).
 //
-// The rule of the state a decision leaves (Kotlin TargetState.after) belongs to moderation; targets need it to apply
-// APPROVE, REJECT, HIDE and RESTORE. It is a pure function on these types; until it gets a home both moderation
-// and the targets may import (open question for the coordinator), each target applies it as Kotlin defines it.
+// The rule of the state a decision leaves (Kotlin TargetState.after) is After: a target applies APPROVE, REJECT,
+// HIDE and RESTORE by it, and moderation tells by it that nothing changed the target since a decision it reverts.
 type TargetState struct {
 	RevisionStatus TargetRevisionStatus
 	DecidedAt      *time.Time
@@ -43,6 +44,80 @@ type TargetState struct {
 	// FlowID is the schedule flow a link revision is shown to; nil for other targets and revisions without a flow.
 	// For a link revision none means ALL (or PRIVATE, which no decision moves).
 	FlowID *int64
+}
+
+// After is the state decision leaves when it takes action on s (Kotlin TargetState.after). An APPROVE of a pending
+// revision and a REJECT record the decision's time and note; an APPROVE with a FlowID also moves the revision to
+// that flow. 409 business_rule_violation when the revision's status refuses the action; RESTRICT_USER and
+// HIDE_ALL_BY_USER act on no single target and are a programming error.
+func (s TargetState) After(action wire.ModerationAction, decision ModerationDecision) (TargetState, error) {
+	decided := func(status TargetRevisionStatus) TargetState {
+		next := s
+		next.RevisionStatus = status
+		at := decision.CreatedAt
+		next.DecidedAt = &at
+		next.Note = decision.Note
+		return next
+	}
+	switch action {
+	case wire.ModerationActionApprove:
+		var approved TargetState
+		switch s.RevisionStatus {
+		case TargetRevisionPending:
+			approved = decided(TargetRevisionApproved)
+		case TargetRevisionApproved:
+			approved = s
+		default:
+			return s, apierr.BusinessRulef("Only a pending revision can be approved")
+		}
+		if decision.FlowID != nil {
+			flow := *decision.FlowID
+			approved.FlowID = &flow
+		}
+		return approved, nil
+	case wire.ModerationActionReject:
+		switch s.RevisionStatus {
+		case TargetRevisionPending, TargetRevisionApproved:
+			return decided(TargetRevisionRejected), nil
+		default:
+			return s, apierr.BusinessRulef("Only a pending or approved revision can be rejected")
+		}
+	case wire.ModerationActionHide:
+		next := s
+		if next.HiddenAt == nil {
+			at := decision.CreatedAt
+			next.HiddenAt = &at
+		}
+		return next, nil
+	case wire.ModerationActionRestore:
+		next := s
+		next.HiddenAt = nil
+		return next, nil
+	case wire.ModerationActionDismiss:
+		return s, nil
+	default:
+		return s, fmt.Errorf("ports: %s does not act on one target", action)
+	}
+}
+
+// Equal reports whether s and o are the same state: instants compare as instants, pointers by what they point to.
+func (s TargetState) Equal(o TargetState) bool {
+	return s.RevisionStatus == o.RevisionStatus && sameInstant(s.DecidedAt, o.DecidedAt) && samePtr(s.Note, o.Note) &&
+		sameInstant(s.HiddenAt, o.HiddenAt) && s.EditedAt.Equal(o.EditedAt) && samePtr(s.FlowID, o.FlowID)
+}
+
+func sameInstant(a, b *time.Time) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Equal(*b)
+}
+
+func samePtr[T comparable](a, b *T) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
 }
 
 // DecisionPrior is what a revertible decision replaced: its target's state and its case's resolvedAt (nil when the
@@ -111,9 +186,10 @@ type CaseTargetSummary struct {
 //
 // This is moderation's SPI: moderation consumes it (ModerationService, ModerationReportService,
 // ModerationNoticeService, the admin case queue), links implements it for SUBJECT_RESOURCE (SubjectLinkService) and
-// reviews for TEACHER_REVIEW (TeacherReviewService); internal/app hands moderation one per target type (Kotlin
-// ModerationTargets.forType: an unknown type is 400 invalid_request_data "Unsupported moderation target"). Every method
-// joins moderation's tx, which holds the advisory lock of the target type.
+// reviews for TEACHER_REVIEW (TeacherReviewService). A target reaches moderation through ModerationTargetRegistry;
+// moderation looks it up by type at the call (Kotlin ModerationTargets.forType: a type nobody registered is 400
+// invalid_request_data "Unsupported moderation target"). Every method joins moderation's tx, which holds the advisory
+// lock of the target type.
 type ModerationTarget interface {
 	TargetType() wire.ModerationTargetType
 
@@ -151,6 +227,22 @@ type ModerationTarget interface {
 	// NoticeSubjects are what the author's notices name, in a fixed number of queries; deleted targets are absent
 	// (Kotlin default: empty).
 	NoticeSubjects(ctx context.Context, targetIDs []uuid.UUID) (map[uuid.UUID]NoticeSubject, error)
+}
+
+// ModerationTargetRegistry is where a feature hands moderation its ModerationTarget. Moderation is built before links
+// and reviews (internal/app/modules.go), so the target's wire file registers it after building its own module:
+//
+//	if r := provided[ports.ModerationTargetRegistry](a); r != nil {
+//		r.Register(m.ModerationTarget())
+//	}
+//
+// A nil registry means moderation is switched off: nothing to register. Moderation looks targets up only when a
+// request or a job needs one, never while modules are built.
+//
+// Provider: moderation. Consumers: the wire files of links (SUBJECT_RESOURCE) and reviews (TEACHER_REVIEW).
+type ModerationTargetRegistry interface {
+	// Register makes target the one of its TargetType. A second target of the same type panics: two modules claim it.
+	Register(target ModerationTarget)
 }
 
 // ModerationCases opens and closes the cases of a target.

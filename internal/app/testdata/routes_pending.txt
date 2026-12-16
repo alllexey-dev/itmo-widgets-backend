@@ -49,13 +49,6 @@ POST /api/links/{id}/report
 GET /api/links/{id}/sheet-rule
 POST /api/links/{id}/sheet-rule
 PUT /api/links/{id}/vote
-GET /api/moderation/cases
-POST /api/moderation/cases/{id}/decisions
-GET /api/moderation/restrictions
-POST /api/moderation/restrictions/{id}/revoke
-GET /api/moderation/settings
-PUT /api/moderation/settings
 GET /api/subjects/{subjectId}/links
 PUT /api/subjects/{subjectId}/links/pin
 DELETE /api/users/me
-GET /api/users/me/moderation-notices
