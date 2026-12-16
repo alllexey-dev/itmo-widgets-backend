@@ -63,8 +63,7 @@ func sportEnsureCatalog(s *replay.S) {
 	if !sportBoth(s, "1", stored) {
 		admin := s.User(isuSportAdmin)
 		admin.Enroll()
-		s.Exec(`INSERT INTO user_roles (user_id, role, granted_at) SELECT id, 'ADMIN', now() FROM users WHERE isu = $1
-			ON CONFLICT DO NOTHING`, isuSportAdmin)
+		admin.GrantRole("ADMIN")
 		s.Step("admin: credentials before", replay.Req{Method: "GET", Path: "/api/admin/system/credentials", Auth: admin.Bearer(), Want: 200})
 		s.Step("admin: a refresh token too short", replay.Req{Method: "PUT", Path: "/api/admin/system/credentials/MY_ITMO_REFRESH_TOKEN",
 			Auth: admin.Bearer(), JSON: map[string]any{"value": "short"}, Want: 400})
@@ -72,7 +71,7 @@ func sportEnsureCatalog(s *replay.S) {
 			Auth: admin.Bearer(), JSON: map[string]any{"value": fake.SportRefreshToken}, Want: 200})
 		// Kotlin wrote a FAILED AUTH update log before the credential existed and Go did not (platform.md "Sport
 		// catalog without a My ITMO credential"): the logs from here on get the same ids on both sides.
-		s.Exec(`SELECT setval('sport_update_logs_id_seq', 1000)`)
+		s.SeedSQL(`SELECT setval('sport_update_logs_id_seq', 1000)`)
 	}
 	// J2 runs at every tenth minute, J3 every minute: both done within eleven minutes.
 	s.WaitFor("the sport catalog on both sides", 11*time.Minute+30*time.Second, func() bool { return sportBoth(s, "1", ready) })

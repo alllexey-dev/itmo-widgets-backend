@@ -128,9 +128,9 @@ func sportAutomation(s *replay.S) {
 	sportQuiet(20 * time.Second)
 	s.Step("mia marks the lesson booked", replay.Req{Method: "POST", Path: sportLessonPath("/api/sport/free-sign/lesson/%d/mark-satisfied", free),
 		Auth: mia.Bearer(), Want: 200})
-	s.Exec(`UPDATE sport_free_sign_entries e SET last_notified_at = last_notified_at - interval '16 minutes',
+	s.SeedSQL(`UPDATE sport_free_sign_entries e SET last_notified_at = last_notified_at - interval '16 minutes',
 		first_notified_at = first_notified_at - interval '16 minutes' FROM users u WHERE u.id = e.user_id AND u.isu = $1`, isuSportAutoLeo)
-	s.Exec(`UPDATE sport_attempts a SET reserved_at = reserved_at - interval '16 minutes' FROM users u WHERE u.id = a.user_id AND u.isu = $1`, isuSportAutoLeo)
+	s.SeedSQL(`UPDATE sport_attempts a SET reserved_at = reserved_at - interval '16 minutes' FROM users u WHERE u.id = a.user_id AND u.isu = $1`, isuSportAutoLeo)
 	sportWaitAttempts(s, "leo's second free attempt", isuSportAutoLeo, "FREE", "2", 4*time.Minute)
 	sportQuiet(20 * time.Second)
 	s.Step("leo's entry after the second attempt", replay.Req{Method: "GET", Path: "/api/sport/free-sign/entry/my", Auth: leo.Bearer(), Want: 200})

@@ -14,22 +14,9 @@ import (
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/replay/fake"
 )
 
-// The world around the backends, for state a scenario cannot build through the API: rows only SQL writes (a role,
-// a time a job reads), canned answers of an outside system for one scenario, and waiting for a background job whose
-// schedule both sides share. None of it is a compared step; what it changes is compared by the next steps and by
-// the database comparison at the end.
-
-// Exec runs the same statement on both databases. A failure on either side is a scenario failure.
-func (s *S) Exec(sql string, args ...any) {
-	for _, side := range Sides {
-		if err := s.withDB(side, func(ctx context.Context, conn *pgx.Conn) error {
-			_, err := conn.Exec(ctx, sql, args...)
-			return err
-		}); err != nil {
-			s.failf("exec on %s: %v", side, err)
-		}
-	}
-}
+// The world around the backends, next to SeedSQL: reading one side's database (the effect of a job), canned answers
+// of an outside system for one scenario, and waiting for a background job whose schedule both sides share. None of
+// it is a compared step; what it changes is compared by the next steps and by the database comparison at the end.
 
 // Query is the rows of a query on one side's database, each row its columns as text joined by "|"; a failure is a
 // scenario failure and answers nil.
