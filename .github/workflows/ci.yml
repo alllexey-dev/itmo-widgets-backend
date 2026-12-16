@@ -1,6 +1,7 @@
-# Pull request CI: `./gradlew build` (job `build`) and gofmt, build, vet and tests of the Go port (job `go`), with no
-# image, deploy or secrets. Pushes to dev are built and deployed by deliver.yml; master only fast-forwards to commits
-# deliver.yml has deployed (its `deploy-dev` check).
+# Pull request CI: gofmt, build, vet and tests of the Go backend (job `go`, the same checks deliver.yml runs before it
+# builds the image) and `./gradlew build` of the frozen Kotlin reference in src/ (job `build`), with no image, deploy
+# or secrets. Pushes to dev are built and deployed by deliver.yml; master only fast-forwards to commits deliver.yml
+# has deployed (its `deploy-dev` check).
 name: ci
 
 on:
@@ -15,6 +16,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The frozen Kotlin reference. The job keeps its name `build`, which branch rules may require as a check.
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -53,7 +55,8 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  # The Go port lives next to the Kotlin build until the cut-over; both must stay green.
+  # The backend that deliver.yml ships. The Kotlin reference (job `build`) stays until it is deleted: it still pins
+  # docs/openapi.json and the contract fixtures both implementations are checked against, so both must stay green.
   go:
     runs-on: ubuntu-latest
     timeout-minutes: 20
