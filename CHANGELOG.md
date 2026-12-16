@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- Backend runs as the Go program (`cmd/backend`, `internal/`) instead of the
+  Kotlin/Spring Boot application ([decision 0046](docs/decisions/0046-go-rewrite.md)).
+  Clients: nothing changes; the routes, JSON, status and error codes, FCM
+  payloads and the schema are the same, and every response now also carries
+  `X-Node`. New anonymous probes `GET /api/health` (200 on the active
+  instance) and `GET /api/ready` (200 while the process and its database
+  answer). Operators: `deliver.yml` runs `gofmt`, `go vet` and `go test` and
+  builds `deploy/go/Dockerfile` (the image name and tags stay, so
+  `platform deploy`, `history` and `rollback` work as before, back to a Kotlin
+  image included); `deploy/compose.yaml` takes the required `NODE_NAME`, a
+  60 s `stop_grace_period` and drops all capabilities; jobs run only on the
+  instance that holds the `job_leader` lease, and the start log is JSON with
+  one line per module. The server's stack files need the same edits before
+  the deploy, as listed in the [cut-over runbook](docs/ops/go-cutover.md),
+  which also has the checks, the rollback and what is deleted later. `src/`
+  stays as a frozen reference, built on pull requests only.
 - `V44__job_leader.sql` adds the `job_leader` row and the nullable
   `lease_holder` and `lease_expires_at` columns of the three job state tables
   for the Go rewrite ([database](docs/ops/database.md#tables)). Expand-only:
