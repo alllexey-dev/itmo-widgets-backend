@@ -46,7 +46,9 @@ type Input struct {
 
 func (in Input) Count() int { return len(in.Reviews) }
 
-func (in Input) String() string { return fmt.Sprintf("TeacherSummaryInput(%d, count=%d)", in.TeacherISU, len(in.Reviews)) }
+func (in Input) String() string {
+	return fmt.Sprintf("TeacherSummaryInput(%d, count=%d)", in.TeacherISU, len(in.Reviews))
+}
 
 // Inputs collects the summary input: active Reviews copies and own reviews that passed the ISU check, are not hidden
 // and have an approved revision, whose content is used instead of the author's current text. Pending, unverified and

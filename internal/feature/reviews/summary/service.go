@@ -193,7 +193,9 @@ func (s *Service) start(ctx context.Context) bool {
 }
 
 // State is the run state row.
-func (s *Service) State(ctx context.Context) (ports.SummaryRunState, error) { return s.store.State(ctx) }
+func (s *Service) State(ctx context.Context) (ports.SummaryRunState, error) {
+	return s.store.State(ctx)
+}
 
 func (s *Service) CountByStatus(ctx context.Context) ([]ports.LabelCount, error) {
 	return s.store.countByStatus(ctx)
@@ -429,7 +431,7 @@ func (s *Service) stop(ctx context.Context, failure *Failure, r *run) error {
 			return err
 		}
 	}
-	s.log.Warn("Gemini "+string(r.outcome)+" "+line)
+	s.log.Warn("Gemini " + string(r.outcome) + " " + line)
 	return nil
 }
 
