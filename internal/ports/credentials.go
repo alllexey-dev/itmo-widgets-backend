@@ -138,9 +138,15 @@ type MyItmoAuthFailures interface {
 	RecordAuthFailure(ctx context.Context, where string) error
 }
 
-// ServiceCredentialState is everything known about a credential except its value.
+// ServiceCredentialState is everything known about a credential except its value. Kind, Replaceable and
+// ExpiresSoonWithin are the fixed properties of the credential (Kotlin ServiceCredential enum): whether an admin may
+// replace the value, and how long before ExpiresAt it counts as expiring soon (zero: never).
 type ServiceCredentialState struct {
-	Credential    wire.ServiceCredential
+	Credential        wire.ServiceCredential
+	Kind              wire.ServiceCredentialKind
+	Replaceable       bool
+	ExpiresSoonWithin time.Duration
+
 	Present       bool
 	Status        wire.ServiceCredentialStatus
 	ExpiresAt     *time.Time

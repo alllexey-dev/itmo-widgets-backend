@@ -569,6 +569,9 @@ Spring or of the single process are dropped, behavior a client or the database r
 | Moderation policy cache (30 s) | also used inside read-only transactions | used only outside a transaction | nobody |
 | `GET /api/moderation/restrictions?isu=` (empty) | Spring's own binding error | 400 "Request could not be handled" | nobody |
 | Teacher names without My ITMO bound | `IllegalStateException` | treated as a temporary outage; names stay null | nobody in a complete process |
+| A 5-digit year in a statistics period (`from`, `to`) | 500 | 400 `invalid_request`, as for any other malformed day | an admin typing such a date by hand |
+| Two feature-use rows naming one feature | the application context fails to start | the start panics in the admin wiring and the route checks again (500) | nobody: a programming error either way |
+| Admin audit page | loads the actors' groups with their summaries | reads the summaries without groups, and skips the user and teacher lookups when the page names none | nobody: the same response with fewer queries |
 
 Kotlin behavior that looks wrong and is ported as it is (each is a candidate for its own issue after the cut-over):
 a push that is only logged is still counted `SENT`; `DeviceService` logs the ISU for a known device and the user id
@@ -577,7 +580,7 @@ the free pass spends a lesson's turn even when sending fails; friends' bookings 
 own bookings do not; an event's dedup key is checked in full but stored cut to 100 characters; an ID token that
 fails verification answers 500; `POST /api/friends/add` and `GET /api/friends/get` answer 405; the ISU check is
 queued after every save of a review, changed or not; a restored sheet verdict keeps its old `checked_at`; a stored
-moderation policy that is invalid gives the reader 400; a 5-digit year in a statistics period gives 500.
+moderation policy that is invalid gives the reader 400.
 
 ## Go porting notes
 
