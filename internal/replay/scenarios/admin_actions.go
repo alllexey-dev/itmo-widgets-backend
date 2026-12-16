@@ -9,18 +9,18 @@ import (
 
 // Made-up ISU numbers of this file: 320630-320659; the coach 320659 is no user. Sport catalog ids 920630-920632.
 const (
-	isuAdmAAdmin = 320630 + iota
-	isuAdmASecondAdmin
-	isuAdmAModerator
-	isuAdmAOtherModerator
-	isuAdmAAuthor
-	isuAdmAReviewer1
-	isuAdmAReviewer2
-	isuAdmAReviewer3
-	isuAdmAPlain
-	isuAdmACoach  = 320659
-	admASportBase = 920630
-	admASubject   = 920640
+	isuAdminAAdmin = 320630 + iota
+	isuAdminASecondAdmin
+	isuAdminAModerator
+	isuAdminAOtherModerator
+	isuAdminAAuthor
+	isuAdminAReviewer1
+	isuAdminAReviewer2
+	isuAdminAReviewer3
+	isuAdminAPlain
+	isuAdminACoach  = 320659
+	adminASportBase = 920630
+	adminASubject   = 920640
 )
 
 func init() {
@@ -33,66 +33,67 @@ func init() {
 }
 
 func adminUsersAndRoles(s *replay.S) {
-	admin, second := s.User(isuAdmAAdmin), s.User(isuAdmASecondAdmin)
-	plain := s.User(isuAdmAPlain)
+	admin, second := s.User(isuAdminAAdmin), s.User(isuAdminASecondAdmin)
+	plain := s.User(isuAdminAPlain)
 	for _, u := range []*replay.Actor{admin, second, plain} {
 		u.Enroll()
 	}
-	admGrantAdmin(s, isuAdmAAdmin)
-	admGrantAdmin(s, isuAdmASecondAdmin)
+	admin.GrantRole("ADMIN")
+	second.GrantRole("ADMIN")
 	a := admin.Bearer()
 	role := func(isu int, name string) string { return fmt.Sprintf("/api/admin/users/%d/roles/%s", isu, name) }
 
-	s.Step("grant moderator", replay.Req{Method: "PUT", Path: role(isuAdmAPlain, "MODERATOR"), Auth: a, Want: 200})
-	s.Step("grant moderator again", replay.Req{Method: "PUT", Path: role(isuAdmAPlain, "MODERATOR"), Auth: a, Want: 200})
+	s.Step("grant moderator", replay.Req{Method: "PUT", Path: role(isuAdminAPlain, "MODERATOR"), Auth: a, Want: 200})
+	s.Step("grant moderator again", replay.Req{Method: "PUT", Path: role(isuAdminAPlain, "MODERATOR"), Auth: a, Want: 200})
 	s.Step("the new moderator reads the queue", replay.Req{Method: "GET", Path: "/api/admin/moderation/cases", Auth: plain.Bearer(), Want: 200})
 	s.Step("the new moderator reads users", replay.Req{Method: "GET", Path: "/api/admin/users", Auth: plain.Bearer(), Want: 403})
-	s.Step("card with the role", replay.Req{Method: "GET", Path: fmt.Sprintf("/api/admin/users/%d", isuAdmAPlain), Auth: a, Want: 200})
+	s.Step("card with the role", replay.Req{Method: "GET", Path: fmt.Sprintf("/api/admin/users/%d", isuAdminAPlain), Auth: a, Want: 200})
 	s.Step("moderators", replay.Req{Method: "GET", Path: "/api/admin/users?role=MODERATOR&query=3206", Auth: a, Want: 200})
-	s.Step("revoke moderator", replay.Req{Method: "DELETE", Path: role(isuAdmAPlain, "MODERATOR"), Auth: a, Want: 200})
-	s.Step("revoke moderator again", replay.Req{Method: "DELETE", Path: role(isuAdmAPlain, "MODERATOR"), Auth: a, Want: 200})
+	s.Step("revoke moderator", replay.Req{Method: "DELETE", Path: role(isuAdminAPlain, "MODERATOR"), Auth: a, Want: 200})
+	s.Step("revoke moderator again", replay.Req{Method: "DELETE", Path: role(isuAdminAPlain, "MODERATOR"), Auth: a, Want: 200})
 	s.Step("the former moderator reads the queue", replay.Req{Method: "GET", Path: "/api/admin/moderation/cases", Auth: plain.Bearer(), Want: 403})
-	s.Step("grant ADMIN", replay.Req{Method: "PUT", Path: role(isuAdmAPlain, "ADMIN"), Auth: a, Want: 400})
-	s.Step("revoke ADMIN of the second admin", replay.Req{Method: "DELETE", Path: role(isuAdmASecondAdmin, "ADMIN"), Auth: a, Want: 400})
-	s.Step("grant an unknown role", replay.Req{Method: "PUT", Path: role(isuAdmAPlain, "OWNER"), Auth: a, Want: 400})
-	s.Step("grant a lower-case role", replay.Req{Method: "PUT", Path: role(isuAdmAPlain, "moderator"), Auth: a, Want: 400})
+	s.Step("grant ADMIN", replay.Req{Method: "PUT", Path: role(isuAdminAPlain, "ADMIN"), Auth: a, Want: 400})
+	s.Step("revoke ADMIN of the second admin", replay.Req{Method: "DELETE", Path: role(isuAdminASecondAdmin, "ADMIN"), Auth: a, Want: 400})
+	s.Step("grant an unknown role", replay.Req{Method: "PUT", Path: role(isuAdminAPlain, "OWNER"), Auth: a, Want: 400})
+	s.Step("grant a lower-case role", replay.Req{Method: "PUT", Path: role(isuAdminAPlain, "moderator"), Auth: a, Want: 400})
 	s.Step("grant to nobody", replay.Req{Method: "PUT", Path: role(999996, "MODERATOR"), Auth: a, Want: 404})
 	s.Step("revoke of nobody", replay.Req{Method: "DELETE", Path: role(999996, "MODERATOR"), Auth: a, Want: 404})
 	s.Step("grant to a word", replay.Req{Method: "PUT", Path: "/api/admin/users/abc/roles/MODERATOR", Auth: a, Want: 400})
-	s.Step("an admin makes themselves a moderator", replay.Req{Method: "PUT", Path: role(isuAdmAAdmin, "MODERATOR"), Auth: a})
-	s.Step("an admin drops their moderator role", replay.Req{Method: "DELETE", Path: role(isuAdmAAdmin, "MODERATOR"), Auth: a})
-	s.Step("an admin drops their admin role", replay.Req{Method: "DELETE", Path: role(isuAdmAAdmin, "ADMIN"), Auth: a, Want: 400})
-	s.Step("the second admin grants", replay.Req{Method: "PUT", Path: role(isuAdmAPlain, "MODERATOR"), Auth: second.Bearer(), Want: 200})
-	s.Step("a moderator grants", replay.Req{Method: "PUT", Path: role(isuAdmAAdmin, "MODERATOR"), Auth: plain.Bearer(), Want: 403})
-	s.Step("a moderator revokes themselves", replay.Req{Method: "DELETE", Path: role(isuAdmAPlain, "MODERATOR"), Auth: plain.Bearer(), Want: 403})
+	s.Step("an admin makes themselves a moderator", replay.Req{Method: "PUT", Path: role(isuAdminAAdmin, "MODERATOR"), Auth: a})
+	s.Step("an admin drops their moderator role", replay.Req{Method: "DELETE", Path: role(isuAdminAAdmin, "MODERATOR"), Auth: a})
+	s.Step("an admin drops their admin role", replay.Req{Method: "DELETE", Path: role(isuAdminAAdmin, "ADMIN"), Auth: a, Want: 400})
+	s.Step("the second admin grants", replay.Req{Method: "PUT", Path: role(isuAdminAPlain, "MODERATOR"), Auth: second.Bearer(), Want: 200})
+	s.Step("a moderator grants", replay.Req{Method: "PUT", Path: role(isuAdminAAdmin, "MODERATOR"), Auth: plain.Bearer(), Want: 403})
+	s.Step("a moderator revokes themselves", replay.Req{Method: "DELETE", Path: role(isuAdminAPlain, "MODERATOR"), Auth: plain.Bearer(), Want: 403})
 
 	agent := func(isu int) string { return fmt.Sprintf("/api/admin/users/%d/agent-access", isu) }
-	s.Step("agent access on", replay.Req{Method: "PUT", Path: agent(isuAdmAPlain), Auth: a, JSON: map[string]any{"enabled": true}, Want: 200})
-	s.Step("agent access on again", replay.Req{Method: "PUT", Path: agent(isuAdmAPlain), Auth: a, JSON: map[string]any{"enabled": true}, Want: 200})
-	s.Step("card with agent access", replay.Req{Method: "GET", Path: fmt.Sprintf("/api/admin/users/%d", isuAdmAPlain), Auth: a, Want: 200})
-	s.Step("agent access off", replay.Req{Method: "PUT", Path: agent(isuAdmAPlain), Auth: a, JSON: map[string]any{"enabled": false}, Want: 200})
-	s.Step("agent access of oneself", replay.Req{Method: "PUT", Path: agent(isuAdmAAdmin), Auth: a, JSON: map[string]any{"enabled": true}})
+	s.Step("agent access on", replay.Req{Method: "PUT", Path: agent(isuAdminAPlain), Auth: a, JSON: map[string]any{"enabled": true}, Want: 200})
+	s.Step("agent access on again", replay.Req{Method: "PUT", Path: agent(isuAdminAPlain), Auth: a, JSON: map[string]any{"enabled": true}, Want: 200})
+	s.Step("card with agent access", replay.Req{Method: "GET", Path: fmt.Sprintf("/api/admin/users/%d", isuAdminAPlain), Auth: a, Want: 200})
+	s.Step("agent access off", replay.Req{Method: "PUT", Path: agent(isuAdminAPlain), Auth: a, JSON: map[string]any{"enabled": false}, Want: 200})
+	s.Step("agent access of oneself", replay.Req{Method: "PUT", Path: agent(isuAdminAAdmin), Auth: a, JSON: map[string]any{"enabled": true}})
 	s.Step("agent access of nobody", replay.Req{Method: "PUT", Path: agent(999996), Auth: a, JSON: map[string]any{"enabled": true}, Want: 404})
-	s.Step("agent access without a body field", replay.Req{Method: "PUT", Path: agent(isuAdmAPlain), Auth: a, JSON: map[string]any{}})
-	s.Step("agent access as a string", replay.Req{Method: "PUT", Path: agent(isuAdmAPlain), Auth: a, Body: `{"enabled":"true"}`})
-	s.Step("agent access as null", replay.Req{Method: "PUT", Path: agent(isuAdmAPlain), Auth: a, Body: `{"enabled":null}`})
-	s.Step("agent access as a number", replay.Req{Method: "PUT", Path: agent(isuAdmAPlain), Auth: a, Body: `{"enabled":1}`})
-	s.Step("agent access without a body", replay.Req{Method: "PUT", Path: agent(isuAdmAPlain), Auth: a, NoContentType: true})
-	s.Step("agent access, broken JSON", replay.Req{Method: "PUT", Path: agent(isuAdmAPlain), Auth: a, Body: `{"enabled":`})
+	s.Step("agent access without a body field", replay.Req{Method: "PUT", Path: agent(isuAdminAPlain), Auth: a, JSON: map[string]any{}})
+	s.Step("agent access as a string", replay.Req{Method: "PUT", Path: agent(isuAdminAPlain), Auth: a, Body: `{"enabled":"true"}`})
+	s.Step("agent access as null", replay.Req{Method: "PUT", Path: agent(isuAdminAPlain), Auth: a, Body: `{"enabled":null}`})
+	s.Step("agent access as a number", replay.Req{Method: "PUT", Path: agent(isuAdminAPlain), Auth: a, Body: `{"enabled":1}`})
+	s.Step("agent access without a body", replay.Req{Method: "PUT", Path: agent(isuAdminAPlain), Auth: a, NoContentType: true})
+	s.Step("agent access, broken JSON", replay.Req{Method: "PUT", Path: agent(isuAdminAPlain), Auth: a, Body: `{"enabled":`})
 
-	s.Step("audit of the user", replay.Req{Method: "GET", Path: fmt.Sprintf("/api/admin/audit?target=user:%d", isuAdmAPlain), Auth: a, Want: 200})
-	s.Step("audit by the second admin", replay.Req{Method: "GET", Path: fmt.Sprintf("/api/admin/audit?actorIsu=%d", isuAdmASecondAdmin), Auth: a, Want: 200})
+	s.Step("audit of the user", replay.Req{Method: "GET", Path: fmt.Sprintf("/api/admin/audit?target=user:%d", isuAdminAPlain), Auth: a, Want: 200})
+	s.Step("audit by the second admin", replay.Req{Method: "GET", Path: fmt.Sprintf("/api/admin/audit?actorIsu=%d", isuAdminASecondAdmin), Auth: a, Want: 200})
 	s.Step("audit of role grants", replay.Req{Method: "GET", Path: "/api/admin/audit?action=ROLE_GRANTED&targetType=user", Auth: a, Want: 200})
 	s.Step("audit of agent access", replay.Req{Method: "GET", Path: "/api/admin/audit?action=AGENT_ACCESS_REVOKED", Auth: a, Want: 200})
-	s.Step("audit, page 2 of 2", replay.Req{Method: "GET", Path: fmt.Sprintf("/api/admin/audit?target=user:%d&page=1&size=2", isuAdmAPlain), Auth: a, Want: 200})
-	s.Step("audit, today", replay.Req{Method: "GET", Path: "/api/admin/audit?from=" + admToday() + "&to=" + admToday(), Auth: a, Want: 200})
-	s.Step("audit, from today", replay.Req{Method: "GET", Path: "/api/admin/audit?from=" + admToday(), Auth: a, Want: 200})
-	s.Step("audit, to yesterday", replay.Req{Method: "GET", Path: "/api/admin/audit?to=" + admDaysAgo(1), Auth: a, Want: 200})
+	s.Step("audit, page 2 of 2", replay.Req{Method: "GET", Path: fmt.Sprintf("/api/admin/audit?target=user:%d&page=1&size=2", isuAdminAPlain), Auth: a, Want: 200})
+	s.Step("audit, today", replay.Req{Method: "GET", Path: "/api/admin/audit?from=" + adminToday() + "&to=" + adminToday(), Auth: a, Want: 200})
+	s.Step("audit, from today", replay.Req{Method: "GET", Path: "/api/admin/audit?from=" + adminToday(), Auth: a, Want: 200})
+	s.Step("audit, to yesterday", replay.Req{Method: "GET", Path: "/api/admin/audit?to=" + adminDaysAgo(1), Auth: a, Want: 200})
 	s.Step("audit, unknown action", replay.Req{Method: "GET", Path: "/api/admin/audit?action=ROLE_STOLEN", Auth: a, Want: 400})
 	s.Step("audit, unknown target type", replay.Req{Method: "GET", Path: "/api/admin/audit?targetType=planet", Auth: a, Want: 200})
-	s.Step("audit, from after to", replay.Req{Method: "GET", Path: "/api/admin/audit?from=" + admToday() + "&to=" + admDaysAgo(2), Auth: a, Want: 400})
+	s.Step("audit, from after to", replay.Req{Method: "GET", Path: "/api/admin/audit?from=" + adminToday() + "&to=" + adminDaysAgo(2), Auth: a, Want: 400})
 	s.Step("audit, unreadable date", replay.Req{Method: "GET", Path: "/api/admin/audit?from=17.12.2026", Auth: a, Want: 400})
-	s.Step("audit, a 5-digit year", replay.Req{Method: "GET", Path: "/api/admin/audit?from=+10000-01-01", Auth: a})
+	s.Step("audit, a 5-digit year", replay.Req{Method: "GET", Path: "/api/admin/audit?from=%2B10000-01-01", Auth: a})
+	s.Step("audit, a 5-digit year in to", replay.Req{Method: "GET", Path: "/api/admin/audit?to=%2B10000-01-01", Auth: a})
 	s.Step("audit, a 5-digit year without a sign", replay.Req{Method: "GET", Path: "/api/admin/audit?to=10000-01-01", Auth: a})
 	s.Step("audit, actorIsu a word", replay.Req{Method: "GET", Path: "/api/admin/audit?actorIsu=me", Auth: a, Want: 400})
 	s.Step("audit, size 100", replay.Req{Method: "GET", Path: "/api/admin/audit?size=100", Auth: a, Want: 200})
@@ -102,9 +103,9 @@ func adminUsersAndRoles(s *replay.S) {
 }
 
 func adminSystem(s *replay.S) {
-	admin := s.User(isuAdmAAdmin)
+	admin := s.User(isuAdminAAdmin)
 	admin.Enroll()
-	admGrantAdmin(s, isuAdmAAdmin)
+	admin.GrantRole("ADMIN")
 	a := admin.Bearer()
 	web := admin.ConnectWeb("admsysweb")
 	w := web.WithHeader("X-Web-Request", "1")
@@ -279,30 +280,39 @@ func adminSystem(s *replay.S) {
 		s.Step("audit of "+t, replay.Req{Method: "GET", Path: "/api/admin/audit?targetType=" + t, Auth: a, Want: 200})
 	}
 	s.Step("audit of a client entry", replay.Req{Method: "GET", Path: "/api/admin/audit?target=connection-client:replay-admin-agent", Auth: a, Want: 200})
+	// A web approval older than 7 days no longer opens the admin routes; the other routes stay open.
+	s.SeedSQL(`UPDATE connections SET approved_at = date_trunc('day', now()) - interval '8 days'
+		WHERE client = 'WEB' AND revoked_at IS NULL AND user_id = (SELECT id FROM users WHERE isu = $1)`, isuAdminAAdmin)
+	s.Step("an old web approval on an admin route", replay.Req{Method: "GET", Path: "/api/admin/dashboard", Auth: web, Want: 401})
+	s.Step("an old web approval on a write", replay.Req{Method: "PUT", Path: "/api/admin/system/sport/settings", Auth: w,
+		JSON: map[string]any{"autoSignLimit": 10}, Want: 401})
+	s.Step("an old web approval on moderation", replay.Req{Method: "GET", Path: "/api/moderation/settings", Auth: web, Want: 401})
+	s.Step("an old web approval elsewhere", replay.Req{Method: "GET", Path: "/api/users/me/data", Auth: web, Want: 200})
+	s.Step("a bearer has no such limit", replay.Req{Method: "GET", Path: "/api/admin/dashboard", Auth: a, Want: 200})
 	s.Step("audit of the gemini key", replay.Req{Method: "GET", Path: "/api/admin/audit?action=SERVICE_CREDENTIAL_REPLACED&target=credential:GEMINI_API_KEY", Auth: a, Want: 200})
 }
 
 func adminModeration(s *replay.S) {
-	admin := s.User(isuAdmAAdmin)
-	mod, otherMod := s.User(isuAdmAModerator), s.User(isuAdmAOtherModerator)
-	author := s.User(isuAdmAAuthor)
+	admin := s.User(isuAdminAAdmin)
+	mod, otherMod := s.User(isuAdminAModerator), s.User(isuAdminAOtherModerator)
+	author := s.User(isuAdminAAuthor)
 	for _, u := range []*replay.Actor{admin, mod, otherMod, author} {
 		u.Enroll()
 	}
-	admGrantAdmin(s, isuAdmAAdmin)
+	admin.GrantRole("ADMIN")
 	a := admin.Bearer()
-	for _, m := range []int{isuAdmAModerator, isuAdmAOtherModerator} {
+	for _, m := range []int{isuAdminAModerator, isuAdminAOtherModerator} {
 		s.Step(fmt.Sprintf("grant moderator %d", m), replay.Req{Method: "PUT", Path: fmt.Sprintf("/api/admin/users/%d/roles/MODERATOR", m), Auth: a, Want: 200})
 	}
 	link := func(id, url string) replay.Req {
 		return replay.Req{Method: "PUT", Path: "/api/links/" + id, Auth: author.Bearer(), Want: 200,
-			JSON: map[string]any{"subjectId": admASubject, "subjectName": "Физика", "periodKey": "2026-1",
+			JSON: map[string]any{"subjectId": adminASubject, "subjectName": "Физика", "periodKey": "2026-1",
 				"category": "TASKS", "url": url, "title": "Задачи", "visibility": "ALL"}}
 	}
 	s.Step("author's first link", link("7b1e2c3d-4f5a-4b6c-8d7e-320634000001", "https://example.invalid/tasks1"))
 	s.Step("author's second link", link("7b1e2c3d-4f5a-4b6c-8d7e-320634000002", "https://example.invalid/tasks2"))
 	s.Step("moderator's own link", replay.Req{Method: "PUT", Path: "/api/links/7b1e2c3d-4f5a-4b6c-8d7e-320632000001", Auth: mod.Bearer(), Want: 200,
-		JSON: map[string]any{"subjectId": admASubject, "subjectName": "Физика", "periodKey": "2026-1",
+		JSON: map[string]any{"subjectId": adminASubject, "subjectName": "Физика", "periodKey": "2026-1",
 			"category": "NOTES", "url": "https://example.invalid/mod", "visibility": "ALL"}})
 
 	cases := "/api/admin/moderation/cases"
@@ -379,16 +389,16 @@ func adminModeration(s *replay.S) {
 	s.Step("the author's notices", replay.Req{Method: "GET", Path: "/api/users/me/moderation-notices", Auth: author.Bearer(), Want: 200})
 	s.Step("restricted users", replay.Req{Method: "GET", Path: "/api/admin/users?restricted=true&query=3206", Auth: a, Want: 200})
 	rs := "/api/admin/moderation/restrictions"
-	s.Step("restrictions of the author", replay.Req{Method: "GET", Path: fmt.Sprintf("%s?isu=%d", rs, isuAdmAAuthor), Auth: mod.Bearer(), Want: 200}).
+	s.Step("restrictions of the author", replay.Req{Method: "GET", Path: fmt.Sprintf("%s?isu=%d", rs, isuAdminAAuthor), Auth: mod.Bearer(), Want: 200}).
 		Capture("r1", "data.items.0.id").Capture("r2", "data.items.1.id")
 	s.Step("restrictions by name", replay.Req{Method: "GET", Path: rs + "?q=%D0%A2%D0%B5%D1%81%D1%82%D0%BE%D0%B2320634", Auth: a, Want: 200})
 	s.Step("revoke a restriction", replay.Req{Method: "POST", Path: rs + "/{{r1}}/revoke", Auth: mod.Bearer(), Want: 200})
 	s.Step("revoke it again", replay.Req{Method: "POST", Path: rs + "/{{r1}}/revoke", Auth: a, Want: 200})
 	s.Step("revoke an unknown restriction", replay.Req{Method: "POST", Path: rs + "/00000000-0000-4000-8000-000000000003/revoke", Auth: a, Want: 404})
 	s.Step("revoke a word", replay.Req{Method: "POST", Path: rs + "/abc/revoke", Auth: a, Want: 400})
-	s.Step("active restrictions", replay.Req{Method: "GET", Path: fmt.Sprintf("%s?isu=%d", rs, isuAdmAAuthor), Auth: a, Want: 200})
-	s.Step("all restrictions of the author", replay.Req{Method: "GET", Path: fmt.Sprintf("%s?isu=%d&active=false", rs, isuAdmAAuthor), Auth: a, Want: 200})
-	s.Step("author's card", replay.Req{Method: "GET", Path: fmt.Sprintf("/api/admin/users/%d", isuAdmAAuthor), Auth: a, Want: 200})
+	s.Step("active restrictions", replay.Req{Method: "GET", Path: fmt.Sprintf("%s?isu=%d", rs, isuAdminAAuthor), Auth: a, Want: 200})
+	s.Step("all restrictions of the author", replay.Req{Method: "GET", Path: fmt.Sprintf("%s?isu=%d&active=false", rs, isuAdminAAuthor), Auth: a, Want: 200})
+	s.Step("author's card", replay.Req{Method: "GET", Path: fmt.Sprintf("/api/admin/users/%d", isuAdminAAuthor), Auth: a, Want: 200})
 	s.Step("restrict a moderator as a moderator", replay.Req{Method: "POST", Path: dec("c2"), Auth: otherMod.Bearer(),
 		JSON: map[string]any{"action": "RESTRICT_USER", "restriction": map[string]any{"capability": "ALL", "days": 1}}})
 	s.Step("hide all of the author", replay.Req{Method: "POST", Path: dec("c2"), Auth: a, Want: 200,
@@ -402,10 +412,10 @@ func adminModeration(s *replay.S) {
 		return map[string]any{"premoderation": pre, "reportThreshold": 3, "voteThreshold": -3, "dailySubmissionLimit": 20, "dailyReportLimit": 10}
 	}
 	s.Step("admin's own pending link", replay.Req{Method: "PUT", Path: "/api/links/7b1e2c3d-4f5a-4b6c-8d7e-320630000001", Auth: a, Want: 200,
-		JSON: map[string]any{"subjectId": admASubject, "subjectName": "Физика", "periodKey": "2026-1",
+		JSON: map[string]any{"subjectId": adminASubject, "subjectName": "Физика", "periodKey": "2026-1",
 			"category": "EXAM", "url": "https://example.invalid/admin", "visibility": "ALL"}})
 	s.Step("other moderator's pending link", replay.Req{Method: "PUT", Path: "/api/links/7b1e2c3d-4f5a-4b6c-8d7e-320633000001", Auth: otherMod.Bearer(), Want: 200,
-		JSON: map[string]any{"subjectId": admASubject, "subjectName": "Физика", "periodKey": "2026-1",
+		JSON: map[string]any{"subjectId": adminASubject, "subjectName": "Физика", "periodKey": "2026-1",
 			"category": "EXAM", "url": "https://example.invalid/othermod", "visibility": "ALL"}})
 	s.Step("premoderation off", replay.Req{Method: "PUT", Path: ms, Auth: a, Want: 200,
 		JSON: map[string]any{"policies": map[string]any{"SUBJECT_RESOURCE": policy(false), "TEACHER_REVIEW": policy(true)}}})
@@ -438,17 +448,17 @@ func adminModeration(s *replay.S) {
 }
 
 func adminReviews(s *replay.S) {
-	admin := s.User(isuAdmAAdmin)
-	revs := []*replay.Actor{s.User(isuAdmAReviewer1), s.User(isuAdmAReviewer2), s.User(isuAdmAReviewer3)}
+	admin := s.User(isuAdminAAdmin)
+	revs := []*replay.Actor{s.User(isuAdminAReviewer1), s.User(isuAdminAReviewer2), s.User(isuAdminAReviewer3)}
 	admin.Enroll()
 	for _, u := range revs {
 		u.Enroll()
 	}
-	admGrantAdmin(s, isuAdmAAdmin)
+	admin.GrantRole("ADMIN")
 	a := admin.Bearer()
-	admSportCatalog(s, admASportBase, isuAdmACoach, "Волейбол (replay)")
+	adminSportCatalog(s, adminASportBase, isuAdminACoach, "Волейбол (replay)")
 	for i, u := range revs {
-		s.Step(fmt.Sprintf("review %d", i+1), replay.Req{Method: "PUT", Path: fmt.Sprintf("/api/teachers/%d/reviews/mine", isuAdmACoach),
+		s.Step(fmt.Sprintf("review %d", i+1), replay.Req{Method: "PUT", Path: fmt.Sprintf("/api/teachers/%d/reviews/mine", isuAdminACoach),
 			Auth: u.Bearer(), Want: 200, JSON: map[string]any{"anonymous": i == 2, "flowIds": []int{},
 				"subjectTitle": "Физическая культура", "text": fmt.Sprintf("Занятия интересные, тренер всегда помогает с техникой, номер %d.", i+1)}})
 	}
@@ -461,7 +471,7 @@ func adminReviews(s *replay.S) {
 			s.Failf("found %d review cases of the coach", n)
 			break
 		}
-		if res.Str(replay.Kotlin, fmt.Sprintf("data.items.%d.review.teacherIsu", i)) != fmt.Sprint(isuAdmACoach) {
+		if res.Str(replay.Kotlin, fmt.Sprintf("data.items.%d.review.teacherIsu", i)) != fmt.Sprint(isuAdminACoach) {
 			continue
 		}
 		// Open cases come oldest first on both sides; the same index holds the same review.
@@ -476,12 +486,12 @@ func adminReviews(s *replay.S) {
 	s.Step("summaries", replay.Req{Method: "GET", Path: "/api/admin/reviews/summaries", Auth: a, Want: 200})
 	s.Step("summary teachers", replay.Req{Method: "GET", Path: "/api/admin/reviews/summaries/teachers", Auth: a, Want: 200})
 
-	sum := fmt.Sprintf("/api/admin/reviews/summaries/%d", isuAdmACoach)
+	sum := fmt.Sprintf("/api/admin/reviews/summaries/%d", isuAdminACoach)
 	s.Step("hide without a summary row", replay.Req{Method: "PUT", Path: sum + "/hidden", Auth: a, JSON: map[string]any{"hidden": true}, Want: 404})
 	s.Step("regenerate without a summary row", replay.Req{Method: "POST", Path: sum + "/regenerate", Auth: a})
 	// The row the summary job would make for the teacher: inputs counted, no content yet.
-	s.SQL(`INSERT INTO teacher_summaries (teacher_isu, input_hash, input_count, updated_at)
-		VALUES ($1, '0000000000000000000000000000000000000000000000000000000000000000', 3, now()) ON CONFLICT DO NOTHING`, isuAdmACoach)
+	s.SeedSQL(`INSERT INTO teacher_summaries (teacher_isu, input_hash, input_count, updated_at)
+		VALUES ($1, '0000000000000000000000000000000000000000000000000000000000000000', 3, now()) ON CONFLICT DO NOTHING`, isuAdminACoach)
 	s.Step("summary teachers with a row", replay.Req{Method: "GET", Path: "/api/admin/reviews/summaries/teachers", Auth: a, Want: 200})
 	s.Step("hide", replay.Req{Method: "PUT", Path: sum + "/hidden", Auth: a, JSON: map[string]any{"hidden": true}, Want: 200})
 	s.Step("hide again", replay.Req{Method: "PUT", Path: sum + "/hidden", Auth: a, JSON: map[string]any{"hidden": true}, Want: 200})
@@ -498,7 +508,7 @@ func adminReviews(s *replay.S) {
 	s.Step("hide of a word", replay.Req{Method: "PUT", Path: "/api/admin/reviews/summaries/abc/hidden", Auth: a,
 		JSON: map[string]any{"hidden": true}, Want: 400})
 	s.Step("regenerate of an unknown teacher", replay.Req{Method: "POST", Path: "/api/admin/reviews/summaries/999995/regenerate", Auth: a})
-	s.Step("audit of the teacher", replay.Req{Method: "GET", Path: fmt.Sprintf("/api/admin/audit?target=teacher:%d", isuAdmACoach), Auth: a, Want: 200})
+	s.Step("audit of the teacher", replay.Req{Method: "GET", Path: fmt.Sprintf("/api/admin/audit?target=teacher:%d", isuAdminACoach), Auth: a, Want: 200})
 	s.Step("audit of summaries", replay.Req{Method: "GET", Path: "/api/admin/audit?targetType=teacher", Auth: a, Want: 200})
 	s.Step("audit of hidden summaries", replay.Req{Method: "GET", Path: "/api/admin/audit?action=AI_SUMMARY_HIDDEN", Auth: a, Want: 200})
 	s.Step("cases of the coach resolved", replay.Req{Method: "GET", Path: cases + "?status=RESOLVED&size=100", Auth: a, Want: 200})

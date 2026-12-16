@@ -9,18 +9,18 @@ import (
 
 // Made-up ISU numbers of this file: 320601-320629; the coach 320629 is no user. Sport catalog ids 920600-920602.
 const (
-	isuAdmPAdmin = 320601 + iota
-	isuAdmPModerator
-	isuAdmPAnna
-	isuAdmPBoris
-	isuAdmPVera
-	isuAdmPGleb
-	isuAdmPCoach   = 320629
-	admPSportBase  = 920600
-	admPSubject    = 920610
-	admPFlow       = 920611
-	admPInstallOne = "6a1d6f0e-1c2b-4a3d-9e8f-320601000001"
-	admPInstallTwo = "6a1d6f0e-1c2b-4a3d-9e8f-320603000002"
+	isuAdminPAdmin = 320601 + iota
+	isuAdminPModerator
+	isuAdminPAnna
+	isuAdminPBoris
+	isuAdminPVera
+	isuAdminPGleb
+	isuAdminPCoach   = 320629
+	adminPSportBase  = 920600
+	adminPSubject    = 920610
+	adminPFlow       = 920611
+	adminPInstallOne = "6a1d6f0e-1c2b-4a3d-9e8f-320601000001"
+	adminPInstallTwo = "6a1d6f0e-1c2b-4a3d-9e8f-320603000002"
 )
 
 func init() {
@@ -30,39 +30,39 @@ func init() {
 // adminPages builds state with several users through the public routes, then reads every admin page and list over
 // it with its filters, pages and error paths.
 func adminPages(s *replay.S) {
-	admin := s.User(isuAdmPAdmin)
-	moderator := s.User(isuAdmPModerator)
-	anna, boris, vera, gleb := s.User(isuAdmPAnna), s.User(isuAdmPBoris), s.User(isuAdmPVera), s.User(isuAdmPGleb)
-	boris.Groups = []replay.Group{admGroup("M3201", 3, 900002, "ФИТИП"), admGroup("M3101", 1, 900002, "ФИТИП")}
-	vera.Groups = []replay.Group{admGroup("K3240", 4, 900003, "ФПИиКТ")}
+	admin := s.User(isuAdminPAdmin)
+	moderator := s.User(isuAdminPModerator)
+	anna, boris, vera, gleb := s.User(isuAdminPAnna), s.User(isuAdminPBoris), s.User(isuAdminPVera), s.User(isuAdminPGleb)
+	boris.Groups = []replay.Group{adminGroup("M3201", 3, 900002, "ФИТИП"), adminGroup("M3101", 1, 900002, "ФИТИП")}
+	vera.Groups = []replay.Group{adminGroup("K3240", 4, 900003, "ФПИиКТ")}
 	gleb.Groups = nil
 	for _, u := range []*replay.Actor{admin, moderator, anna, boris, vera, gleb} {
 		u.Enroll()
 	}
-	admGrantAdmin(s, isuAdmPAdmin)
+	admin.GrantRole("ADMIN")
 	a := admin.Bearer()
 
-	s.Step("moderator granted", replay.Req{Method: "PUT", Path: fmt.Sprintf("/api/admin/users/%d/roles/MODERATOR", isuAdmPModerator),
+	s.Step("moderator granted", replay.Req{Method: "PUT", Path: fmt.Sprintf("/api/admin/users/%d/roles/MODERATOR", isuAdminPModerator),
 		Auth: a, Want: 200})
 
 	// Devices and client headers.
 	s.Step("anna registers a device", replay.Req{Method: "POST", Path: "/api/device/register-device", Auth: anna.Bearer(),
-		Header: admXClient("2.3.9", admPInstallTwo), Want: 200,
+		Header: adminXClient("2.3.9", adminPInstallTwo), Want: 200,
 		JSON: map[string]any{"deviceName": "Pixel 8", "fcmToken": "replay-fcm-320603", "appVersion": "2.3.9", "platform": "ANDROID"}})
 	s.Step("anna's request with the client header", replay.Req{Method: "GET", Path: "/api/users/me/data", Auth: anna.Bearer(),
-		Header: admXClient("2.3.9", admPInstallTwo), Want: 200})
+		Header: adminXClient("2.3.9", adminPInstallTwo), Want: 200})
 	s.Step("admin registers a device of an old app", replay.Req{Method: "POST", Path: "/api/device/register-device", Auth: a,
 		Want: 200, JSON: map[string]any{"deviceName": "Redmi Note", "fcmToken": "replay-fcm-320601", "appVersion": "2.2.0"}})
 	s.Step("admin's request with the client header", replay.Req{Method: "GET", Path: "/api/users/me/data", Auth: a,
-		Header: admXClient("2.3.8", admPInstallOne), Want: 200})
+		Header: adminXClient("2.3.8", adminPInstallOne), Want: 200})
 	s.Step("boris registers an iOS device", replay.Req{Method: "POST", Path: "/api/device/register-device", Auth: boris.Bearer(),
 		Want: 200, JSON: map[string]any{"deviceName": "iPhone", "fcmToken": "replay-fcm-320604", "platform": "IOS"}})
 
 	// Friends: accepted and pending.
-	s.Step("anna asks boris", replay.Req{Method: "POST", Path: fmt.Sprintf("/api/friends/%d/request", isuAdmPBoris), Auth: anna.Bearer(), Want: 200})
-	s.Step("boris accepts", replay.Req{Method: "POST", Path: fmt.Sprintf("/api/friends/%d/accept", isuAdmPAnna), Auth: boris.Bearer(), Want: 200})
-	s.Step("vera asks anna", replay.Req{Method: "POST", Path: fmt.Sprintf("/api/friends/%d/request", isuAdmPAnna), Auth: vera.Bearer(), Want: 200})
-	s.Step("gleb asks boris", replay.Req{Method: "POST", Path: fmt.Sprintf("/api/friends/%d/request", isuAdmPBoris), Auth: gleb.Bearer(), Want: 200})
+	s.Step("anna asks boris", replay.Req{Method: "POST", Path: fmt.Sprintf("/api/friends/%d/request", isuAdminPBoris), Auth: anna.Bearer(), Want: 200})
+	s.Step("boris accepts", replay.Req{Method: "POST", Path: fmt.Sprintf("/api/friends/%d/accept", isuAdminPAnna), Auth: boris.Bearer(), Want: 200})
+	s.Step("vera asks anna", replay.Req{Method: "POST", Path: fmt.Sprintf("/api/friends/%d/request", isuAdminPAnna), Auth: vera.Bearer(), Want: 200})
+	s.Step("gleb asks boris", replay.Req{Method: "POST", Path: fmt.Sprintf("/api/friends/%d/request", isuAdminPBoris), Auth: gleb.Bearer(), Want: 200})
 	s.Step("vera's privacy", replay.Req{Method: "PUT", Path: "/api/users/me/privacy", Auth: vera.Bearer(), Want: 200,
 		JSON: map[string]any{"scheduleVisibility": "NOBODY", "sportVisibility": "ALL", "friendsVisibility": "FRIENDS"}})
 
@@ -72,29 +72,29 @@ func adminPages(s *replay.S) {
 
 	// Schedule with a teacher, a link that waits for a moderator.
 	s.Step("anna's schedule", replay.Req{Method: "POST", Path: "/api/schedule/lessons/sync", Auth: anna.Bearer(), Want: 200,
-		JSON: map[string]any{"from": admToday(), "to": admToday(), "lessons": []any{
-			admLesson(92061001, admPSubject, admPFlow, "Математический анализ", 320628, admToday())}}})
+		JSON: map[string]any{"from": adminToday(), "to": adminToday(), "lessons": []any{
+			adminLesson(92061001, adminPSubject, adminPFlow, "Математический анализ", 320628, adminToday())}}})
 	s.Step("anna's public link", replay.Req{Method: "PUT", Path: "/api/links/0f6a3c8e-2d1b-4e5f-8a7b-320603000001", Auth: anna.Bearer(),
-		Want: 200, JSON: map[string]any{"subjectId": admPSubject, "subjectName": "Математический анализ", "periodKey": "2026-1",
+		Want: 200, JSON: map[string]any{"subjectId": adminPSubject, "subjectName": "Математический анализ", "periodKey": "2026-1",
 			"category": "MATERIALS", "url": "https://example.invalid/matan", "title": "Конспекты", "visibility": "ALL"}})
 	s.Step("boris's private link", replay.Req{Method: "PUT", Path: "/api/links/0f6a3c8e-2d1b-4e5f-8a7b-320604000001", Auth: boris.Bearer(),
-		Want: 200, JSON: map[string]any{"subjectId": admPSubject, "subjectName": "Математический анализ", "periodKey": "2026-1",
+		Want: 200, JSON: map[string]any{"subjectId": adminPSubject, "subjectName": "Математический анализ", "periodKey": "2026-1",
 			"category": "CHAT", "url": "https://example.invalid/chat", "visibility": "PRIVATE"}})
 
 	// Sport: a catalog, queue and auto-sign entries, a section subscription.
-	admSportCatalog(s, admPSportBase, isuAdmPCoach, "Плавание (replay)")
+	adminSportCatalog(s, adminPSportBase, isuAdminPCoach, "Плавание (replay)")
 	s.Step("anna joins the queue", replay.Req{Method: "POST", Path: "/api/sport/free-sign/entry/create", Auth: anna.Bearer(),
-		JSON: map[string]any{"lessonId": admPSportBase + 1, "forceSign": false}, Want: 200})
+		JSON: map[string]any{"lessonId": adminPSportBase + 1, "forceSign": false}, Want: 200})
 	s.Step("boris joins the queue", replay.Req{Method: "POST", Path: "/api/sport/free-sign/entry/create", Auth: boris.Bearer(),
-		JSON: map[string]any{"lessonId": admPSportBase + 1, "forceSign": true}, Want: 200})
+		JSON: map[string]any{"lessonId": adminPSportBase + 1, "forceSign": true}, Want: 200})
 	s.Step("vera auto-signs", replay.Req{Method: "POST", Path: "/api/sport/auto-sign/entry/create", Auth: vera.Bearer(),
-		JSON: map[string]any{"prototypeLessonId": admPSportBase + 1}})
+		JSON: map[string]any{"prototypeLessonId": adminPSportBase + 1}})
 	s.Step("gleb subscribes to the section", replay.Req{Method: "POST", Path: "/api/sport/sections/create", Auth: gleb.Bearer(),
-		JSON: map[string]any{"lessonId": admPSportBase + 1}})
+		JSON: map[string]any{"lessonId": adminPSportBase + 1}})
 
 	// Reviews of the coach: premoderated, so each opens a case.
 	for _, u := range []*replay.Actor{anna, boris, vera} {
-		s.Step(fmt.Sprintf("%d reviews the coach", u.ISU), replay.Req{Method: "PUT", Path: fmt.Sprintf("/api/teachers/%d/reviews/mine", isuAdmPCoach),
+		s.Step(fmt.Sprintf("%d reviews the coach", u.ISU), replay.Req{Method: "PUT", Path: fmt.Sprintf("/api/teachers/%d/reviews/mine", isuAdminPCoach),
 			Auth: u.Bearer(), Want: 200, JSON: map[string]any{"anonymous": u == vera, "flowIds": []int{},
 				"subjectTitle": "Физическая культура", "text": fmt.Sprintf("Тренер объясняет технику подробно и терпеливо, отзыв %d.", u.ISU)}})
 	}
@@ -190,7 +190,7 @@ func adminPages(s *replay.S) {
 	s.Step("a case that is no uuid", replay.Req{Method: "GET", Path: "/api/admin/moderation/cases/42", Auth: a})
 	s.Step("restrictions", replay.Req{Method: "GET", Path: "/api/admin/moderation/restrictions", Auth: a, Want: 200})
 	s.Step("restrictions, all states", replay.Req{Method: "GET", Path: "/api/admin/moderation/restrictions?active=false", Auth: a, Want: 200})
-	s.Step("restrictions of a user", replay.Req{Method: "GET", Path: fmt.Sprintf("/api/admin/moderation/restrictions?isu=%d", isuAdmPAnna), Auth: a, Want: 200})
+	s.Step("restrictions of a user", replay.Req{Method: "GET", Path: fmt.Sprintf("/api/admin/moderation/restrictions?isu=%d", isuAdminPAnna), Auth: a, Want: 200})
 	s.Step("restrictions by q", replay.Req{Method: "GET", Path: "/api/admin/moderation/restrictions?q=3206", Auth: a, Want: 200})
 	s.Step("restrictions, q of 101", replay.Req{Method: "GET", Path: "/api/admin/moderation/restrictions?q=" + strings.Repeat("b", 101), Auth: a, Want: 400})
 	s.Step("restrictions, active maybe", replay.Req{Method: "GET", Path: "/api/admin/moderation/restrictions?active=maybe", Auth: a, Want: 400})
