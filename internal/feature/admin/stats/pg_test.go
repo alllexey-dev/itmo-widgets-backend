@@ -18,6 +18,7 @@ import (
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/apierr"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/db"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/metrics"
+	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/stats"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/ports"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/testkit/apitest"
 	fake "github.com/alllexey-dev/itmo-widgets-backend/internal/testkit/clock"
@@ -355,4 +356,227 @@ func (c *countingUserAdmin) SummaryRows(ctx context.Context, ids []uuid.UUID) ([
 func (c *countingUserAdmin) SummaryRowsByISU(ctx context.Context, isus []int) ([]ports.UserSummaryRow, error) {
 	c.calls++
 	return c.UserAdmin.SummaryRowsByISU(ctx, isus)
+}
+
+// sequenceConnections answers the web connections created in a week from a list, one value per call, as the Kotlin
+// test stubbed ConnectionService.
+type sequenceConnections struct {
+	ports.ConnectionsAdmin
+	answers []int64
+	asked   []time.Time
+}
+
+func (s *sequenceConnections) CountCreatedSince(_ context.Context, client wire.ClientType, since time.Time) (int64, error) {
+	if client != wire.ClientTypeWeb {
+		panic("only web connections are counted")
+	}
+	s.asked = append(s.asked, since)
+	out := s.answers[0]
+	s.answers = s.answers[1:]
+	return out, nil
+}
+
+func (p *pg) device(owner uuid.UUID, lastLogin time.Time, platform string) {
+	p.t.Helper()
+	p.exec(`INSERT INTO push_devices (id, user_id, fcm_token, device_name, last_login, platform) VALUES ($1, $2, $3, 'Synthetic', $4, $5)`,
+		uuid.New(), owner, "synthetic-"+uuid.NewString(), lastLogin, platform)
+}
+
+// link stores a subject link; status is the newest revision's, nil for none, and a revision before an undecided or
+// rejected one is approved, as in the Kotlin test.
+func (p *pg) link(owner uuid.UUID, visibility string, status *string, hidden bool, createdAt time.Time) {
+	p.t.Helper()
+	id, url := uuid.New(), "https://example.org/"+uuid.NewString()
+	var hiddenAt *time.Time
+	if hidden {
+		hiddenAt = &createdAt
+	}
+	p.exec(`INSERT INTO subject_links (id, owner_id, subject_id, subject_name, period_key, category, url, normalized_url,
+		visibility, hidden_at, created_at, updated_at)
+		VALUES ($1, $2, 42, 'Предмет', '2031-1', 'MATERIALS', $3, $3, $4, $5, $6, $6)`, id, owner, url, visibility, hiddenAt, createdAt)
+	if status == nil {
+		return
+	}
+	revision := func(number int, status string) {
+		var decided *time.Time
+		if status != "PENDING" {
+			decided = &createdAt
+		}
+		p.exec(`INSERT INTO subject_link_revisions (id, link_id, number, category, url, normalized_url, visibility, status,
+			submitted_at, decided_at) VALUES ($1, $2, $3, 'MATERIALS', $4, $4, $5, $6, $7, $8)`,
+			uuid.New(), id, number, url, visibility, status, createdAt, decided)
+	}
+	if *status != "APPROVED" {
+		revision(1, "APPROVED")
+		revision(2, *status)
+		return
+	}
+	revision(1, "APPROVED")
+}
+
+// AdminDashboardServiceTest on the real modules: thirty Moscow days are zero filled and the totals count known data.
+// The totals are compared as deltas, as the Kotlin test does.
+func TestDashboardCountsOnPostgreSQL(t *testing.T) {
+	now := instant("2031-03-15T10:00:00Z")
+	conns := &sequenceConnections{answers: []int64{4, 5}}
+	p := newPG(t, now, func(d *Deps) { d.Connections = conns })
+	admin := p.user(960100, nil, now.Add(-400*24*time.Hour))
+	p.role(admin, "ADMIN", now)
+	ctx := context.Background()
+	before, err := p.svc.dashboard(ctx, admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 13:00 in Moscow; Moscow midnight is 21:00 UTC the day before.
+	today := p.user(960101, nil, instant("2031-03-14T21:30:00Z"))
+	yesterday := p.user(960102, nil, instant("2031-03-14T20:30:00Z"))
+	p.user(960103, nil, instant("2031-02-13T21:00:00Z"))
+	p.user(960104, nil, instant("2031-02-13T20:59:00Z"))
+	day1 := 24 * time.Hour
+	p.device(today, now.Add(-day1), "ANDROID")
+	p.device(today, now.Add(-day1).Add(time.Minute), "ANDROID")
+	p.device(yesterday, now.Add(-10*day1), "ANDROID")
+	p.device(yesterday, now.Add(-40*day1), "IOS")
+	p.exec(`INSERT INTO friendships (id, requester_id, addressee_id, status, created_at, responded_at) VALUES ($1, $2, $3, 'ACCEPTED', $4, $5)`,
+		uuid.New(), today, yesterday, now.Add(-100*time.Second), now.Add(-50*time.Second))
+	p.exec(`INSERT INTO friendships (id, requester_id, addressee_id, status, created_at) VALUES ($1, $2, $3, 'PENDING', $4)`,
+		uuid.New(), admin, today, now.Add(-100*time.Second))
+	p.link(today, "PRIVATE", nil, false, now)
+	p.link(today, "ALL", ptr("PENDING"), false, now)
+	p.link(today, "ALL", ptr("APPROVED"), false, now.Add(-3*day1))
+	p.link(today, "ALL", ptr("REJECTED"), false, now.Add(-3*day1))
+	p.link(today, "ALL", ptr("APPROVED"), true, now.Add(-50*day1))
+	p.exec(`INSERT INTO moderation_cases (id, target_type, target_id, status, reason, opened_at) VALUES ($1, 'SUBJECT_RESOURCE', $2, 'OPEN', 'SUBMISSION', $3)`,
+		uuid.New(), uuid.New(), now)
+
+	after, err := p.svc.dashboard(ctx, admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, a := before.Totals, after.Totals
+	for name, delta := range map[string][2]int64{
+		"users":            {a.Users - b.Users, 4},
+		"newUsers7d":       {a.NewUsers7d - b.NewUsers7d, 2},
+		"activeDevices7d":  {a.ActiveDevices7d - b.ActiveDevices7d, 2},
+		"activeDevices30d": {a.ActiveDevices30d - b.ActiveDevices30d, 3},
+		"android":          {a.DevicesByPlatform["ANDROID"] - b.DevicesByPlatform["ANDROID"], 3},
+		"ios":              {a.DevicesByPlatform["IOS"] - b.DevicesByPlatform["IOS"], 1},
+		"webSessions7d":    {a.WebSessions7d - b.WebSessions7d, 1},
+		"friendships":      {a.Friendships - b.Friendships, 1},
+		"openCases":        {a.OpenCases - b.OpenCases, 1},
+		"activeAutoSign":   {a.ActiveAutoSignEntries - b.ActiveAutoSignEntries, 0},
+		"activeFreeSign":   {a.ActiveFreeSignEntries - b.ActiveFreeSignEntries, 0},
+	} {
+		if delta[0] != delta[1] {
+			t.Errorf("%s grew by %d, want %d", name, delta[0], delta[1])
+		}
+	}
+	if len(a.DevicesByPlatform) != 2 || len(a.Links) != 5 {
+		t.Fatalf("keys: %v %v", a.DevicesByPlatform, a.Links)
+	}
+	for _, status := range wire.SubjectLinkStatus("").EnumValues() {
+		if got := a.Links[wire.SubjectLinkStatus(status)] - b.Links[wire.SubjectLinkStatus(status)]; got != 1 {
+			t.Errorf("links %s grew by %d, want 1", status, got)
+		}
+	}
+	if len(conns.asked) != 2 || !conns.asked[0].Equal(now.Add(-7*day1)) {
+		t.Fatalf("web connections asked since %v", conns.asked)
+	}
+
+	if len(after.Days) != 30 || after.Days[0].Date != day("2031-02-14") || after.Days[29].Date != day("2031-03-15") {
+		t.Fatalf("days from %s to %s (%d)", after.Days[0].Date, after.Days[len(after.Days)-1].Date, len(after.Days))
+	}
+	byDate := map[string]wire.AdminDashboardDay{}
+	var newUsers, activeDevices, createdLinks int64
+	for i, d := range after.Days {
+		if d.Date != day("2031-02-14").AddDays(i) {
+			t.Fatalf("day %d is %s", i, d.Date)
+		}
+		byDate[d.Date.String()] = d
+		newUsers += d.NewUsers
+		activeDevices += d.ActiveDevices
+		createdLinks += d.CreatedLinks
+	}
+	for _, c := range []struct {
+		date  string
+		got   int64
+		field string
+		want  int64
+	}{
+		{"2031-03-15", byDate["2031-03-15"].NewUsers, "newUsers", 1},
+		{"2031-03-14", byDate["2031-03-14"].NewUsers, "newUsers", 1},
+		{"2031-02-14", byDate["2031-02-14"].NewUsers, "newUsers", 1},
+		{"2031-03-14", byDate["2031-03-14"].ActiveDevices, "activeDevices", 2},
+		{"2031-03-05", byDate["2031-03-05"].ActiveDevices, "activeDevices", 1},
+		{"2031-03-15", byDate["2031-03-15"].CreatedLinks, "createdLinks", 2},
+		{"2031-03-12", byDate["2031-03-12"].CreatedLinks, "createdLinks", 2},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s %s = %d, want %d", c.date, c.field, c.got, c.want)
+		}
+	}
+	if newUsers != 3 || activeDevices != 3 || createdLinks != 4 {
+		t.Fatalf("sums = %d %d %d, want 3 3 4", newUsers, activeDevices, createdLinks)
+	}
+	for _, d := range before.Days {
+		if d.NewUsers != 0 || d.ActiveDevices != 0 || d.CreatedLinks != 0 {
+			t.Fatalf("before: %+v", d)
+		}
+	}
+
+	// Only admins read the dashboard.
+	moderator := p.user(960105, nil, now)
+	p.role(moderator, "MODERATOR", now)
+	_, err = p.svc.dashboard(ctx, moderator)
+	wantAPI(t, err, apierr.PermissionDenied, "Admin role required")
+}
+
+// AdminFeatureStatsPostgreSqlTest: a deleted account's reports in the period stay in the events, its placeholder in
+// no user count. Account deletion is not this half's, so the test leaves what it leaves: the reports moved to a
+// placeholder row with a negative ISU (docs/ops/account-deletion.md).
+func TestFeatureRowsLeaveOutAPlaceholderOnPostgreSQL(t *testing.T) {
+	now := instant("2032-04-03T09:00:00Z")
+	var reports stats.UsageSource
+	p := newPG(t, now, func(d *Deps) {
+		reports = moderation.New(moderation.Deps{DB: d.DB, Clock: d.Clock}).Usage()
+		d.Usage = func() []stats.UsageSource { return []stats.UsageSource{reports} }
+		d.Social = fakeSocial{f: &figures{}}
+	})
+	admin := p.user(985000, nil, now)
+	p.role(admin, "ADMIN", now)
+	stays := p.user(985001, nil, now)
+	placeholder := p.user(-985002, ptr("Deleted account"), now)
+	report := func(reporter uuid.UUID, created string) {
+		p.exec(`INSERT INTO moderation_reports (id, target_type, target_id, reporter_id, reason, created_at) VALUES ($1, 'SUBJECT_RESOURCE', $2, $3, 'SPAM', $4)`,
+			uuid.New(), uuid.New(), reporter, instant(created))
+	}
+	report(stays, "2032-04-01T10:00:00Z")
+	report(placeholder, "2032-04-02T10:00:00Z")
+	report(placeholder, "2032-04-03T10:00:00Z")
+	from, to := day("2032-04-01"), day("2032-04-03")
+	period, err := stats.NewPeriod(from, to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The source reports the placeholder as it finds it; the tab leaves it out.
+	used, err := reports.Usage(context.Background(), period)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(used.Users) != 2 {
+		t.Fatalf("source users = %v, want the account and the placeholder", used.Users)
+	}
+
+	got, err := p.svc.features(context.Background(), admin, &from, &to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Features) != 1 || got.Features[0] != (wire.AdminFeatureUsage{Feature: "REPORTS", Events: got.Features[0].Events, Users: 1}) ||
+		got.Features[0].Events == nil || *got.Features[0].Events != 3 {
+		t.Fatalf("features = %+v", got.Features)
+	}
+	if got.SocialUsers != 1 {
+		t.Fatalf("socialUsers = %d, want 1", got.SocialUsers)
+	}
 }
