@@ -1,6 +1,6 @@
 # The Go image of Backend. Build from the repository root, which holds go.mod and the migration scripts the binary
 # embeds:
-#   docker build -f deploy/Dockerfile.go -t itmo-widgets-backend:go .
+#   docker build -f deploy/go/Dockerfile -t itmo-widgets-backend:go .
 # Only the files the root .dockerignore lets through enter the context, so the secrets in the root never do.
 # Works with BuildKit and with the legacy builder.
 #

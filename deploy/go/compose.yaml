@@ -40,7 +40,7 @@ services:
   backend:
     build:
       context: ../..
-      dockerfile: deploy/Dockerfile.go
+      dockerfile: deploy/go/Dockerfile
     image: ${BACKEND_IMAGE:-itmo-widgets-backend:go}
     restart: unless-stopped
     depends_on:

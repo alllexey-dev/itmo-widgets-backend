@@ -8,7 +8,7 @@ running deployment at the cut-over. Until then `deploy/Dockerfile`,
 
 | File | What it is |
 |---|---|
-| `deploy/Dockerfile.go` | the Go image |
+| `deploy/go/Dockerfile` | the Go image |
 | `.dockerignore` | the context filter of that image (the build context is the repository root) |
 | `deploy/go/compose.yaml` | the single-host stack: Backend and PostgreSQL 17 |
 | `deploy/go/.env.example` | every variable the Go Backend reads, by feature, with its default |
@@ -17,7 +17,7 @@ running deployment at the cut-over. Until then `deploy/Dockerfile`,
 ## The image
 
 ```bash
-docker build -f deploy/Dockerfile.go -t itmo-widgets-backend:go .
+docker build -f deploy/go/Dockerfile -t itmo-widgets-backend:go .
 ```
 
 - Two stages: `golang:1.26-alpine` (the version of `go.mod`) builds
@@ -35,7 +35,7 @@ docker build -f deploy/Dockerfile.go -t itmo-widgets-backend:go .
   `migrations.go` and the embedded `src/main/resources/db/migration` live
   there. The root `.dockerignore` lets through only those and `cmd/`,
   `internal/`, so `properties.env` and `serviceAccountKey.json` never reach
-  the builder. It is a root file and not `Dockerfile.go.dockerignore` because
+  the builder. It is a root file and not `Dockerfile.dockerignore` because
   the legacy builder reads only the root one. The Kotlin image keeps `deploy/`
   as its context and `deploy/.dockerignore`.
 - The container contract of the Kotlin image: port 8080, user `10001:10001`
@@ -106,7 +106,7 @@ own variables (`COMPOSE_PROJECT_NAME`, `POSTGRES_DB`, `POSTGRES_IMAGE`,
 `itmowidgets`):
 
 - `backend.build` points at the Go image: `context: ..`,
-  `dockerfile: deploy/Dockerfile.go` (only for local builds; the server pulls
+  `dockerfile: deploy/go/Dockerfile` (only for local builds; the server pulls
   `BACKEND_IMAGE`).
 - Add `stop_grace_period: 60s` to `backend`. Today the file sets none, so
   Docker's 10 s applies, which would cut the Go drain and the last counter
@@ -127,7 +127,7 @@ own variables (`COMPOSE_PROJECT_NAME`, `POSTGRES_DB`, `POSTGRES_IMAGE`,
   `go test ./...` (the PostgreSQL tests need Docker, which `ubuntu-latest`
   has). Whether `./gradlew build` keeps running as a check of the Kotlin
   reference until it is deleted is the owner's call.
-- The build step uses `context: .` and `file: deploy/Dockerfile.go`. The
+- The build step uses `context: .` and `file: deploy/go/Dockerfile`. The
   image name and the `sha-<12 hex>` tag stay, so `platform deploy`,
   `platform history` and `platform rollback` treat Kotlin and Go images alike.
 
