@@ -33,6 +33,7 @@ import (
 	"maps"
 	"net"
 	"net/http"
+	"reflect"
 	"slices"
 	"strconv"
 	"sync"
@@ -129,9 +130,11 @@ type App struct {
 	migrations *migrate.Runner
 
 	// ports are bound by the wire files, then replaced by Options.Ports where set.
-	ports   Ports
-	modules []ModuleState
-	hooks   []httpx.Hook
+	ports Ports
+	// provided are the port implementations the wire files publish for each other (provide.go).
+	provided map[reflect.Type]any
+	modules  []ModuleState
+	hooks    []httpx.Hook
 
 	// activeToken is the fencing token of the lease term in which this process finished its migrations; 0 none.
 	activeToken atomic.Int64

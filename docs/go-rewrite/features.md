@@ -285,6 +285,7 @@ internal/feature/<module dir>/...      implementation; imports platform, wire, p
                                        (sport/catalog, sport/queue, reviews, reviews/{isu,sync,summary} are separate modules)
 internal/archtest                      package-rule test
 internal/testkit/{pgtest,contract,fakes,clock}   fakes: in-memory security ports and an ITMO.ID realm
+internal/testkit/apitest               modules served under the real security chain over the fakes
 ```
 
 Rules: a feature package never imports another feature package (the
@@ -338,6 +339,23 @@ Each unit: port its stores, services, jobs, handlers and its `<F>Statistics` + `
 Dependency order (who must land first for real wiring; compile-time needs only ports):
 U2, U3 -> U1 -> U10 -> U7 -> U4 -> U9 -> U6, U8 -> U5. Start the XL units (U5, U9,
 U10) first; they set the critical path.
+
+Conventions every unit follows:
+
+- Module: `module.go` keeps the shape of the stub. `Deps` holds the platform pieces and the consumed ports as
+  fields of the `internal/ports` interface types; what the module provides is exported accessors on it. Inside its
+  directory a feature is free: sub-packages, files and names are the unit's choice.
+- Wiring: a unit edits only its own `internal/app/wire_<module>.go`. It publishes what the module provides with
+  `provide[T]` and takes what it consumes with `provided[T]` (`internal/app/provide.go`). A consumer built before
+  its provider gets nil; those pairs, and the stand-ins for a module that is switched off, are bound by W3. A
+  module never calls a port while it is being built.
+- Routes: the change that registers a route removes its line from `internal/app/testdata/routes_pending.txt`.
+- Tests: handler, golden and security tests serve the module with `internal/testkit/apitest` (the real security
+  chain over the fakes); PostgreSQL tests use `pgtest.New`. A fake of another feature's port lives in the
+  consumer's own `_test.go` files; `internal/testkit/fakes/<provider>.go` belongs to the provider's unit.
+- Shared files: a new dependency in `go.mod`, a method added to another unit's ports file and any edit of the
+  skeleton (`internal/platform`, `internal/app` outside the own wire files, `internal/testkit`) are reported to the
+  coordinator with the reason, never made silently.
 
 ### Wave 2: composition (3 agents in parallel after wave 1 merges)
 
