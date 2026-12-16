@@ -83,7 +83,9 @@ context.
 Smoke endpoints: `GET /api/app/version-info` (200 anonymously),
 `GET /api/health` (200 on the active instance, 503 otherwise) and
 `GET /api/ready` (200 while the process and its database answer), any social
-route (401 anonymously), `POST /api/pair/challenges` (400 anonymously without a body),
+route (401 anonymously), `POST /api/pair/challenges` (anonymously without a body: 415
+without a `Content-Type`, 400 with `Content-Type: application/json`; the Kotlin image
+answered 400 to both),
 `GET /api/admin/dashboard`, `GET /api/admin/reviews/sync`,
 `GET /api/admin/reviews/verification`, `GET /api/admin/system/credentials`,
 `GET /api/teachers/{isu}/reviews`, `PUT /api/teachers/100001/reviews/mine`,
