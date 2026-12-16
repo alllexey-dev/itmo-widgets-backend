@@ -51,12 +51,8 @@ POST /api/friends/{isu}/accept
 POST /api/friends/{isu}/cancel
 POST /api/friends/{isu}/reject
 POST /api/friends/{isu}/request
-DELETE /api/links/{id}
-PUT /api/links/{id}
-POST /api/links/{id}/report
 GET /api/links/{id}/sheet-rule
 POST /api/links/{id}/sheet-rule
-PUT /api/links/{id}/vote
 GET /api/moderation/cases
 POST /api/moderation/cases/{id}/decisions
 GET /api/moderation/restrictions
@@ -68,8 +64,6 @@ PUT /api/reviews/{id}/vote
 GET /api/sport/friends/sport-bookings
 POST /api/sport/sign/sync
 GET /api/sport/users/{isu}/bookings
-GET /api/subjects/{subjectId}/links
-PUT /api/subjects/{subjectId}/links/pin
 GET /api/teachers/summary-levels
 GET /api/teachers/{isu}/reviews
 GET /api/teachers/{isu}/reviews/hints
