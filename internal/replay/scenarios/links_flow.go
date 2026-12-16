@@ -11,19 +11,19 @@ import (
 // stored), so the member lists are seeded into the ISU cache of both databases as the ISU job would have stored them
 // a moment ago: fresh lists are answered from the cache and nothing calls ISU.
 const (
-	isuFlowAuthor   = 320340
-	isuFlowLabMate  = 320341
-	isuFlowOtherLab = 320342
-	isuFlowStranger = 320343
-	isuFlowForged   = 320344 // uploads the lab flow, but ISU does not list her
-	isuFlowMod      = 320345
-	isuModAuthor    = 320350
-	isuModVoter1    = 320351
-	isuModVoter2    = 320352
-	isuModVoter3    = 320353
-	isuModMod       = 320354
-	isuModMod2      = 320355
-	isuModAdmin     = 320356
+	isuFlowAuthor    = 320340
+	isuFlowLabMate   = 320341
+	isuFlowOtherLab  = 320342
+	isuFlowStranger  = 320343
+	isuFlowForged    = 320344 // uploads the lab flow, but ISU does not list her
+	isuFlowMod       = 320345
+	isuLinkModAuthor = 320350
+	isuModVoter1     = 320351
+	isuModVoter2     = 320352
+	isuModVoter3     = 320353
+	isuModMod        = 320354
+	isuModMod2       = 320355
+	isuModAdmin      = 320356
 
 	linkFlowLab     = "5e7a0c10-0004-4a00-8000-000000000001"
 	linkFlowLecture = "5e7a0c10-0004-4a00-8000-000000000002"
@@ -134,7 +134,7 @@ func linksFlowReaders(s *replay.S) {
 }
 
 func linksModeration(s *replay.S) {
-	author, v1, v2, v3 := s.User(isuModAuthor), s.User(isuModVoter1), s.User(isuModVoter2), s.User(isuModVoter3)
+	author, v1, v2, v3 := s.User(isuLinkModAuthor), s.User(isuModVoter1), s.User(isuModVoter2), s.User(isuModVoter3)
 	for _, u := range []*replay.Actor{author, v1, v2, v3} {
 		u.Enroll()
 	}
