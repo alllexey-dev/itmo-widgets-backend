@@ -2,10 +2,8 @@
 # a module registers, or that is not in the OpenAPI document, fails the test, so the list only shrinks. Remove an
 # entry in the change that registers its route. ROUTE_SET_STRICT=1 also fails while the list is not empty: the
 # definition of done of wave 2.
-GET /api/admin/audit
 GET /api/admin/connection-clients
 PUT /api/admin/connection-clients/{id}
-GET /api/admin/dashboard
 GET /api/admin/friends/graph
 GET /api/admin/moderation/cases
 GET /api/admin/moderation/cases/{id}
@@ -23,11 +21,6 @@ POST /api/admin/reviews/summaries/{isu}/regenerate
 GET /api/admin/reviews/sync
 POST /api/admin/reviews/sync
 GET /api/admin/reviews/verification
-GET /api/admin/stats/audience
-GET /api/admin/stats/features
-GET /api/admin/stats/moderation
-GET /api/admin/stats/server
-GET /api/admin/stats/sport
 GET /api/admin/system/app-version
 PUT /api/admin/system/app-version
 GET /api/admin/system/client-versions
