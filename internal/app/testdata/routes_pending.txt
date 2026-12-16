@@ -48,8 +48,6 @@ GET /api/client/me
 POST /api/client/pair/renew
 DELETE /api/client/self
 PUT /api/client/status
-DELETE /api/device/current
-POST /api/device/register-device
 GET /api/friends
 GET /api/friends/requests/incoming
 GET /api/friends/requests/outgoing
