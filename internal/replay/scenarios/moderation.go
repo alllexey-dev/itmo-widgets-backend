@@ -2,6 +2,7 @@ package scenarios
 
 import (
 	"fmt"
+	"net/url"
 	"time"
 
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/replay"
@@ -141,9 +142,9 @@ func modRoles(s *replay.S) {
 	s.Step("admin: admin cases, size 0", replay.Req{Method: "GET", Path: "/api/admin/moderation/cases?size=0", Auth: admin.Bearer(), Want: 400})
 	s.Step("admin: admin cases, size 101", replay.Req{Method: "GET", Path: "/api/admin/moderation/cases?size=101", Auth: admin.Bearer(), Want: 400})
 	s.Step("admin: admin cases, page -1", replay.Req{Method: "GET", Path: "/api/admin/moderation/cases?page=-1", Auth: admin.Bearer(), Want: 400})
-	s.Step("admin: restrictions, q of 101", replay.Req{Method: "GET", Path: "/api/admin/moderation/restrictions?q=" + revLong(101), Auth: admin.Bearer(), Want: 400})
+	s.Step("admin: restrictions, q of 101", replay.Req{Method: "GET", Path: "/api/admin/moderation/restrictions?q=" + url.QueryEscape(revLong(101)), Auth: admin.Bearer(), Want: 400})
 	s.Step("admin: moderation stats", replay.Req{Method: "GET", Path: "/api/admin/stats/moderation", Auth: admin.Bearer(), Want: 200})
-	s.Step("admin: moderation stats of a period", replay.Req{Method: "GET", Path: "/api/admin/stats/moderation?from=2026-12-01&to=2026-12-31", Auth: admin.Bearer(), Want: 200})
+	s.Step("admin: moderation stats of a period", replay.Req{Method: "GET", Path: "/api/admin/stats/moderation?from=2026-11-01&to=2026-11-30", Auth: admin.Bearer(), Want: 200})
 	s.Step("admin: moderation stats, from after to", replay.Req{Method: "GET", Path: "/api/admin/stats/moderation?from=2026-12-31&to=2026-12-01", Auth: admin.Bearer()})
 
 	// A moderator signed in on the web keeps the cookie after an admin takes the role away.
@@ -164,17 +165,26 @@ func modRoles(s *replay.S) {
 	s.Step("the signed-out cookie on the queue", replay.Req{Method: "GET", Path: "/api/admin/moderation/cases", Auth: cookie, Want: 401})
 }
 
-// modAgo moves the decisions on the author's reviews and their notices back by d, the same instant on both sides, as
-// if the revert window had passed.
+// modAgo moves the decisions on the author's reviews, their revisions and notices back by d, as if the revert
+// window had passed. Each row gets the same instant on both sides (a second apart, in their order), so the answers
+// still compare and keep their order.
 func modAgo(s *replay.S, author int, d time.Duration) {
 	at := time.Now().Add(-d).UTC().Truncate(time.Second)
-	s.SQL(`UPDATE moderation_decisions SET created_at = $2 WHERE case_id IN (SELECT c.id FROM moderation_cases c
-		JOIN teacher_review_revisions r ON r.id = c.target_id JOIN teacher_reviews t ON t.id = r.review_id
-		JOIN users u ON u.id = t.author_id WHERE u.isu = $1)`, author, at)
-	s.SQL(`UPDATE teacher_review_revisions SET decided_at = $2 WHERE decided_at IS NOT NULL AND review_id IN
-		(SELECT t.id FROM teacher_reviews t JOIN users u ON u.id = t.author_id WHERE u.isu = $1)`, author, at)
-	s.SQL(`UPDATE moderation_notices SET decided_at = $2, due_at = $2 + interval '10 minutes'
-		WHERE recipient_id = (SELECT id FROM users WHERE isu = $1)`, author, at)
+	s.SQL(`UPDATE moderation_decisions m SET created_at = $2::timestamptz + x.n * interval '1 second'
+		FROM (SELECT d.id, row_number() OVER (ORDER BY d.created_at, d.id) AS n FROM moderation_decisions d
+			JOIN moderation_cases c ON c.id = d.case_id JOIN teacher_review_revisions r ON r.id = c.target_id
+			JOIN teacher_reviews t ON t.id = r.review_id JOIN users u ON u.id = t.author_id WHERE u.isu = $1) x
+		WHERE m.id = x.id`, author, at)
+	s.SQL(`UPDATE teacher_review_revisions v SET decided_at = $2::timestamptz + x.n * interval '1 second'
+		FROM (SELECT r.id, row_number() OVER (ORDER BY r.decided_at, r.id) AS n FROM teacher_review_revisions r
+			JOIN teacher_reviews t ON t.id = r.review_id JOIN users u ON u.id = t.author_id
+			WHERE u.isu = $1 AND r.decided_at IS NOT NULL) x
+		WHERE v.id = x.id`, author, at)
+	s.SQL(`UPDATE moderation_notices m SET decided_at = $2::timestamptz + x.n * interval '1 second',
+			due_at = $2::timestamptz + x.n * interval '1 second' + interval '10 minutes'
+		FROM (SELECT n.decision_id, row_number() OVER (ORDER BY n.decided_at, n.decision_id) AS n FROM moderation_notices n
+			JOIN users u ON u.id = n.recipient_id WHERE u.isu = $1) x
+		WHERE m.decision_id = x.decision_id`, author, at)
 }
 
 func modCaseLife(s *replay.S) {
@@ -306,6 +316,7 @@ func modRestrictions(s *replay.S) {
 		s.Step(prefix+": restrictions", replay.Req{Method: "GET", Path: "/api/users/me/restrictions", Auth: ub, Want: 200})
 	}
 	writes("before")
+	revCase(s, "the user's case after the edits", ab, tUser, "cu")
 	restrict("restrict writing reviews for 7 days", "WRITE_REVIEWS", 7, 200).Capture("rw", "data.decisions.0.id")
 	writes("write restricted")
 	restrict("restrict votes for good", "VOTE", nil, 200)
@@ -316,7 +327,7 @@ func modRestrictions(s *replay.S) {
 	revPick(s, res, "data", "capability", "VOTE", "id", "rVote")
 	revPick(s, res, "data", "capability", "WRITE_REVIEWS", "id", "rWrite")
 	s.Step("the admin list", replay.Req{Method: "GET", Path: fmt.Sprintf("/api/admin/moderation/restrictions?isu=%d", isuModRestricted), Auth: ab, Want: 200})
-	s.Step("the admin list by name", replay.Req{Method: "GET", Path: fmt.Sprintf("/api/admin/moderation/restrictions?q=тестов%d", isuModRestricted), Auth: ab, Want: 200})
+	s.Step("the admin list by name", replay.Req{Method: "GET", Path: "/api/admin/moderation/restrictions?q=" + url.QueryEscape(fmt.Sprintf("тестов%d", isuModRestricted)), Auth: ab, Want: 200})
 	s.Step("the admin list by an ISU prefix", replay.Req{Method: "GET", Path: "/api/admin/moderation/restrictions?q=32058", Auth: ab, Want: 200})
 	s.Step("revoke the vote restriction", replay.Req{Method: "POST", Path: "/api/moderation/restrictions/{{rVote}}/revoke",
 		Op: "POST /api/moderation/restrictions/{id}/revoke", Auth: ab, Want: 200})
@@ -325,6 +336,7 @@ func modRestrictions(s *replay.S) {
 	s.Step("revoke the write restriction in the admin", replay.Req{Method: "POST", Path: "/api/admin/moderation/restrictions/{{rWrite}}/revoke",
 		Op: "POST /api/admin/moderation/restrictions/{id}/revoke", Auth: ab, Want: 200})
 	writes("one restriction left")
+	revCase(s, "the user's case after more edits", ab, tUser, "cu")
 	s.Step("the admin list with inactive", replay.Req{Method: "GET", Path: fmt.Sprintf("/api/admin/moderation/restrictions?isu=%d&active=false", isuModRestricted), Auth: ab, Want: 200})
 	restrict("restrict everything", "ALL", 2, 200)
 	writes("everything restricted")
@@ -392,13 +404,21 @@ func modSettings(s *replay.S) {
 	s.Step("a downvote reaches -1", replay.Req{Method: "PUT", Path: "/api/reviews/{{rev}}/vote", Op: "PUT /api/reviews/{id}/vote",
 		Auth: user.Bearer(), JSON: map[string]any{"value": -1}, Want: 200})
 	revCase(s, "the VOTES case", ab, text, "votes")
-	revDecide(s, "the admin restricts themselves", ab, "votes", map[string]any{"action": "RESTRICT_USER",
-		"restriction": map[string]any{"capability": "VOTE", "days": 1}}, 403)
+	revDecide(s, "the admin restricts the moderator", ab, "votes", map[string]any{"action": "RESTRICT_USER",
+		"restriction": map[string]any{"capability": "VOTE", "days": 1}}, 200)
 	revDecide(s, "the admin keeps it", ab, "votes", map[string]any{"action": "APPROVE"}, 0)
 	s.Step("the moderator's second revision", replay.Req{Method: "PUT", Path: revPath(isuModSetTeacher, "/mine"), Auth: mod.Bearer(), Want: 200,
 		JSON: revSave(nil, text+" Ещё.", true)})
 	s.Step("the moderator's third revision is over the limit", replay.Req{Method: "PUT", Path: revPath(isuModSetTeacher, "/mine"), Auth: mod.Bearer(), Want: 409,
 		JSON: revSave(nil, text+" И ещё.", true)})
+	adminText := revText("ведёт теоретическую механику")
+	s.Step("the admin writes", replay.Req{Method: "PUT", Path: revPath(isuModSetTeacher, "/mine"), Auth: ab, Want: 200,
+		JSON: revSave(nil, adminText, true)})
+	revCase(s, "the admin's own case", ab, adminText, "adminOwn")
+	revDecide(s, "the admin restricts themselves", ab, "adminOwn", map[string]any{"action": "RESTRICT_USER",
+		"restriction": map[string]any{"capability": "VOTE", "days": 1}}, 403)
+	revDecide(s, "the moderator decides about the admin's review", mod.Bearer(), "adminOwn", map[string]any{"action": "REJECT", "note": "Нет"}, 0)
+	revDecide(s, "the admin approves their own review", ab, "adminOwn", map[string]any{"action": "APPROVE"}, 0)
 	put("back to the defaults", "/api/admin/moderation/settings", modDefaults(), 200)
 	s.Step("the defaults", replay.Req{Method: "GET", Path: "/api/moderation/settings", Auth: ab, Want: 200})
 	revCase(s, "the moderator's pending edit", ab, text+" Ещё.", "edit")
