@@ -68,8 +68,9 @@ With it, before anything is written:
 
 - a malformed list is 400 `invalid_request_data`: more than 32 entries, a
   repeated or non-positive `flowId`, a `label` blank or over 200 characters
-  after trimming, a negative `typeId`, a `depth` outside 1-10, a null entry;
-  with `FLOW` the chosen `flowId` must be in the list;
+  after trimming, a negative `typeId`, a `depth` outside 1-10; with `FLOW`
+  the chosen `flowId` must be in the list (a null entry is a body error, 400
+  `invalid_request`, like any unreadable body);
 - when the save creates a revision, every entry must be one of the author's
   flows of the subject and period (`FlowMembership.FlowsOf`), otherwise 400
   `audience_unavailable` and nothing is saved.

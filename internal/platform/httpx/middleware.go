@@ -1,6 +1,7 @@
 package httpx
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -102,6 +103,21 @@ type Observer interface {
 	Observe(method, pattern string, status int, elapsed time.Duration)
 }
 
+// UntimedObserver is an Observer that can also count an answer without timing it (metrics.HTTPRecorder).
+type UntimedObserver interface {
+	ObserveUntimed(method, pattern string, status int)
+}
+
+type untimedKey struct{}
+
+// Untimed marks the request's answer as one that waits by design (the agent long-poll once its handler took the
+// request): Count counts it but does not time it, as Kotlin leaves its asynchronous answers untimed.
+func Untimed(r *http.Request) {
+	if flag, ok := r.Context().Value(untimedKey{}).(*bool); ok {
+		*flag = true
+	}
+}
+
 // Count reports every /api/ answer to obs with the pattern of the route that would serve it ("" for an unknown
 // route or method), including the answers of the inner middlewares: 413, 401, 403. A panic that escapes the chain,
 // on any path, is answered 500 internal_server_error (when nothing was written yet) and counted as 500. obs may be
@@ -115,6 +131,8 @@ func Count(obs Observer, match func(*http.Request) string, log *slog.Logger) Mid
 			state := Track(w)
 			observe := obs != nil && strings.HasPrefix(r.URL.Path, "/api/")
 			started := time.Now()
+			untimed := new(bool)
+			r = r.WithContext(context.WithValue(r.Context(), untimedKey{}, untimed))
 			pattern := ""
 			if observe && match != nil {
 				pattern = match(r)
@@ -132,7 +150,11 @@ func Count(obs Observer, match func(*http.Request) string, log *slog.Logger) Mid
 					}
 				}
 				if observe {
-					obs.Observe(r.Method, pattern, status, time.Since(started))
+					if u, ok := obs.(UntimedObserver); ok && *untimed {
+						u.ObserveUntimed(r.Method, pattern, status)
+					} else {
+						obs.Observe(r.Method, pattern, status, time.Since(started))
+					}
 				}
 			}()
 			next.ServeHTTP(state, r)

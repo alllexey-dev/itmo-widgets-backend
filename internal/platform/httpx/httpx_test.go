@@ -634,3 +634,33 @@ func TestStateStartsOnTheFirstByteOrFlush(t *testing.T) {
 		t.Errorf("late error after a flush: %d %q", rec.Code, rec.Body.String())
 	}
 }
+
+type untimedObserver struct {
+	observer
+	untimed []observed
+}
+
+func (o *untimedObserver) ObserveUntimed(method, pattern string, status int) {
+	o.untimed = append(o.untimed, observed{method, pattern, status})
+}
+
+func TestCountLeavesUntimedAnswersUntimed(t *testing.T) {
+	r := router()
+	obs := &untimedObserver{}
+	untimed := func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			if req.URL.Query().Get("untimed") == "1" {
+				httpx.Untimed(req)
+			}
+			next.ServeHTTP(w, req)
+		})
+	}
+	h := httpx.Chain(r, httpx.Count(obs, r.Match, nil), untimed)
+	call(h, "GET", "/api/users/7?untimed=1", "", "")
+	call(h, "GET", "/api/users/7", "", "")
+	if len(obs.untimed) != 1 || len(obs.seen) != 1 {
+		t.Fatalf("untimed %v, timed %v", obs.untimed, obs.seen)
+	}
+	// Untimed outside Count does nothing.
+	httpx.Untimed(httptest.NewRequest("GET", "/api/users/7", nil))
+}
