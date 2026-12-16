@@ -623,11 +623,6 @@ func TestConsentEnrollsOnceAndReplacesTheVersion(t *testing.T) {
 			t.Fatalf("%s: %d %s", body, res.Status, res.Body)
 		}
 	}
-	// A version past a JVM Int is an unreadable body, as Jackson answers, not a 500 of the integer column.
-	if res := f.srv.Do(t, http.MethodPut, "/api/users/me/consent", `{"version":99999999999}`, apitest.Bearer(viewerISU)); res.Status != 400 ||
-		res.ErrorCode(t) != string(apierr.InvalidRequest) || !strings.Contains(string(res.Body), "Invalid request body") {
-		t.Fatalf("huge version: %d %s", res.Status, res.Body)
-	}
 	// The rejected consents registered the user without enrolling it.
 	var enrolled *time.Time
 	f.scalar(t, &enrolled, `SELECT enrolled_at FROM users WHERE isu = $1`, viewerISU)

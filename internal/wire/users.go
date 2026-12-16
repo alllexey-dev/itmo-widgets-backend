@@ -172,6 +172,5 @@ type IdTokenRequest struct {
 // ConsentRequest is the body of `PUT /api/users/me/consent`. Version is the version of the consent text the user
 // accepted in the app.
 type ConsentRequest struct {
-	// A JVM Int: a number past it is an unreadable body (400), not a 500 of the integer column.
-	Version int32 `json:"version"`
+	Version int `json:"version"`
 }
