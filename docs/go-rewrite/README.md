@@ -249,6 +249,7 @@ its consumers, admin last). Each has its own `internal/app/wire_<name>.go`.
    produced by the Go wire types from the same sample values.
 3. Replay on a local stand: both backends against copies of the same database,
    the same requests, responses compared after normalizing volatile fields.
+   The stand, the driver and how to add a scenario are in [replay.md](replay.md).
 4. Development: the Go image replaces Kotlin in `itmowidgets-dev`; the owner
    checks the apps and the web against it; jobs run there for real.
 
@@ -291,10 +292,15 @@ Wave 2 is in place: admin in two halves, account deletion, the wiring of the
 real modules with stand-ins for a module that is off, the startup test over
 fakes of every outside system, the image and the single-host stack
 ([image.md](image.md)). All 130 operations of `docs/openapi.json` are
-registered and the route-set test is strict. The two checks of the
-definition of done that wave 2 left open were run on a copy of the
-development database: the image applies only `V44` there, and the Kotlin
-image development runs starts on the database the Go binary migrated
+registered and the route-set test is strict.
+
+Wave 3 has the replay stand ([replay.md](replay.md)) and the cut-over change
+([runbook](../ops/go-cutover.md)). The two checks of the definition of done
+that wave 2 left open are closed. The stand's rollback rehearsal starts Go,
+then Kotlin, then Go again on an empty database (and the other way round):
+nothing is migrated twice and the history stays at 43 rows. On a copy of the
+development database the image applies only `V44`, and the Kotlin image
+development runs starts on the database the Go binary migrated
 ([image.md](image.md#checked-on-a-copy-of-the-development-database)).
 
 ## Definition of done

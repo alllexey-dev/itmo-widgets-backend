@@ -1,0 +1,272 @@
+# Replay stand
+
+A local stand that runs the Kotlin and the Go backend side by side, each on its
+own copy of one database snapshot, sends both the same requests and reports
+every difference: the status, the error envelope, the body, the headers, the
+calls each made to the outside world, and at the end the rows of every table.
+It is check 3 of [Checking parity](README.md#checking-parity), and it holds the
+rollback rehearsal of [Cut-over and rollback](README.md#cut-over-and-rollback).
+
+| Path | What it is |
+|---|---|
+| `deploy/replay/stand.sh` | up, run, reset, bench, rehearse, down |
+| `deploy/replay/compose.yaml` | the stand: PostgreSQL 17, both backends, the fake, the forwarder |
+| `deploy/replay/Dockerfile` | the tool image (the fake and the forwarder) |
+| `cmd/replay` | the driver and the two small processes of the stand |
+| `internal/replay` | the core: steps, comparison, normalizing, report, coverage, database comparison, bench |
+| `internal/replay/scenarios` | the scenarios, one file per feature area |
+| `internal/replay/fake` | the fake outside world |
+
+## Running it
+
+Needs Docker (colima works: the script sets `DOCKER_HOST` to its socket when
+unset), Go and JDK 21 (`JAVA_HOME`, else macOS's `java_home -v 21`).
+
+```bash
+deploy/replay/stand.sh up                     # build the jar and three images, create the databases, wait (3-5 min)
+deploy/replay/stand.sh run                    # fresh databases, every scenario, the report (about 30 s)
+deploy/replay/stand.sh run -only '^users/'    # some scenarios; the flags after run go to the driver
+deploy/replay/stand.sh run --no-reset -only examples -skip-db   # quickest loop while writing a scenario
+deploy/replay/stand.sh bench                  # latency of the main routes on both sides
+deploy/replay/stand.sh rehearse               # the rollback rehearsal
+deploy/replay/stand.sh down                   # containers, network, volume and images gone
+```
+
+- `up --snapshot PATH` starts from a dump instead of an empty database: a
+  custom-format dump (`pg_dump -Fc`), a plain SQL file or a `.sql.gz`. It is
+  restored once into the `snapshot` database as the application role, and
+  every reset copies it twice (`CREATE DATABASE ... TEMPLATE snapshot`). With
+  the default `empty`, each backend migrates its own empty database and the run
+  compares the two schemas (`pg_dump --schema-only`) and the
+  `flyway_schema_history` rows.
+- A dump of a real database (development) holds real data and stored upstream
+  credentials: restore it only into this stand, whose backends have no route
+  out, and write its reports outside the repository (`run -out DIR`). The
+  scenario `crawl/existing-users` signs in as every user of the snapshot (the
+  fake realm mints a token for any ISU number) and reads every GET operation,
+  the ones with path parameters filled from earlier answers; it sends no
+  writes and does nothing on `empty`. Scenarios that make up users refuse an
+  ISU number the snapshot already has.
+- Several stands run at once: the Compose project is `iwb-replay-<directory of
+  the checkout>` unless `--project NAME` (or `REPLAY_PROJECT`) says otherwise,
+  and the five published ports are `REPLAY_PORT_BASE` + 0..4 on 127.0.0.1
+  (default derived from the project name; `up --port-base N` picks them).
+  `stand.sh env` prints them.
+- The state of a stand is `.replay/<project>/` in the checkout (git ignores it):
+  `stand.env`, the stand CA, the realm key, the JVM trust store and
+  `reports/<time>/` with `reports/latest` pointing at the last one.
+- `run` resets first (both backends stopped, both databases copied fresh, both
+  started, waited for). `--no-reset` runs against what is there; the in-memory
+  state of the backends (rate-limit windows, key cache) then carries over.
+- `run -settle 65s` waits before reading the databases, so the daily counters
+  (`stats_daily`, flushed once a minute) are compared too; without it that
+  table is skipped with a note.
+- The driver needs no rebuild of anything: it runs on the host with `go run`.
+  A change of the fake (a new canned answer) needs `stand.sh rebuild-fake`.
+
+## What the stand is
+
+```
+host:  driver (go run ./cmd/replay) --> 127.0.0.1:<base+0..4>
+                                            |
+       network "outer" ............ fwd (forwarder)
+       network "inner", internal ..... |-- kotlin  (deploy/Dockerfile, jar of this checkout)
+         (no gateway: no route out)    |-- go      (deploy/go/Dockerfile)
+                                       |-- db      (postgres:17: kotlin, go, snapshot, rehearsal)
+                                       |-- fake    (id.itmo.ru, my.itmo.ru, isu.ifmo.ru, ... resolve here)
+                                       `-- rehearsal (only during the rehearsal)
+```
+
+- Both backends run their production images with production variables only:
+  `DB_URL`, `DB_USER`, `DB_PASSWORD` and `CONNECTIONS_IDENTITY_KEY` (one stand
+  key for both, so identity tokens and pairings work); Go also `NODE_NAME`.
+  Nothing tells them they are on a stand.
+- No route out: the inner network is `internal`, so a mistake can never reach
+  My ITMO, ISU, ITMO.ID or FCM. The hosts the backends call are network
+  aliases of the fake, which serves TLS with a certificate of the stand CA. The
+  backends trust that CA and nothing else: the Go image gets it as its CA
+  bundle (`/etc/ssl/certs/ca-certificates.crt`), the JVM as its `cacerts` (a
+  PKCS12 store without a password, as the JDK's own). So both verify ITMO.ID
+  tokens against `https://id.itmo.ru/...` as in production, and the fake realm
+  signs with the issuer `https://id.itmo.ru/auth/realms/itmo`; no setting of
+  either backend changed.
+- The fake answers the realm's key set, the canned answers in code and the
+  stubs a scenario sets; every other call is refused (503) and logged at WARN.
+  It records every call with the side that made it (it resolves the service
+  names); each step lists the calls of both sides, and differing calls are the
+  class `outbound`. Key set fetches are left out of that comparison.
+- The forwarder publishes the two backends, the database (superuser
+  `postgres`/`replay`), the fake's control API and the rehearsal backend on
+  127.0.0.1.
+
+## Reading the report
+
+`reports/<time>/report.md` is for a person, `report.json` for tools (every step
+with both raw answers, every outside call, the coverage). The run prints the
+summary and exits 1 when a difference is neither accepted nor soft.
+
+Classes of differences:
+
+| Class | What differs |
+|---|---|
+| `status` | the HTTP status |
+| `error` | `error.code` or `error.message` of the envelope |
+| `body` | any other part of the body: types strict, `null` and absent different, arrays in order, numbers by their literal (`1` and `1.0` differ) |
+| `header` | any response header except `Date`, `X-Node` (Go only, on purpose), `Content-Length`, `Transfer-Encoding`, `Connection`, `Keep-Alive`; `Set-Cookie` per cookie and attribute |
+| `key-order` | the order of object keys or cookie attributes; soft, never fails a run |
+| `outbound` | the calls a step made to the outside world |
+| `db` | rows of a table at the end: rows one side has more of |
+| `schema` | `pg_dump --schema-only` lines or `flyway_schema_history` rows (empty snapshot) |
+| `scenario` | the scenario's own expectation (`Want`) failed on both sides, or a capture found nothing: the step did not test what it meant to |
+| `transport` | the request failed on one side |
+
+Normalizing, before comparing, never by blanket rewriting of the raw bodies
+(which the report keeps):
+
+- UUIDs compare by label: the ordinal of first appearance per side over the
+  whole run (`<uuid#3>`), or an anchor (in the databases every user id is
+  `<user 100001>` on both sides). Inside strings too, so "User not found with
+  ID: ..." compares.
+- Date-times compare equal when they are the same text, or when both were made
+  during the stand's life, have the same shape (digits, fraction length, zone)
+  and are within 2 minutes. A different fraction length is reported as
+  "precision differs", a different shape as "format differs"; a time on one
+  side and `null` on the other is a difference.
+- Opaque values compare equal when both sides match the same rule: connection
+  tokens (`iwc_...`), JWTs, `data.claimSecret`, pairing codes at `data.code`.
+  `AddOpaque` adds rules by JSON path and value pattern.
+- In the databases the columns of `IgnoredColumns` (hashes of random tokens,
+  pairing codes, Flyway's `installed_on` and `execution_time`) are dropped, a
+  UUID the responses never showed stays raw when the other database has it too
+  (rows of the snapshot) and is `<uuid?>` otherwise, and the format of a stored
+  date-time is ignored (PostgreSQL prints the fraction without trailing zeros);
+  rows that match one to one must still be within the tolerance. The duration
+  of a sport refresh is dropped, and `stats_daily` rows of `http_ms` are summed
+  over their latency bucket: which bucket a request lands in is the speed of
+  the side.
+- An outside call counts against a step only when it came while that side's
+  request was in flight; the calls of background jobs are listed apart as
+  "between steps (background)".
+
+Known differences (`replay.Accept`, today `internal/replay/scenarios/known.go`)
+are the ones `platform.md` lists and a scenario actually hit; each names its
+row. The report shows them apart from the new ones. A difference that should be
+accepted but is not in `platform.md` stays new until `platform.md` lists it.
+
+Open differences, new in every run until `platform.md` lists them or Go
+changes (all of `auth/edges` but the last):
+
+- Unusual paths (`//`, `;x=1`, `/./`, `/../`, `%2F`, `%3B`, `%25`): Kotlin's
+  firewall answers 400 with Spring's own error JSON (or Tomcat's HTML page for
+  `%2F`) and no security headers; Go answers in the envelope, 404 or 401.
+- `Accept: application/xml`: Kotlin 406 with an empty body, Go 200 JSON.
+- `OPTIONS`: Kotlin sends an empty `Accept-Patch` header.
+- Date-times made from the clock: Kotlin prints 9 fraction digits, Go 6
+  (`clock.System` truncates to microseconds), and Go drops trailing zeros where
+  Kotlin keeps 6 (a value read back from the database).
+
+Coverage maps every request to its operation of `docs/openapi.json` and lists
+the operations no step touched, and, apart, those no step got a 2xx for on both
+sides (the auth matrix touches all 130, mostly with answers that fail).
+
+## Adding a scenario
+
+A file per feature area in `internal/replay/scenarios/`, registering in
+`init()`; scenario names are `<area>/<what>`. Copy `examples.go`:
+
+```go
+package scenarios
+
+import "github.com/alllexey-dev/itmo-widgets-backend/internal/replay"
+
+func init() {
+	replay.Register(replay.Scenario{Name: "friends/request-and-accept", Run: friendRequest})
+}
+
+func friendRequest(s *replay.S) {
+	alice, bob := s.User(320001), s.User(320002) // made-up ISU numbers, a range of your own per file
+	alice.Enroll()                               // PUT consent + PUT id-token, as compared steps
+	bob.Enroll()
+	s.Step("alice asks bob", replay.Req{Method: "POST", Path: "/api/friends/320002/request", Auth: alice.Bearer(), Want: 200})
+	s.Step("bob accepts", replay.Req{Method: "POST", Path: "/api/friends/320001/accept", Auth: bob.Bearer(), Want: 200})
+}
+```
+
+- `Req`: `Method`, `Path` (with the query), `Auth`, `JSON` (marshaled) or
+  `Body` (raw), `ContentType` / `NoContentType`, `Header`, `Want` (the status
+  you expect on both sides; leave 0 for a probe of an edge), `Op` when the path
+  alone does not name the operation.
+- Per-side values: ids differ between the sides. `Step(...).Capture("linkId",
+  "data.id")` keeps each side's value; `{{linkId}}` in a later path, header,
+  body or JSON string is replaced per side. `CaptureCookie`, `S.Set`, `S.Get`
+  for the rest.
+- Credentials: `alice.Bearer()` (a fresh ITMO.ID access token, signed in an
+  hour ago), `FreshBearer()` (recent sign-in), `ExpiredBearer()`,
+  `WrongKeyBearer()`, `BearerWith(label, edit)` for any claim change,
+  `IDToken(edit)` for `PUT /api/users/me/id-token`; `replay.Anonymous`,
+  `RawAuthorization`. Connected clients: `alice.ConnectWeb("web")` returns the
+  `iw_client` cookie (writes need `.WithHeader("X-Web-Request", "1")`),
+  `ConnectAgent(name, scopes)` and `ConnectMCP(name, scopes)` return the
+  connection token as a bearer; each pairing runs as compared steps.
+- Outside answers: a canned answer for every run goes into
+  `internal/replay/fake/hosts_<host>.go` with `fake.Handle(host, method,
+  pattern, handler)` (then `stand.sh rebuild-fake`); `X-Replay-Side` tells the
+  handler which backend called. A stub for one scenario: `POST /_stand/stubs`
+  on the fake's control API with `{"host","method","path","status","body",
+  "side","times"}`.
+- A difference that `platform.md` lists: `replay.Accept(replay.Known{...})`
+  in a `known_<area>.go` with the row as `Reason`.
+- Users and data of one scenario must not depend on another: scenarios run in
+  name order on one database, and one may be run alone with `-only`.
+- Rate limits are per process and survive `--no-reset` (pairing: 10 open
+  challenges per client address in 10 minutes; agents 60 requests a minute).
+
+## The bench
+
+`stand.sh bench [-rounds 50] [-warmup 10] [-c 8]` signs a user in on both sides,
+warms up, then times the read routes of [probe.sh](probe.sh) and the top routes
+of [baseline.md](baseline.md) that need no outside answer (also
+`POST /api/schedule/lessons/sync` with one lesson and `PUT
+/api/users/me/id-token`), one side at a time: the rounds sequentially, then the
+same number by concurrent workers. It prints p50, p95 and p99 per route and side
+and `docker stats` of both containers before and after. The numbers are of the
+stand (colima, both backends on one VM, no TLS, no Caddy), so compare the two
+columns, not with production.
+
+## The rollback rehearsal
+
+`stand.sh rehearse` takes an empty scratch database `rehearsal` twice:
+
+1. Go first: Go migrates and answers the smoke checks, stops; Kotlin starts on
+   it (Flyway validates the history Go wrote), answers, stops; Go starts again
+   and migrates nothing.
+2. Kotlin first: Kotlin migrates; Go starts and applies what Kotlin's Flyway did
+   not (nothing, the scripts are the same); Kotlin again.
+
+Both images run as the one Compose service `rehearsal`, so they can never run on
+that database at once; the script also refuses to start one while a rehearsal
+container exists. The smoke checks are those of
+[deployment](../ops/deployment.md#environments), then a sign-in (consent,
+id-token) and reading the profiles of the users the earlier steps (the other
+image) wrote. The script prints the migration lines of each log (Flyway's
+`Successfully validated`, `Successfully applied`, `up to date`; Go's
+`bootstrap: migrated ...` and `instance is active ... migrationsApplied`) and
+the row count of `flyway_schema_history` after each step; the full logs are in
+`.replay/<project>/rehearsal-*.log`.
+
+## What it does not cover
+
+- Only what the scenarios send. Today: the auth matrix (every operation with
+  six credentials), the generic edges, `app` and `users`, and two examples
+  (a friend request, a web cookie). Every other area is for its own scenarios.
+- No outside answers yet: My ITMO, ISU, Reviews, Gemini and FCM calls are
+  refused, so routes and jobs that need them answer their error paths. There
+  is no Firebase key, so pushes are only logged by both, and nothing compares
+  them.
+- Background jobs run on both sides on their own schedules; a scenario that
+  depends on a job's effect has to wait for it, and the database comparison may
+  catch a job half way.
+- Timing: requests go one at a time, Kotlin first; races and concurrency are
+  not compared.
+- The JVM warms up during the run; latencies in the report are per step, the
+  bench is for numbers.

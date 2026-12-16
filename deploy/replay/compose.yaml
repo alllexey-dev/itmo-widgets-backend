@@ -1,0 +1,122 @@
+# The replay stand (docs/go-rewrite/replay.md): the Kotlin and the Go backend side by side, each on its own copy of
+# one database snapshot, with no route out. Use deploy/replay/stand.sh, which writes the variables file this
+# reads (--env-file <state>/stand.env); every name and port comes from it, so several stands run at once.
+name: ${REPLAY_PROJECT:?run deploy/replay/stand.sh up}
+
+networks:
+  # The backends, the database and the fake live here. internal: no gateway, so nothing reaches the internet.
+  inner:
+    internal: true
+  # Only the forwarder is here too, to publish ports on the host's loopback.
+  outer: {}
+
+volumes:
+  pgdata: {}
+
+x-backend-env: &backend-env
+  DB_USER: iw_app
+  DB_PASSWORD: ${REPLAY_DB_PASSWORD:-replay}
+  CONNECTIONS_IDENTITY_KEY: ${REPLAY_IDENTITY_KEY:-}
+  TZ: UTC
+
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${REPLAY_DB_ADMIN_PASSWORD:-replay}
+      POSTGRES_DB: replay_admin
+      TZ: UTC
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [inner]
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -h 127.0.0.1 -U postgres -d replay_admin]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  # Every outside host the backends call resolves here (stand.Hosts in internal/replay/stand).
+  fake:
+    image: ${REPLAY_PROJECT}-tool:latest
+    build:
+      context: ../..
+      dockerfile: deploy/replay/Dockerfile
+    command: [fake, -state, /state]
+    volumes:
+      - ${REPLAY_STATE:?}:/state:ro
+    networks:
+      inner:
+        aliases:
+          - id.itmo.ru
+          - my.itmo.ru
+          - isu.ifmo.ru
+          - reviews.work.gd
+          - fcm.googleapis.com
+          - oauth2.googleapis.com
+          - www.googleapis.com
+          - generativelanguage.googleapis.com
+
+  kotlin:
+    image: ${REPLAY_PROJECT}-kotlin:latest
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    profiles: [backends]
+    environment:
+      <<: *backend-env
+      DB_URL: jdbc:postgresql://db:5432/kotlin
+    volumes:
+      # The JVM's trust store with only the stand CA: id.itmo.ru and the rest are the fake.
+      - ${REPLAY_STATE:?}/cacerts:/opt/java/openjdk/lib/security/cacerts:ro
+    networks: [inner]
+    stop_grace_period: 30s
+
+  go:
+    image: ${REPLAY_PROJECT}-go:latest
+    build:
+      context: ../..
+      dockerfile: deploy/go/Dockerfile
+    profiles: [backends]
+    environment:
+      <<: *backend-env
+      DB_URL: jdbc:postgresql://db:5432/go
+      NODE_NAME: replay-go
+    volumes:
+      # The CA bundle Go reads on Alpine, holding only the stand CA.
+      - ${REPLAY_STATE:?}/ca.pem:/etc/ssl/certs/ca-certificates.crt:ro
+    networks: [inner]
+    stop_grace_period: 60s
+
+  # The rollback rehearsal's one backend: the Kotlin or the Go image (REHEARSAL_IMAGE) on the scratch database. One
+  # service, so the two can never run on that database at once.
+  rehearsal:
+    image: ${REHEARSAL_IMAGE:-none}
+    profiles: [rehearsal]
+    environment:
+      <<: *backend-env
+      DB_URL: jdbc:postgresql://db:5432/rehearsal
+      NODE_NAME: rehearsal
+    volumes:
+      # Both trust files, so either image trusts the stand CA (each reads only its own).
+      - ${REPLAY_STATE:?}/cacerts:/opt/java/openjdk/lib/security/cacerts:ro
+      - ${REPLAY_STATE:?}/ca.pem:/etc/ssl/certs/ca-certificates.crt:ro
+    networks: [inner]
+    stop_grace_period: 60s
+
+  fwd:
+    image: ${REPLAY_PROJECT}-tool:latest
+    command:
+      - fwd
+      - :7001=kotlin:8080
+      - :7002=go:8080
+      - :7003=db:5432
+      - :7004=fake:8081
+      - :7005=rehearsal:8080
+    networks: [inner, outer]
+    ports:
+      - 127.0.0.1:${REPLAY_PORT_KOTLIN:?}:7001
+      - 127.0.0.1:${REPLAY_PORT_GO:?}:7002
+      - 127.0.0.1:${REPLAY_PORT_DB:?}:7003
+      - 127.0.0.1:${REPLAY_PORT_FAKE:?}:7004
+      - 127.0.0.1:${REPLAY_PORT_REHEARSAL:?}:7005
