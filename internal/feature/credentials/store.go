@@ -121,17 +121,20 @@ func (r *row) store(value *string, expiresAt *time.Time, source wire.CredentialS
 
 func (r row) state() ports.ServiceCredentialState {
 	return ports.ServiceCredentialState{
-		Credential:    r.key,
-		Present:       r.value != nil,
-		Status:        r.status,
-		ExpiresAt:     r.expiresAt,
-		LastUsedAt:    r.lastUsedAt,
-		LastRenewedAt: r.lastRenewedAt,
-		LastErrorAt:   r.lastErrorAt,
-		LastError:     r.lastError,
-		UpdatedAt:     r.updatedAt,
-		UpdatedBy:     r.updatedBy,
-		UpdatedSource: r.updatedSource,
+		Credential:        r.key,
+		Kind:              Kind(r.key),
+		Replaceable:       Replaceable(r.key),
+		ExpiresSoonWithin: infos[r.key].expiresSoonWithin,
+		Present:           r.value != nil,
+		Status:            r.status,
+		ExpiresAt:         r.expiresAt,
+		LastUsedAt:        r.lastUsedAt,
+		LastRenewedAt:     r.lastRenewedAt,
+		LastErrorAt:       r.lastErrorAt,
+		LastError:         r.lastError,
+		UpdatedAt:         r.updatedAt,
+		UpdatedBy:         r.updatedBy,
+		UpdatedSource:     r.updatedSource,
 	}
 }
 

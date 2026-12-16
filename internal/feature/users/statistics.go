@@ -263,6 +263,48 @@ func (s *Statistics) summaryRows(ctx context.Context, where string, arg any) ([]
 	})
 }
 
+// searchFilter is the WHERE clause of the admin user list (Kotlin AdminUserSearchRepository.FILTERS).
+const searchFilter = `(CAST(@pattern AS text) IS NULL
+		OR CAST(u.isu AS text) LIKE @prefix
+		OR LOWER(u.name) LIKE @pattern ESCAPE '!'
+		OR EXISTS (SELECT 1 FROM user_study_groups ug JOIN study_groups g ON g.id = ug.group_id
+			WHERE ug.user_id = u.id AND LOWER(g.name) LIKE @pattern ESCAPE '!'))
+	AND (CAST(@role AS text) IS NULL OR EXISTS (SELECT 1 FROM user_roles ro WHERE ro.user_id = u.id AND ro.role = @role))
+	AND (CAST(@restricted AS boolean) IS NULL
+		OR (@restricted AND u.id = ANY(@restrictedIDs))
+		OR (NOT @restricted AND NOT (u.id = ANY(@restrictedIDs))))`
+
+// Search is a page of the admin user list, newest first, and the number of all users that match.
+func (s *Statistics) Search(ctx context.Context, search ports.UserSearch) ([]ports.UserSummaryRow, int64, error) {
+	var role *string
+	if search.Role != nil {
+		r := string(*search.Role)
+		role = &r
+	}
+	ids := search.RestrictedIDs
+	if ids == nil {
+		ids = []uuid.UUID{}
+	}
+	args := pgx.NamedArgs{"pattern": search.Pattern, "prefix": search.ISUPrefix, "role": role,
+		"restricted": search.Restricted, "restrictedIDs": ids, "limit": search.Limit, "offset": search.Offset}
+	rows, err := s.db.Q(ctx).Query(ctx, `SELECT u.id, u.isu, u.name, u.picture_url, u.created_at FROM users u
+		WHERE `+searchFilter+` ORDER BY u.created_at DESC, u.id LIMIT @limit OFFSET @offset`, args)
+	if err != nil {
+		return nil, 0, err
+	}
+	list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (ports.UserSummaryRow, error) {
+		var r ports.UserSummaryRow
+		err := row.Scan(&r.ID, &r.ISU, &r.Name, &r.PictureURL, &r.CreatedAt)
+		r.CreatedAt = r.CreatedAt.UTC()
+		return r, err
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	total, err := s.count(ctx, `SELECT COUNT(*) FROM users u WHERE `+searchFilter, args)
+	return list, total, err
+}
+
 func (s *Statistics) SummaryRows(ctx context.Context, ids []uuid.UUID) ([]ports.UserSummaryRow, error) {
 	if len(ids) == 0 {
 		return []ports.UserSummaryRow{}, nil

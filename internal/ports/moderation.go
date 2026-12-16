@@ -452,6 +452,9 @@ type ModerationReads interface {
 	CountCasesByStatus(ctx context.Context, status wire.ModerationCaseStatus) (int64, error)
 	// CountActiveRestrictionsByUsers mirrors UserRestrictionRepository.countActiveByUsers.
 	CountActiveRestrictionsByUsers(ctx context.Context, userIDs []uuid.UUID, now time.Time) ([]UserCountRow, error)
+	// RestrictedUserIDs are the users with a restriction in force at now (the `restricted` filter of the admin user
+	// list, UserSearch.RestrictedIDs).
+	RestrictedUserIDs(ctx context.Context, now time.Time) ([]uuid.UUID, error)
 	// RestrictionRows is a page of restriction rows (newest first) and the total, filtered by isu, a name pattern or
 	// an ISU prefix. Mirrors UserRestrictionRepository.findAdminPage (AdminUsersService reads the history of one user).
 	RestrictionRows(ctx context.Context, isu *int, activeOnly bool, now time.Time, page, size int, pattern *string,

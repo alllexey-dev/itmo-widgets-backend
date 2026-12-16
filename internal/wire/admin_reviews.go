@@ -95,7 +95,7 @@ type AdminTeacherSummary struct {
 }
 
 // AdminSummaryHiddenRequest is the body of `PUT /api/admin/reviews/summaries/{isu}/hidden`. Hidden reads only true
-// and false.
+// and false and must be there: `{}` is 400 invalid_request, as the Kotlin StrictBooleanDeserializer answers.
 type AdminSummaryHiddenRequest struct {
-	Hidden jsonx.StrictBool `json:"hidden"`
+	Hidden jsonx.StrictBool `json:"hidden" jsonx:"required"`
 }
