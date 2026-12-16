@@ -30,13 +30,14 @@ func init() {
 // sportQuiet waits until the limits pass of this minute (J3 at :30 on both sides) is over and need is left before
 // the next pass or refresh, so the steps of a group see the same queue state on both sides.
 func sportQuiet(need time.Duration) {
+	if need > 20*time.Second {
+		need = 20 * time.Second
+	}
 	for {
 		sec := time.Now().In(fake.SportMSK).Second()
+		left := func(until int) bool { return time.Duration(until-sec)*time.Second >= need }
 		// J3 starts at :30 and is done within a few seconds; J1, J2 and the hourly expiry start at :00.
-		if sec >= 38 && time.Duration(60-sec)*time.Second >= need {
-			return
-		}
-		if sec < 30 && time.Duration(30-sec)*time.Second >= need+2*time.Second && sec >= 8 {
+		if sec >= 36 && left(60) || sec >= 5 && sec < 30 && left(30) {
 			return
 		}
 		time.Sleep(time.Second)
