@@ -45,7 +45,9 @@ func (l lessons) LessonsFrom(ctx context.Context, start time.Time) ([]ports.Spor
 	return l.st.lessons(ctx, "WHERE l.starts_at >= $1 ORDER BY l.starts_at, l.id", start)
 }
 
-func (l lessons) PlacesLimit(ctx context.Context, id int64) (*int, error) { return l.st.placesLimit(ctx, id) }
+func (l lessons) PlacesLimit(ctx context.Context, id int64) (*int, error) {
+	return l.st.placesLimit(ctx, id)
+}
 
 func (l lessons) IsBooked(ctx context.Context, userID uuid.UUID, lessonID int64) (bool, error) {
 	return l.st.isBooked(ctx, userID, lessonID)
