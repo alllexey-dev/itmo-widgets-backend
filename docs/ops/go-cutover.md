@@ -40,7 +40,15 @@ All of these hold before the change is merged into `dev`.
 4. **The server's stack files are edited** as in
    [Server changes](#server-changes), for `itmowidgets-dev` before the merge.
    The edits are harmless for the running Kotlin image.
-5. A latency baseline of development on the Kotlin image, for the comparison
+5. **Owner decides**: whether `V44` ships first. The
+   [database rules](database.md#migrations) say a release that changes the
+   framework carries no migration. Merging `go-rewrite-prep` (which has
+   `V44` and leaves `deliver.yml` on Kotlin) into `dev`, and releasing it to
+   production, before the cut-over lets the Kotlin image apply `V44`, so the
+   cut-over itself changes no schema. Otherwise the Go image applies `V44` at
+   its first start (the bootstrap below); both are expand-only and roll back
+   by the image.
+6. A latency baseline of development on the Kotlin image, for the comparison
    after the switch:
 
    ```sh
@@ -304,9 +312,9 @@ same name, default and meaning, `DB_URL` in its JDBC form included;
      A module the `.env` turns on that says `module off`, or a `WARN` like
      `push: the Firebase key cannot be used`, is a configuration problem:
      fix forward or roll back.
-   - `listening`, then `bootstrap: migrated a schema without the leader lease`
-     with `applied: 1` (development is at `V43`), `leader lease taken` with
-     `node: home-dev` and `instance is active`.
+   - `listening`, then, if the database is still at `V43`, `bootstrap:
+     migrated a schema without the leader lease` with `applied: 1`; then
+     `leader lease taken` with `node: home-dev` and `instance is active`.
    - no `ERROR` line; no `stopping: the schema does not match this binary`.
 4. Checks from the Mac:
 
@@ -435,9 +443,8 @@ the go-ahead.
    `production` environment. `release.yml` needs no change: it tags the image
    `deliver.yml` built and tested for that commit (now Go) and deploys it.
 3. The same first-minutes checks as on development, with
-   `https://widgets.alllexey.dev` and `node: home`. Production is at the same
-   migration as development was before its cut-over unless a release
-   applied `V44` already: then there is no bootstrap line.
+   `https://widgets.alllexey.dev` and `node: home`. If a Kotlin release has
+   applied `V44` already, there is no bootstrap line.
 4. What is different there:
    - real users and real traffic: watch the log for `ERROR` and `job failed`
      over the first hour, and compare `sh docs/go-rewrite/caddy-latency.sh 1`
