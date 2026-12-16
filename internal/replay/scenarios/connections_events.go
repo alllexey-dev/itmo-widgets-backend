@@ -73,6 +73,11 @@ func connEvents(s *replay.S) {
 		1500*time.Millisecond, "another friend request appends one",
 		replay.Req{Method: "POST", Path: fmt.Sprintf("/api/friends/%d/request", isuEvOwner), Auth: friend2.Bearer(), Want: 200})
 	tookBetween(s, woken, 1000, 5000)
+	// Its dedup key ends with that second too (see init): the same value on both sides keeps the rest of its row
+	// compared.
+	s.ExecBoth(`UPDATE connection_events SET dedup_key = $1 WHERE dedup_key LIKE $2
+		AND user_id = (SELECT id FROM users WHERE isu = $3)`,
+		fmt.Sprintf("friend:REQUEST_RECEIVED:%d:<second>", isuEvFriend2), fmt.Sprintf("friend:REQUEST_RECEIVED:%d:%%", isuEvFriend2), isuEvOwner)
 
 	// Another user's append does not wake the poll: it ends after its wait.
 	notWoken, _ := s.Overlapping("a long poll of 3 s", replay.Req{Method: "GET", Path: ev + "?after=2&wait=3", Auth: agent, Want: 200},

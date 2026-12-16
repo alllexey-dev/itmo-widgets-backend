@@ -93,6 +93,9 @@ func (s *S) CompareOutside(name string, mark int64, o Outside) [2][]fake.Call {
 		rec.Side[side] = SideRecord{Status: 200, Body: string(b)}
 		res.Resp[side] = &Resp{Status: 200, Body: b, JSON: n}
 	}
+	// The calls seen so far are taken here (as background calls of no request), so that one that came while the
+	// comparison waited is not held against the step after it.
+	s.r.outbound(rec)
 	rec.Diffs = s.r.compare(res)
 	if want > 0 && len(got[Kotlin]) < want && len(got[Go]) < want {
 		rec.Diffs = append(rec.Diffs, Diff{Class: ClassScenario, Where: "calls",
