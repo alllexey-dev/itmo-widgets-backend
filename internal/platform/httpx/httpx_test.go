@@ -381,6 +381,38 @@ func TestRegistrationRejectsWhatSpringWouldNotRoute(t *testing.T) {
 	}()
 }
 
+func TestOverlappingRoutesGoToTheMoreSpecificOne(t *testing.T) {
+	r := httpx.NewRouter(nil)
+	for _, pattern := range []string{"GET /api/lessons/user/{isu}", "GET /api/lessons/{pairId}/friends", "POST /api/lessons/user/friends"} {
+		r.Handle(pattern, func(w http.ResponseWriter, req *http.Request) error { return httpx.OK(w, pattern) })
+	}
+	for _, c := range []struct{ method, target, want string }{
+		{"GET", "/api/lessons/user/7", "GET /api/lessons/user/{isu}"},
+		{"GET", "/api/lessons/7/friends", "GET /api/lessons/{pairId}/friends"},
+		// Both match; Spring takes the longer of two patterns with one variable each.
+		{"GET", "/api/lessons/user/friends", "GET /api/lessons/{pairId}/friends"},
+		{"HEAD", "/api/lessons/user/friends", "GET /api/lessons/{pairId}/friends"},
+		{"POST", "/api/lessons/user/friends", "POST /api/lessons/user/friends"},
+		{"POST", "/api/lessons/user/7", ""},
+	} {
+		req := httptest.NewRequest(c.method, "/", nil)
+		req.URL.Path = c.target
+		if got := r.Match(req); got != c.want {
+			t.Errorf("%s %s: %q, want %q", c.method, c.target, got, c.want)
+		}
+	}
+	expect(t, "served by its route", call(r, "GET", "/api/lessons/7/friends", "", ""), 200,
+		`{"success":true,"data":"GET /api/lessons/{pairId}/friends","error":null}`)
+	rec := call(r, "OPTIONS", "/api/lessons/user/friends", "", "")
+	if rec.Header().Get("Allow") != "GET,HEAD,POST,OPTIONS" {
+		t.Errorf("Allow %q", rec.Header().Get("Allow"))
+	}
+	rec = call(r, "DELETE", "/api/lessons/user/7", "", "")
+	if rec.Code != 405 || rec.Header().Get("Allow") != "GET,HEAD,OPTIONS" {
+		t.Errorf("405: %d Allow %q", rec.Code, rec.Header().Get("Allow"))
+	}
+}
+
 func TestPathAndQueryReaders(t *testing.T) {
 	r := httpx.NewRouter(nil)
 	type platform string

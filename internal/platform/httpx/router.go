@@ -35,7 +35,10 @@ type Route struct {
 }
 
 type core struct {
-	mux     *http.ServeMux
+	// muxes hold the routes: a route goes into the first one it does not conflict with. ServeMux refuses two
+	// patterns that overlap with neither more specific (GET /a/{x}/b and GET /a/c/{y}), which Spring routes by
+	// specificity; such a pair lands in two muxes and handler picks between them.
+	muxes   []*http.ServeMux
 	routes  []Route
 	methods []string // the methods that have at least one route, in registration order
 	log     *slog.Logger
@@ -54,7 +57,7 @@ func NewRouter(log *slog.Logger) *Router {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Router{c: &core{mux: http.NewServeMux(), log: log}}
+	return &Router{c: &core{log: log}}
 }
 
 // For is the same router registering routes in the name of module.
@@ -71,7 +74,10 @@ func (r *Router) Handle(pattern string, h HandlerFunc) {
 		panic(fmt.Sprintf("httpx: route %q: only exact paths with {name} segments are routed", pattern))
 	}
 	c := r.c
-	c.mux.Handle(pattern, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+	if slices.ContainsFunc(c.routes, func(rt Route) bool { return rt.Pattern == pattern }) {
+		panic(fmt.Sprintf("httpx: route %q is registered twice", pattern))
+	}
+	c.register(pattern, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		defer func() {
 			if p := recover(); p != nil {
 				if p == http.ErrAbortHandler {
@@ -91,6 +97,69 @@ func (r *Router) Handle(pattern string, h HandlerFunc) {
 	}
 }
 
+// register adds h to the first mux pattern does not conflict with, or to a new one. A malformed pattern panics in
+// the new mux too.
+func (c *core) register(pattern string, h http.Handler) {
+	for _, m := range c.muxes {
+		if tryHandle(m, pattern, h) {
+			return
+		}
+	}
+	m := http.NewServeMux()
+	m.Handle(pattern, h)
+	c.muxes = append(c.muxes, m)
+}
+
+// tryHandle registers h on m unless m refuses the pattern; ServeMux checks a pattern before it changes anything.
+func tryHandle(m *http.ServeMux, pattern string, h http.Handler) (ok bool) {
+	defer func() {
+		if recover() != nil {
+			ok = false
+		}
+	}()
+	m.Handle(pattern, h)
+	return true
+}
+
+// handler is the mux and pattern that serve req, "" when none does. Of patterns from different muxes the more
+// specific one wins, as Spring's PathPattern orders them: fewer {name} segments, then the longer path.
+func (c *core) handler(req *http.Request) (*http.ServeMux, string) {
+	var best *http.ServeMux
+	bestPattern := ""
+	for _, m := range c.muxes {
+		_, pattern := m.Handler(req)
+		if pattern != "" && (best == nil || moreSpecific(pattern, bestPattern)) {
+			best, bestPattern = m, pattern
+		}
+	}
+	return best, bestPattern
+}
+
+func moreSpecific(a, b string) bool {
+	va, vb := strings.Count(a, "{"), strings.Count(b, "{")
+	if va != vb {
+		return va < vb
+	}
+	return normalizedLength(a) > normalizedLength(b)
+}
+
+// normalizedLength is the length of a pattern with every {name} counted as one character.
+func normalizedLength(pattern string) int {
+	n := 0
+	for inVar, i := false, 0; i < len(pattern); i++ {
+		switch {
+		case pattern[i] == '{':
+			inVar = true
+			n++
+		case pattern[i] == '}':
+			inVar = false
+		case !inVar:
+			n++
+		}
+	}
+	return n
+}
+
 // Routes lists the registered routes in registration order.
 func (r *Router) Routes() []Route { return slices.Clone(r.c.routes) }
 
@@ -100,7 +169,7 @@ func (r *Router) Match(req *http.Request) string {
 	if !clean(req.URL.Path) {
 		return ""
 	}
-	_, pattern := r.c.mux.Handler(req)
+	_, pattern := r.c.handler(req)
 	return pattern
 }
 
@@ -119,7 +188,7 @@ func (r *Router) allowed(req *http.Request) []string {
 		probe := new(http.Request)
 		*probe = *req
 		probe.Method = m
-		if _, pattern := r.c.mux.Handler(probe); pattern != "" {
+		if _, pattern := r.c.handler(probe); pattern != "" {
 			methods = append(methods, m)
 		}
 	}
@@ -132,8 +201,12 @@ var allowOrder = []string{http.MethodGet, http.MethodHead, http.MethodPost, http
 // "Request could not be handled": 404 not_found for an unknown path, 405 invalid_request for a known path with
 // another method, with the same Allow header as the OPTIONS answer.
 func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
-	if r.Match(req) != "" {
-		r.c.mux.ServeHTTP(w, req)
+	if !clean(req.URL.Path) {
+		apierr.Write(w, apierr.Unhandled(http.StatusNotFound))
+		return
+	}
+	if mux, pattern := r.c.handler(req); pattern != "" {
+		mux.ServeHTTP(w, req)
 		return
 	}
 	methods := r.allowed(req)
