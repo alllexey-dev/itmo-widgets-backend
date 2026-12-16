@@ -203,13 +203,19 @@ func TestLinksMalformedBodiesAndParametersAreRejectedBeforeTheService(t *testing
 	}
 }
 
-// `[null]` options reach the service, which refuses them as invalid options (a body error is a different code).
-func TestLinksNullFlowOptionReachesTheService(t *testing.T) {
+// `[null]` options are a body error: Jackson's Kotlin module refuses a null element of List<LinkAudience> while
+// binding (the replay stand showed Kotlin's 400 "Invalid request body"), so the service never sees them.
+func TestLinksNullFlowOptionIsABodyError(t *testing.T) {
 	f := &fakeAPI{link: securityLink(uuid.New(), true)}
 	s, _ := fakeServer(t, f)
-	body := strings.Replace(saveBody, `"ALL"}`, `"FLOW","flowId":7103,"flowOptions":[null]}`, 1)
-	data(t, s.Do(t, "PUT", "/api/links/"+uuid.NewString(), []byte(body), apitest.Bearer(viewerISU)))
-	if len(f.calls) != 1 || !strings.HasSuffix(f.calls[0], "FLOW 7103 [nil]") {
+	for _, options := range []string{`[null]`, `[{"flowId":7103,"label":"P3119","typeId":3,"depth":1},null]`} {
+		body := strings.Replace(saveBody, `"ALL"}`, `"FLOW","flowId":7103,"flowOptions":`+options+`}`, 1)
+		res := s.Do(t, "PUT", "/api/links/"+uuid.NewString(), []byte(body), apitest.Bearer(viewerISU))
+		if res.Status != 400 || !strings.Contains(string(res.Body), `"Invalid request body","code":"invalid_request"`) {
+			t.Fatalf("%s: %d %s", options, res.Status, res.Body)
+		}
+	}
+	if len(f.calls) != 0 {
 		t.Fatalf("calls %q", f.calls)
 	}
 }

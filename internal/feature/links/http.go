@@ -3,9 +3,11 @@ package links
 import (
 	"context"
 	"net/http"
+	"slices"
 
 	"github.com/google/uuid"
 
+	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/apierr"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/auth"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/httpx"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/wire"
@@ -66,6 +68,10 @@ func routes(r *httpx.Router, a api) {
 		var req wire.SaveSubjectLinkRequest
 		if err := httpx.ReadJSON(r, &req); err != nil {
 			return err
+		}
+		// Jackson refuses a null element of the non-null List<LinkAudience> while binding.
+		if req.FlowOptions != nil && slices.Contains(*req.FlowOptions, nil) {
+			return apierr.InvalidBody()
 		}
 		out, err := a.save(r.Context(), p.UserID, id, req)
 		if err != nil {
