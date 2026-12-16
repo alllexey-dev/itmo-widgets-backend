@@ -51,6 +51,7 @@ import (
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/migrate"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/module"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/sched"
+	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/stats"
 )
 
 // Timings of the process. Options may shorten them for tests.
@@ -133,8 +134,10 @@ type App struct {
 	ports Ports
 	// provided are the port implementations the wire files publish for each other (provide.go).
 	provided map[reflect.Type]any
-	modules  []ModuleState
-	hooks    []httpx.Hook
+	// usage are the feature-use rows the wire files register for the admin statistics (provide.go).
+	usage   []stats.UsageSource
+	modules []ModuleState
+	hooks   []httpx.Hook
 
 	// activeToken is the fencing token of the lease term in which this process finished its migrations; 0 none.
 	activeToken atomic.Int64

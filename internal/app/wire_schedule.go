@@ -23,5 +23,6 @@ func wireSchedule(a *App) module.Module {
 	})
 	provide[ports.FlowMembership](a, m.FlowMembership())
 	provide[ports.TeacherLessons](a, m.TeacherLessons())
+	addUsage(a, m.Usage())
 	return m
 }

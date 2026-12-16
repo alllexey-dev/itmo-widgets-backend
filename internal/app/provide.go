@@ -3,6 +3,9 @@ package app
 import (
 	"errors"
 	"reflect"
+	"slices"
+
+	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/stats"
 )
 
 // The wire files hand port implementations to each other through the app, keyed by the interface type of
@@ -37,3 +40,19 @@ func provided[T any](a *App) T {
 // errPortUnbound is the answer of a port looked up late (at the call, because its provider is built after the
 // consumer) when no module provides it: the provider is switched off or not ported yet.
 var errPortUnbound = errors.New("app: the port is not provided by any module")
+
+// lookupLate is the provider of the port T at the call, errPortUnbound when no module provides it.
+func lookupLate[T any](a *App) (T, error) {
+	p := provided[T](a)
+	if any(p) == nil {
+		return p, errPortUnbound
+	}
+	return p, nil
+}
+
+// addUsage registers the feature-use rows of a module (stats.UsageSource) for the admin statistics. A wire file
+// calls it for its own module; a module that is switched off still registers them, as its tables still exist.
+func addUsage(a *App, sources ...stats.UsageSource) { a.usage = append(a.usage, sources...) }
+
+// usageSources are the registered feature-use rows, in the build order of the modules.
+func usageSources(a *App) []stats.UsageSource { return slices.Clone(a.usage) }

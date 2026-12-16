@@ -40,5 +40,6 @@ func wireConnections(a *App) module.Module {
 	provide[ports.AgentReachability](a, m.Reachability())
 	provide[ports.ConnectionLastUsed](a, m.LastUsed())
 	provide[ports.ConnectionsAdmin](a, m.Admin())
+	addUsage(a, m.Usage())
 	return m
 }

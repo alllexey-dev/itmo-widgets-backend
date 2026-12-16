@@ -48,6 +48,7 @@ func wireLinks(a *App) module.Module {
 	if r := provided[ports.ModerationTargetRegistry](a); r != nil {
 		r.Register(m.Target())
 	}
+	addUsage(a, m.UsageSources()...)
 	return m
 }
 

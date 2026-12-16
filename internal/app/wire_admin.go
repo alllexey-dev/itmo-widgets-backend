@@ -5,13 +5,12 @@ import (
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/module"
 )
 
-// wireAdmin builds the admin module (internal/feature/admin) from the app's dependencies. It is the only place that
-// binds this module's internal/ports providers to their consumers; only the admin unit edits this file.
-//
-// Consumes every other module's ports; filled in wave 2.
+// wireAdmin builds the admin module (internal/feature/admin) from the app's dependencies. Admin is built last and
+// consumes the ports of every other module; it provides none. Each half has a wire file of its own, edited only by
+// its unit: wire_admin_ops.go and wire_admin_stats.go.
 func wireAdmin(a *App) module.Module {
 	return admin.New(admin.Deps{
-		DB:    a.db,
-		Clock: a.clock,
+		Ops:   adminOpsDeps(a),
+		Stats: adminStatsDeps(a),
 	})
 }

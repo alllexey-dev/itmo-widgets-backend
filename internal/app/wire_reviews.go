@@ -48,16 +48,8 @@ func wireReviews(a *App) module.Module {
 	if r := provided[ports.ModerationTargetRegistry](a); r != nil {
 		r.Register(m.Target())
 	}
+	addUsage(a, m.UsageSources()...)
 	return m
-}
-
-// lookupLate is the provider of the port T at the call, errPortUnbound when no module provides it.
-func lookupLate[T any](a *App) (T, error) {
-	p := provided[T](a)
-	if any(p) == nil {
-		return p, errPortUnbound
-	}
-	return p, nil
 }
 
 // lateReviewDeps are the users, moderation (but Restrictions, whose ActiveFor clashes with that of Reports) and sport

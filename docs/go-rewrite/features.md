@@ -385,6 +385,19 @@ Wave 1 is merged. What it left for wave 2 (W3 unless said otherwise):
 | W2 admin stats | `/api/admin/{stats,dashboard,audit}` (7 routes), composing each feature's statistics | ~1,000 | 1.3k | M | `admin.md#statistics`, `server-statistics.md` |
 | W3 deletion and integration | `AccountDeletionService` + `docs/ops/account-deletion.sql` test; real wiring in `internal/app`; startup test with fake upstreams (like `BackendStartupTest`); route-set and index tests green; Kotlin/Go migration cross-check | 316 | 1k | M | `docs/ops/account-deletion.md`, `docs/ops/deployment.md` |
 
+Layout of wave 2, fixed before the units start:
+
+- Admin is one module in two halves, each a package of its own with `Deps`, `New` and `Routes`:
+  `internal/feature/admin/ops` (W1, wiring `internal/app/wire_admin_ops.go`) and `internal/feature/admin/stats`
+  (W2, package `adminstats`, wiring `internal/app/wire_admin_stats.go`). `internal/feature/admin/module.go`
+  composes them and `internal/feature/admin/page` holds the paging both use; neither half imports the other.
+- Feature-use rows: every wire file registers its module's `stats.UsageSource` values with `addUsage`; W2 reads the
+  list through `adminstats.Deps.Usage` (`internal/app/provide.go`).
+- W3 owns `internal/app` outside the two admin wire files, `cmd/backend`, and the users side of account deletion.
+- W4, the image and the single host: a Dockerfile for the Go binary next to the Kotlin one, a compose file with the
+  bundled PostgreSQL and a commented `.env.example`. The Kotlin image, `deliver.yml` and `release.yml` stay as they
+  are until the cut-over.
+
 Wave 3 (after the port, not tonight): replay recorded traffic against Kotlin and
 Go on copies of one database snapshot and diff the bodies, then switch the image
 in `deploy/compose.yaml`.
