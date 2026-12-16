@@ -24,13 +24,14 @@ docker build -f deploy/go/Dockerfile -t itmo-widgets-backend:go .
   `./cmd/backend` with `CGO_ENABLED=0`, `-trimpath` and `-ldflags='-s -w'`
   into a static binary of about 42 MB; `alpine:3.22` runs it. The image is
   about 51 MB unpacked, 17 MB compressed.
-- Alpine rather than distroless: `cmd/backend` has no probe command, so the
-  healthcheck needs a shell and `wget`. Alpine has the CA bundle for outbound
-  TLS (My ITMO, ISU, FCM, Gemini). Time zones are embedded in the binary
-  (`internal/platform/clock` imports `time/tzdata`), so the base needs no
-  zoneinfo and `Europe/Moscow` works anyway. If the binary gains a probe
-  subcommand, the runtime stage can become `gcr.io/distroless/static`
-  with that subcommand as the healthcheck.
+- Alpine has the CA bundle for outbound TLS (My ITMO, ISU, FCM, Gemini) and a
+  shell for looking around in a running container. The binary needs no tool
+  of the base: the healthcheck is its own `backend healthcheck`, and time
+  zones are embedded (`internal/platform/clock` imports `time/tzdata`), so
+  `Europe/Moscow` works without zoneinfo. The runtime stage can therefore
+  become `gcr.io/distroless/static`, or `scratch` with the CA bundle copied
+  in; only the compose healthcheck, which chains two probes through a shell,
+  would change with it.
 - The build context is the repository root, because `go.mod`,
   `migrations.go` and the embedded `src/main/resources/db/migration` live
   there. The root `.dockerignore` lets through only those and `cmd/`,
@@ -44,7 +45,8 @@ docker build -f deploy/go/Dockerfile -t itmo-widgets-backend:go .
   names, the Firebase key at `FIREBASE_KEY_PATH` and the analyzer socket at
   `SHEET_ANALYZER_SOCKET`, wherever they are mounted. `DB_URL` accepts the
   JDBC form the current `.env` files use.
-- `HEALTHCHECK` asks `GET /api/ready` (`${SERVER_PORT:-8080}`): healthy while
+- `HEALTHCHECK` is `backend healthcheck`, which asks `GET /api/ready` on
+  `127.0.0.1:${SERVER_PORT:-8080}` and exits 0 on 200: healthy while
   the process is up and its database answers, whatever the role, so a warm
   standby counts as healthy, as deploys need
   ([multi-node.md](multi-node.md#deploy)).
@@ -72,7 +74,8 @@ docker compose up -d --build
   `no-new-privileges`.
 - `stop_grace_period: 60s`: the shutdown order of
   [multi-node.md](multi-node.md#shutdown) is bounded by about 45 s.
-- The healthcheck asks `/api/ready` and then `/api/health`: healthy means
+- The healthcheck runs `backend healthcheck` and then `backend healthcheck
+  -health` (`/api/ready`, then `/api/health`): healthy means
   the database answers and this instance is active (it holds the lease and
   has run the migrations). On one host the only instance is always active.
 - A directory of its own (`deploy/go/`), because Compose reads `.env` from
@@ -82,12 +85,16 @@ docker compose up -d --build
   compose file; Gemini needs a proxy (`GEMINI_PROXY_HOST`) the stack does not
   bring.
 
-With nothing but the three database variables the start log has one
-`module on` line per module, `push: Firebase is not configured; pushes are
-logged, not sent` and `connection identity is off: no signing key`; the
-first start then logs `bootstrap: migrated a schema without the leader lease`
-with `applied: 43` (V1-V44 without V23), `leader lease taken` and `instance
-is active`. A restart on the same volume migrates nothing.
+With nothing but the three database variables the start log has one line per
+module: `module on` for sixteen of them and `module off` with its reason for
+`reviews_sync`, `ai_summary` and `sheets` (`REVIEWS_SYNC_ENABLED=false` and
+the like), plus `push: Firebase is not configured; pushes are logged, not
+sent` and `connection identity is off: no signing key`. The first start then
+logs `bootstrap: migrated a schema without the leader lease` with
+`applied: 43` (V1-V44 without V23), `leader lease taken`, `instance is
+active`, and once `Sport catalog is idle: no My ITMO credential is stored`.
+Nothing is logged at WARN or ERROR, and nothing more until a request or a
+credential arrives. A restart on the same volume migrates nothing.
 
 ## The variables file
 

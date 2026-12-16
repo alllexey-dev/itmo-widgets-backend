@@ -4,9 +4,9 @@
 # Only the files the root .dockerignore lets through enter the context, so the secrets in the root never do.
 # Works with BuildKit and with the legacy builder.
 #
-# Alpine rather than distroless: the healthcheck needs a shell and wget, because the binary has no probe command of
-# its own. Alpine brings the CA bundle for outbound TLS; the time zones (Europe/Moscow and the rest) are embedded in
-# the binary through time/tzdata, so the base needs no zoneinfo.
+# Alpine brings the CA bundle for outbound TLS and a shell for looking around in a running container. The binary
+# needs no tool of the base: the healthcheck is its own `backend healthcheck`, and the time zones (Europe/Moscow and
+# the rest) are embedded through time/tzdata, so the base needs no zoneinfo.
 
 ARG GO_VERSION=1.26
 ARG ALPINE_VERSION=3.22
@@ -32,7 +32,7 @@ EXPOSE 8080
 # least that (docs/go-rewrite/multi-node.md, Shutdown).
 STOPSIGNAL SIGTERM
 # Readiness, not activity: /api/ready is 200 whenever the process is up and its database answers, whatever the
-# role, so a warm standby counts as healthy. busybox wget exits non-zero on 503.
-HEALTHCHECK --interval=10s --timeout=5s --start-period=30s --retries=3 \
-    CMD wget -q -O /dev/null -T 4 "http://127.0.0.1:${SERVER_PORT:-8080}/api/ready" || exit 1
+# role, so a warm standby counts as healthy. The probe reads SERVER_PORT itself and exits 1 on anything but 200.
+HEALTHCHECK --interval=10s --timeout=6s --start-period=30s --retries=3 \
+    CMD ["/usr/local/bin/backend", "healthcheck"]
 ENTRYPOINT ["/usr/local/bin/backend"]

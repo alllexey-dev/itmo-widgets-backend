@@ -81,11 +81,9 @@ services:
     healthcheck:
       test:
         - CMD-SHELL
-        - >-
-          wget -q -O /dev/null -T 4 "http://127.0.0.1:$${SERVER_PORT:-8080}/api/ready" &&
-          wget -q -O /dev/null -T 4 "http://127.0.0.1:$${SERVER_PORT:-8080}/api/health"
+        - backend healthcheck && backend healthcheck -health
       interval: 10s
-      timeout: 10s
+      timeout: 12s
       retries: 3
       start_period: 30s
 
