@@ -317,7 +317,7 @@ Done: it compiles, and `go build`, `go vet` and `go test ./...` pass (PostgreSQL
   `internal/app/testdata/routes_pending.txt`. An entry can only be removed: one that is registered, or not an
   operation, fails, so the change that registers a route removes its line. The two Go-only probes are allowlisted.
   The test is green by default; `ROUTE_SET_STRICT=1` also fails while the list is not empty (130 entries after
-  wave 0), which is the definition of done of wave 2.
+  wave 0, 42 after wave 1: the admin routes and `DELETE /api/users/me`), which is the definition of done of wave 2.
 
 ### Wave 1: features (10 agents in parallel)
 
@@ -356,6 +356,26 @@ Conventions every unit follows:
 - Shared files: a new dependency in `go.mod`, a method added to another unit's ports file and any edit of the
   skeleton (`internal/platform`, `internal/app` outside the own wire files, `internal/testkit`) are reported to the
   coordinator with the reason, never made silently.
+
+Wave 1 is merged. What it left for wave 2 (W3 unless said otherwise):
+
+- Late binding. A consumer built before its provider looks the port up at the call (the `late...` types in the wire
+  files, `lookupLate[T]` and `errPortUnbound` in `internal/app`). That works in a complete process; a provider that
+  is switched off still needs a stand-in per port (for example the sport catalog logs an error on every J2 and J3
+  run while sport automation is off). `lookupLate` belongs in `provide.go` next to `errPortUnbound`.
+- Bindings by call: `isu.Module.Bind(reviews verification queue, links ISU queue)` and
+  `summary.Module.Bind(summary candidates)`, both providers being built after their consumer.
+- Feature usage rows: `UsageSources()` (or `Usage()`) on the modules of schedule, sport automation, connections,
+  users, social, reviews, links and moderation have no registry yet; W2 composes them.
+- The long-poll of client events takes `connections.Deps.Interrupts`, a channel closed on shutdown or on losing the
+  lease; `internal/app` does not supply it yet, so a parked poll can outlive the 20 s drain.
+- `DELETE /api/users/me` and its fixture come with account deletion.
+- Not verified in wave 1 because each unit ran against fakes of the others: a stale web cookie on
+  `/api/moderation` answering `reauth_required`; the consent route of the connections security test; the whole
+  process end to end (the startup test).
+- Small clean-ups: reviews applies the target state rule locally instead of `ports.TargetState.After`; moderation
+  duplicates the admin search and page validation; the friendship push is sent in the request (open decision, see
+  [platform.md](platform.md#feature-differences)).
 
 ### Wave 2: composition (3 agents in parallel after wave 1 merges)
 

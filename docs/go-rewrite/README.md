@@ -279,6 +279,13 @@ Wave 0 is in place: it compiles and its tests pass
 through `internal/ports`; a unit that needs a new port method asks the owner of
 that port.
 
+Wave 1 is in place: the ten units are merged, every non-admin route except
+`DELETE /api/users/me` is registered and every job of the features exists.
+What it left for wave 2 is listed in
+[features.md](features.md#wave-1-features-10-agents-in-parallel); what the
+modules do differently from Kotlin is in
+[platform.md](platform.md#feature-differences).
+
 ## Definition of done
 
 - `go build ./...`, `go vet ./...` and `go test ./...` pass, PostgreSQL tests

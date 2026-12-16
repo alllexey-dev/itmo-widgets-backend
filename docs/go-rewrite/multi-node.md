@@ -354,9 +354,11 @@ home and by anyone who runs Backend themselves:
   up`;
 - only the database variables are required; every other setting has a
   working default, and a commented `.env.example` lists them by feature;
-- a feature whose keys are missing (Firebase, Gemini, the sheet analyzer, the
-  identity key) is off and says so in the startup log, instead of failing the
-  start;
+- a feature whose keys are missing says so in the startup log instead of
+  failing the start, and only the part that needs the key is off: without the
+  Firebase key devices still register and pushes are only logged, without the
+  identity key identity requests answer 409, without the Gemini setup or the
+  sheet analyzer those modules behave as switched off;
 - nothing in the code needs Patroni, etcd, the mesh or the slots: on one host
   the database is always primary and the only process always holds the lease.
 

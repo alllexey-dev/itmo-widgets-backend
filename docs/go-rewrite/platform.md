@@ -527,6 +527,58 @@ added here in the change that makes it.
 | Migrations | Flyway at every start of every process | only the active instance migrates, on taking the lease; a schema older than V44 is bootstrapped first ([multi-node](multi-node.md#migrations)) | operators; the database sees the same history rows and checksums |
 | Feature switches | `AI_SUMMARY_ENABLED`, `REVIEWS_SYNC_ENABLED`, `SHEET_RULES_ENABLED` and the connection switches only | plus `FEATURE_<NAME>_ENABLED` for every module ([README](README.md#modules)); a name that matches no module is a startup warning | operators |
 
+### Feature differences
+
+What the feature modules of wave 1 deliberately do differently. The same rule applies: accidents of the JVM, of
+Spring or of the single process are dropped, behavior a client or the database relies on is kept.
+
+| Area | Kotlin | Go | Who could notice |
+|---|---|---|---|
+| Firebase key (push) | a configured key path that is missing or unreadable fails the start | a warning at start; devices still register, pushes are only logged, as with no key at all | operators |
+| Push transport | a `NetHttpTransport` and gzip workaround around the Firebase SDK | the Go Admin SDK as it is; the workaround and its test are not ported | nobody |
+| Device of an install at registration | an arbitrary row of the install | the row with the latest `last_login` | nobody: an install has one row in practice |
+| `created_at` of a new device or user, `enrolled_at` | the column default `now()` (database clock) | the injected clock | nobody outside tests |
+| `appVersion` length (32) | UTF-16 units | characters, as `varchar(32)` counts | nobody |
+| My ITMO responses | every field of the library model is decoded; a malformed unused field fails the call | only the fields the backend uses are decoded; a body over 16 MiB is a malformed body | nobody unless My ITMO breaks an unused field |
+| My ITMO call deadline | OkHttp has no call deadline | 60 s per hop; a caller that went away gets an error that is not counted as a My ITMO failure | operators reading the `myitmo` counter |
+| My ITMO refresh token seed | at startup | before the first token read | nobody |
+| Credential rotation (My ITMO refresh, ISU login) | no guard across processes | a session advisory lock per credential around the upstream call, then a compare-and-set of the stored value ([multi-node](multi-node.md#leader-lease)) | nobody on one host |
+| Overlapping route patterns | Spring routes by specificity | the router does the same on top of `ServeMux`: fewer `{name}` segments first, then the longer pattern | nobody |
+| Stuck runs of reviews sync, AI summaries, sheet rules | cleared at every start | a work lease with a holder and an expiry (10 min, 10 min, 30 min); a claim Kotlin left without a holder is honored for as long as Kotlin's own stale rule | operators: a run lost mid-way is taken over after the expiry, not after a restart |
+| Sheet rule row of a stopped run | stays `RUNNING` until the next start | goes back to `PENDING` without spending an attempt; the tick also fires when only `RUNNING` rows exist | users waiting for a rule |
+| Sheet rule number literals | re-written through Jackson before storing | stored as the analyzer sent them (`1.0` stays `1.0` until jsonb normalizes it) | nobody |
+| AI summaries or sheet rules switched on with an invalid config | the process does not start | a warning; the module behaves as switched off | operators |
+| Gemini key seed | at startup | at the first run, when the configured key is not empty | nobody |
+| ISU verification kick at startup | one run right after the start | not reproduced; the schedule and the kicks after a save cover it | users verified a few minutes later after a restart |
+| Sport alternation (auto or free queue) | a flag in memory, flipped after a successful pass | decided by the tick time: odd Moscow minute auto, even free | users: after a failed pass the other queue still gets its turn |
+| Sport runs at startup | J1 and J2 once per process start | job `sport.startup`: J1 then J2 once per term of the leader lease | nobody |
+| J1 dictionary writes | select then save, safe under the single scheduler thread | single-statement upserts | nobody |
+| Update log of a cancelled J2 | a `FAILED` row | no row when the job was cancelled or lost the lease | operators |
+| Current auto and free queues | `GROUP BY` without an order | the same rows with an `ORDER BY` | nobody: the order was arbitrary |
+| Lists in a query (`?ids=1,,2`, `?isu=1,,2`) | a null element: skipped by luck in sport, a 500 in reviews | sport skips the empty part; reviews answers 400 `invalid_request` | a client that sends an empty part; none does |
+| Pairing code normalization | Java upper-casing turns the German sharp s into `SS` | no such expansion | nobody: codes are ASCII |
+| Client registry URLs | Java `URI` host parsing with its edge cases | `https` with a non-empty host | operators entering a registry URL |
+| Connection updates | dirty fields only | the row is locked and saved whole | nobody |
+| Parked long-poll of client events | woken only by the in-memory signal of the same process | also rechecks `last_event_seq` every 5 s, so an event appended by another instance arrives | agents: at most 5 s later across instances |
+| ID token for `/api/users/me` | Jackson coercions: `isu` as a string is accepted | `isu` must be a JSON integer and the groups claim is parsed strictly; a string `isu` is 409 "Not found isu in idToken" | nobody: ITMO.ID sends an integer |
+| User without a settings row | 500 | the SQL defaults (FRIENDS, FRIENDS, ALL) | nobody: every user has the row |
+| Groups of one course in a profile | sorted by name in UTF-16 order | sorted in byte order | nobody for real group names |
+| Friendship push | handed to an in-memory queue of 256; the request answers at once | sent in the request after the commit, bounded by 10 s; open decision whether to detach it | users: a friend action waits for FCM |
+| Moderation lists (cases by status, active restrictions, active reports) | no tie-breaker | `id` as the last sort key | moderators: a stable order |
+| Moderation settings audit and upserts | the key order of the request's JSON map | the order of the enum types and keys | admins reading the audit |
+| Moderation policy cache (30 s) | also used inside read-only transactions | used only outside a transaction | nobody |
+| `GET /api/moderation/restrictions?isu=` (empty) | Spring's own binding error | 400 "Request could not be handled" | nobody |
+| Teacher names without My ITMO bound | `IllegalStateException` | treated as a temporary outage; names stay null | nobody in a complete process |
+
+Kotlin behavior that looks wrong and is ported as it is (each is a candidate for its own issue after the cut-over):
+a push that is only logged is still counted `SENT`; `DeviceService` logs the ISU for a known device and the user id
+for a new one; `findOldestActiveEntry` has no tie-breaker; a race at a section's cap can admit one extra subscriber;
+the free pass spends a lesson's turn even when sending fails; friends' bookings show cancelled queue entries while
+own bookings do not; an event's dedup key is checked in full but stored cut to 100 characters; an ID token that
+fails verification answers 500; `POST /api/friends/add` and `GET /api/friends/get` answer 405; the ISU check is
+queued after every save of a review, changed or not; a restored sheet verdict keeps its old `checked_at`; a stored
+moderation policy that is invalid gives the reader 400; a 5-digit year in a statistics period gives 500.
+
 ## Go porting notes
 
 ### Recommendations
