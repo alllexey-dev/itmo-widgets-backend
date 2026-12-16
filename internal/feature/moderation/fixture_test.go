@@ -304,6 +304,9 @@ type fakeTarget struct {
 	reports ports.Reports
 	cases   ports.ModerationCases
 
+	// subjects, when set, are the notice subjects instead of the made-up ones.
+	subjects map[uuid.UUID]ports.NoticeSubject
+
 	mu       sync.Mutex
 	applied  []wire.ModerationAction
 	reverted []uuid.UUID
@@ -516,6 +519,9 @@ func (f *fakeTarget) Summaries(ctx context.Context, ids []uuid.UUID) (map[uuid.U
 }
 
 func (f *fakeTarget) NoticeSubjects(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]ports.NoticeSubject, error) {
+	if f.subjects != nil {
+		return f.subjects, nil
+	}
 	out := map[uuid.UUID]ports.NoticeSubject{}
 	for _, id := range ids {
 		s, err := f.State(ctx, id)
