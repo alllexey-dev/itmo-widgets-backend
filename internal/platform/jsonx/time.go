@@ -175,12 +175,81 @@ func ParseLocalDate(s string) (LocalDate, error) {
 
 func (d LocalDate) MarshalJSON() ([]byte, error) { return []byte(`"` + d.String() + `"`), nil }
 
+// UnmarshalJSON reads what Jackson's LocalDateDeserializer reads in a body: an ISO date with whitespace around it,
+// the date of an ISO local date-time, the UTC date of an ISO instant ending in Z, an epoch day as a JSON integer and
+// [year, month, day]. Query parameters stay ISO only (UnmarshalText).
 func (d *LocalDate) UnmarshalJSON(b []byte) error {
+	errDate := errors.New("expected a date")
+	if parts, ok := intArray(b); ok {
+		if len(parts) != 3 {
+			return errDate
+		}
+		t := time.Date(int(parts[0]), time.Month(parts[1]), int(parts[2]), 0, 0, 0, 0, time.UTC)
+		if parts[1] < 1 || parts[1] > 12 || t.Day() != int(parts[2]) {
+			return errDate
+		}
+		*d = DateOf(t)
+		return nil
+	}
+	if n, ok := jsonInt32(b); ok {
+		*d = DateOf(time.Unix(0, 0).UTC().AddDate(0, 0, int(n)))
+		return nil
+	}
 	var s string
 	if err := json.Unmarshal(b, &s); err != nil {
-		return errors.New("expected a date")
+		return errDate
+	}
+	s = strings.TrimSpace(s)
+	if len(s) > 10 && s[10] == 'T' {
+		if strings.HasSuffix(s, "Z") {
+			t, err := time.Parse("2006-01-02T15:04:05.999999999Z", s)
+			if err != nil {
+				return errDate
+			}
+			*d = DateOf(t.UTC())
+			return nil
+		}
+		t, err := parseLocalDateTime(s)
+		if err != nil {
+			return errDate
+		}
+		*d = DateOf(t)
+		return nil
 	}
 	return d.UnmarshalText([]byte(s))
+}
+
+// parseLocalDateTime reads an ISO local date-time, seconds and fraction optional (ISO_LOCAL_DATE_TIME).
+func parseLocalDateTime(s string) (time.Time, error) {
+	for _, layout := range []string{"2006-01-02T15:04:05.999999999", "2006-01-02T15:04"} {
+		if t, err := time.Parse(layout, s); err == nil {
+			return t, nil
+		}
+	}
+	return time.Time{}, errors.New("expected a date-time")
+}
+
+// jsonInt32 is a JSON integer literal (no fraction, no exponent) within 32 bits, as Jackson's getIntValue.
+func jsonInt32(b []byte) (int32, bool) {
+	n, err := strconv.ParseInt(strings.TrimSpace(string(b)), 10, 32)
+	return int32(n), err == nil
+}
+
+// intArray is a JSON array of integer literals; ok is false for anything else.
+func intArray(b []byte) ([]int64, bool) {
+	var raw []json.RawMessage
+	if t := strings.TrimSpace(string(b)); !strings.HasPrefix(t, "[") || json.Unmarshal(b, &raw) != nil {
+		return nil, false
+	}
+	out := make([]int64, len(raw))
+	for i, r := range raw {
+		n, ok := jsonInt32(r)
+		if !ok {
+			return nil, false
+		}
+		out[i] = int64(n)
+	}
+	return out, true
 }
 
 func (d LocalDate) MarshalText() ([]byte, error) { return []byte(d.String()), nil }
@@ -225,10 +294,34 @@ func ParseLocalTime(s string) (LocalTime, error) {
 
 func (l LocalTime) MarshalJSON() ([]byte, error) { return []byte(`"` + l.String() + `"`), nil }
 
+// UnmarshalJSON reads what Jackson's LocalTimeDeserializer reads in a body: an ISO time with whitespace around it,
+// the time of an ISO local date-time and [hour, minute(, second(, nano))].
 func (l *LocalTime) UnmarshalJSON(b []byte) error {
+	errTime := errors.New("expected a time")
+	if parts, ok := intArray(b); ok {
+		if len(parts) < 2 || len(parts) > 4 {
+			return errTime
+		}
+		v := [4]int64{}
+		copy(v[:], parts)
+		if v[0] < 0 || v[0] > 23 || v[1] < 0 || v[1] > 59 || v[2] < 0 || v[2] > 59 || v[3] < 0 || v[3] > 999999999 {
+			return errTime
+		}
+		*l = LocalTime{int(v[0]), int(v[1]), int(v[2]), int(v[3])}
+		return nil
+	}
 	var s string
 	if err := json.Unmarshal(b, &s); err != nil {
-		return errors.New("expected a time")
+		return errTime
+	}
+	s = strings.TrimSpace(s)
+	if strings.Contains(s, "T") {
+		t, err := parseLocalDateTime(s)
+		if err != nil {
+			return errTime
+		}
+		*l = TimeOf(t)
+		return nil
 	}
 	parsed, err := ParseLocalTime(s)
 	if err != nil {
