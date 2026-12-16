@@ -57,12 +57,6 @@ POST /api/links/{id}/report
 GET /api/links/{id}/sheet-rule
 POST /api/links/{id}/sheet-rule
 PUT /api/links/{id}/vote
-GET /api/moderation/cases
-POST /api/moderation/cases/{id}/decisions
-GET /api/moderation/restrictions
-POST /api/moderation/restrictions/{id}/revoke
-GET /api/moderation/settings
-PUT /api/moderation/settings
 POST /api/reviews/{id}/report
 PUT /api/reviews/{id}/vote
 GET /api/sport/friends/sport-bookings
@@ -80,7 +74,6 @@ DELETE /api/users/me
 PUT /api/users/me/consent
 GET /api/users/me/data
 PUT /api/users/me/id-token
-GET /api/users/me/moderation-notices
 GET /api/users/me/privacy
 PUT /api/users/me/privacy
 GET /api/users/me/restrictions
