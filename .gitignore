@@ -53,3 +53,6 @@ deploy/gemini-proxy/config.json
 ### Go ###
 /backend
 *.test
+
+### Replay stand state and reports (docs/go-rewrite/replay.md) ###
+/.replay/

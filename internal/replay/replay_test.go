@@ -1,0 +1,227 @@
+package replay
+
+import (
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/alllexey-dev/itmo-widgets-backend/internal/replay/jsontree"
+)
+
+func parse(t *testing.T, s string) *jsontree.Node {
+	t.Helper()
+	n, err := jsontree.Parse([]byte(s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func compareStrings(t *testing.T, norm *Norm, k, g string) []Diff {
+	t.Helper()
+	kn, gn := parse(t, k), parse(t, g)
+	norm.Learn(Kotlin, kn)
+	norm.Learn(Go, gn)
+	return CompareJSON(norm, kn, gn)
+}
+
+func classes(diffs []Diff) string {
+	var out []string
+	for _, d := range diffs {
+		out = append(out, d.Class+"@"+d.Where)
+	}
+	return strings.Join(out, " ")
+}
+
+func TestCompareIsStrict(t *testing.T) {
+	cases := []struct {
+		name, k, g, want string
+	}{
+		{"equal", `{"a":1,"b":[1,2]}`, `{"a":1,"b":[1,2]}`, ""},
+		{"int vs float", `{"a":1}`, `{"a":1.0}`, "body@a"},
+		{"null vs absent", `{"a":null}`, `{}`, "body@a"},
+		{"null vs string", `{"a":null}`, `{"a":"x"}`, "body@a"},
+		{"number vs string", `{"a":1}`, `{"a":"1"}`, "body@a"},
+		{"array order", `[1,2]`, `[2,1]`, "body@0 body@1"},
+		{"array length", `[1]`, `[1,2]`, "body@"},
+		{"key order is soft", `{"a":1,"b":2}`, `{"b":2,"a":1}`, "key-order@"},
+		{"error envelope", `{"error":{"code":"a","message":"m"}}`, `{"error":{"code":"b","message":"m"}}`, "error@error.code"},
+		{"error message", `{"error":{"code":"a","message":"m"}}`, `{"error":{"code":"a","message":"n"}}`, "error@error.message"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := classes(compareStrings(t, NewNorm(time.Now(), time.Minute), c.k, c.g))
+			if got != c.want {
+				t.Errorf("diffs %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+func TestUUIDsCompareByOrderOfFirstAppearance(t *testing.T) {
+	norm := NewNorm(time.Now(), time.Minute)
+	k := `{"id":"11111111-1111-4111-8111-111111111111","owner":"22222222-2222-4222-8222-222222222222","again":"11111111-1111-4111-8111-111111111111"}`
+	g := `{"id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","owner":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","again":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}`
+	if d := compareStrings(t, norm, k, g); len(d) != 0 {
+		t.Errorf("same structure of ids differs: %v", d)
+	}
+	// Go points "again" at its second id: a real difference stays visible.
+	g2 := `{"id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","owner":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","again":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"}`
+	if got := classes(compareStrings(t, norm, k, g2)); got != "body@again" {
+		t.Errorf("diffs %q", got)
+	}
+	// Embedded in a message.
+	km := `{"m":"User not found with ID: 22222222-2222-4222-8222-222222222222"}`
+	gm := `{"m":"User not found with ID: bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"}`
+	if d := compareStrings(t, norm, km, gm); len(d) != 0 {
+		t.Errorf("embedded ids: %v", d)
+	}
+	// Anchors win over ordinals.
+	norm.Anchor(Kotlin, "11111111-1111-4111-8111-111111111111", "user 1")
+	norm.Anchor(Go, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "user 1")
+	if l := norm.Label(Kotlin, "11111111-1111-4111-8111-111111111111"); l != "<user 1>" {
+		t.Errorf("label %s", l)
+	}
+	if l := norm.Label(Go, "cccccccc-cccc-4ccc-8ccc-cccccccccccc"); l != "<uuid?>" {
+		t.Errorf("unseen label %s", l)
+	}
+}
+
+func TestTimestamps(t *testing.T) {
+	now := time.Now().UTC()
+	norm := NewNorm(now.Add(-time.Minute), 2*time.Minute)
+	f := func(t time.Time, layout string) string { return `{"at":"` + t.Format(layout) + `"}` }
+	ms := "2006-01-02T15:04:05.000Z07:00"
+	if d := compareStrings(t, norm, f(now, ms), f(now.Add(30*time.Second), ms)); len(d) != 0 {
+		t.Errorf("fresh times 30 s apart: %v", d)
+	}
+	if d := compareStrings(t, norm, f(now, ms), f(now.Add(10*time.Minute), ms)); len(d) != 1 {
+		t.Errorf("fresh times 10 min apart: %v", d)
+	}
+	if d := compareStrings(t, norm, f(now, ms), f(now, time.RFC3339Nano)); len(d) != 1 || !strings.Contains(d[0].Note, "format") {
+		t.Errorf("formats differ: %v", d)
+	}
+	old := now.AddDate(-1, 0, 0)
+	if d := compareStrings(t, norm, f(old, ms), f(old.Add(time.Second), ms)); len(d) != 1 {
+		t.Errorf("old times must be exact: %v", d)
+	}
+	if d := compareStrings(t, norm, f(now, ms), `{"at":null}`); len(d) != 1 {
+		t.Errorf("time vs null: %v", d)
+	}
+}
+
+func TestOpaqueValues(t *testing.T) {
+	norm := NewNorm(time.Now(), time.Minute)
+	tok := func(c string) string { return "iwc_" + strings.Repeat(c, 43) }
+	if d := compareStrings(t, norm, `{"data":{"token":"`+tok("a")+`"}}`, `{"data":{"token":"`+tok("b")+`"}}`); len(d) != 0 {
+		t.Errorf("tokens: %v", d)
+	}
+	if d := compareStrings(t, norm, `{"data":{"token":"`+tok("a")+`"}}`, `{"data":{"token":null}}`); len(d) != 1 {
+		t.Errorf("token vs null: %v", d)
+	}
+	if d := compareStrings(t, norm, `{"data":{"code":"ABCD1234"}}`, `{"data":{"code":"ZZZZ9999"}}`); len(d) != 0 {
+		t.Errorf("pairing codes: %v", d)
+	}
+	if d := compareStrings(t, norm, `{"error":{"code":"not_found"}}`, `{"error":{"code":"conflict"}}`); len(d) != 1 {
+		t.Errorf("error codes are not opaque: %v", d)
+	}
+}
+
+func TestHeaders(t *testing.T) {
+	norm := NewNorm(time.Now().Add(-time.Minute), 2*time.Minute)
+	exp := func(d time.Duration) string { return time.Now().Add(d).UTC().Format(http.TimeFormat) }
+	k := http.Header{
+		"Content-Type": {"application/json"}, "X-Frame-Options": {"DENY"}, "Date": {"x"},
+		"Set-Cookie": {"iw_client=iwc_" + strings.Repeat("a", 43) + "; Path=/api; Max-Age=34560000; Expires=" + exp(0) + "; Secure; HttpOnly; SameSite=Strict"},
+	}
+	g := http.Header{
+		"Content-Type": {"application/json"}, "X-Frame-Options": {"DENY"}, "Date": {"y"}, "X-Node": {"n"},
+		"Set-Cookie": {"iw_client=iwc_" + strings.Repeat("b", 43) + "; Path=/api; Max-Age=34560000; Expires=" + exp(time.Second) + "; Secure; HttpOnly; SameSite=Strict"},
+	}
+	if d := CompareHeaders(norm, k, g); len(d) != 0 {
+		t.Errorf("equal headers: %v", d)
+	}
+	g.Set("Content-Type", "application/json;charset=UTF-8")
+	g.Del("X-Frame-Options")
+	g.Set("Set-Cookie", "iw_client=x; Path=/; Secure; HttpOnly; SameSite=Strict")
+	got := classes(CompareHeaders(norm, k, g))
+	for _, want := range []string{"header@Content-Type", "header@X-Frame-Options", "header@Set-Cookie iw_client value",
+		"header@Set-Cookie iw_client path", "header@Set-Cookie iw_client max-age", "header@Set-Cookie iw_client expires"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no %s in %s", want, got)
+		}
+	}
+}
+
+func TestSubstitute(t *testing.T) {
+	var missing []string
+	got := substitute(map[string]string{"id": "42", "a.b": "x"}, "/api/{{id}}/{{a.b}}/{{nope}}", func(n string) { missing = append(missing, n) })
+	if got != "/api/42/x/{{nope}}" || len(missing) != 1 || missing[0] != "nope" {
+		t.Errorf("got %s, missing %v", got, missing)
+	}
+}
+
+func TestCoverageMatchesTheMostLiteralTemplate(t *testing.T) {
+	doc := `{"paths":{
+		"/api/users/{isu}":{"get":{"parameters":[{"name":"isu","in":"path","schema":{"type":"integer","format":"int32"}}]}},
+		"/api/users/me/data":{"get":{}},
+		"/api/users/{isu}/friends":{"get":{}},
+		"/api/links/{id}":{"put":{"requestBody":{}},"delete":{}}}}`
+	c, err := ParseCoverage([]byte(doc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := map[string]string{
+		"GET /api/users/me/data":   "GET /api/users/me/data",
+		"GET /api/users/5":         "GET /api/users/{isu}",
+		"GET /api/users/5/friends": "GET /api/users/{isu}/friends",
+		"PUT /api/links/x":         "PUT /api/links/{id}",
+		"POST /api/links/x":        "POST /api/links/x",
+		"GET /api/users/":          "GET /api/users/",
+	}
+	for req, want := range cases {
+		m, p, _ := strings.Cut(req, " ")
+		if got := c.Match(m, p); got != want {
+			t.Errorf("%s -> %s, want %s", req, got, want)
+		}
+	}
+	s := c.Summary()
+	if s.Operations != 5 || s.Covered != 4 || len(s.Untouched) != 1 || s.Untouched[0] != "DELETE /api/links/{id}" {
+		t.Errorf("summary %+v", s)
+	}
+	for _, info := range c.Infos() {
+		if info.Template == "/api/users/{isu}" && info.PathParams["isu"] != [2]string{"integer", "int32"} {
+			t.Errorf("params %v", info.PathParams)
+		}
+		if info.Template == "/api/links/{id}" && info.Method == "PUT" && !info.HasBody {
+			t.Error("PUT /api/links/{id} has a body")
+		}
+	}
+}
+
+func TestKnownDifferencesMatch(t *testing.T) {
+	k := Known{ID: "probe", Class: ClassStatus, Op: "GET /api/health", Kotlin: "401", Reason: "r"}
+	if !k.matches("app/version", "GET /api/health", &Diff{Class: ClassStatus, Kotlin: "401", Go: "200"}) {
+		t.Error("should match")
+	}
+	if k.matches("app/version", "GET /api/ready", &Diff{Class: ClassStatus, Kotlin: "401", Go: "200"}) {
+		t.Error("other op matched")
+	}
+	if !glob("Set-Cookie *", "Set-Cookie iw_client path") || glob("a*", "ba") {
+		t.Error("glob")
+	}
+}
+
+func TestPathMatch(t *testing.T) {
+	if !pathMatch("data.*.id", "data.x.id") || pathMatch("data.*.id", "data.x.y.id") || !pathMatch("**.token", "data.a.token") {
+		t.Error("pathMatch")
+	}
+}
+
+func TestPercentile(t *testing.T) {
+	v := []float64{5, 1, 4, 2, 3}
+	if pct(v, 50) != 3 || pct(v, 99) != 5 || pct(v, 1) != 1 {
+		t.Errorf("pct: %v %v %v", pct(v, 50), pct(v, 99), pct(v, 1))
+	}
+}
