@@ -323,7 +323,7 @@ func (r *Runner) fakeCalls(after int64) ([]fake.Call, error) {
 }
 
 // outbound records the calls each side made to the outside world while the step ran. The key set fetches of the
-// realm are left out: when each backend refreshes its cache is its own business.
+// realm and the FCM token exchanges are left out: when each backend refreshes its cache is its own business.
 func (r *Runner) outbound(rec *StepRecord) {
 	calls, err := r.fakeCalls(r.fakeSeq)
 	if err != nil {
@@ -341,7 +341,8 @@ func (r *Runner) outbound(rec *StepRecord) {
 			continue
 		}
 		r.report.Outbound = append(r.report.Outbound, OutboundRecord{Step: rec.Scenario + " #" + fmt.Sprint(rec.N), Call: c})
-		if c.Answer == "realm" {
+		// The FCM access token, like the realm's key set, is fetched when each side's cache wants it.
+		if c.Answer == "realm" || c.Host == "oauth2.googleapis.com" {
 			continue
 		}
 		rec.Side[side].Outbound = append(rec.Side[side].Outbound, line)
