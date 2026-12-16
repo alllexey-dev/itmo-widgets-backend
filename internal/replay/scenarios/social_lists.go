@@ -19,12 +19,16 @@ const (
 	isuCliUser = 320171
 
 	isuAdmViewer = 320181
+
+	isuEdgeUser = 320191
+	isuEdgePeer = 320192
 )
 
 func init() {
 	replay.Register(
 		replay.Scenario{Name: "social/list-order", Run: socialListOrder},
 		replay.Scenario{Name: "social/sign-in-clients", Run: socialSignInClients},
+		replay.Scenario{Name: "social/edges", Run: socialEdges},
 		replay.Scenario{Name: "social/z-admin-views", Run: socialAdminViews},
 	)
 }
@@ -132,4 +136,79 @@ func socialAdminViews(s *replay.S) {
 	s.Step("dashboard", replay.Req{Method: "GET", Path: "/api/admin/dashboard", Auth: b, Want: 200})
 	s.Step("a user with friends and requests", replay.Req{Method: "GET", Path: fmt.Sprintf("/api/admin/users/%d", isuOrdHub), Auth: b})
 	s.Step("users of the social range", replay.Req{Method: "GET", Path: "/api/admin/users?query=3201&size=50", Auth: b, Want: 200})
+}
+
+// socialEdges: the request shapes a client could send in the users and social routes and the two backends parse
+// themselves: ISUs in paths, lookup bodies, privacy bodies, ID token claims of odd types.
+func socialEdges(s *replay.S) {
+	u, peer := s.User(isuEdgeUser), s.User(isuEdgePeer)
+	u.Enroll()
+	peer.Enroll()
+	b := u.Bearer()
+	for _, p := range []string{"0320192", "+320192", "%20320192", "320192%20", "320192.0", "3.2e5", "0x4E520", "-0", "00"} {
+		s.Step("profile path "+p, replay.Req{Method: "GET", Path: "/api/users/" + p, Auth: b, Op: "GET /api/users/{isu}"})
+	}
+	s.Step("friends path with a plus", replay.Req{Method: "GET", Path: "/api/users/+320192/friends", Auth: b, Op: "GET /api/users/{isu}/friends"})
+	s.Step("request path with leading zero", replay.Req{Method: "POST", Path: "/api/friends/0320192/request", Auth: b, Op: "POST /api/friends/{isu}/request"})
+	s.Step("cancel path with a plus", replay.Req{Method: "POST", Path: "/api/friends/+320192/cancel", Auth: b, Op: "POST /api/friends/{isu}/cancel"})
+	s.Step("request max int", replay.Req{Method: "POST", Path: "/api/friends/2147483647/request", Auth: b})
+	s.Step("request past max int", replay.Req{Method: "POST", Path: "/api/friends/2147483648/request", Auth: b})
+
+	for _, body := range []string{
+		`{"isus":["320192"]}`, `{"isus":[null]}`, `{"isus":null}`, `{}`, `{"isus":[[320192]]}`, `{"isus":[320192.0]}`,
+		`{"isus":[-1]}`, `{"isus":[2147483648]}`, `{"isus":[true]}`, `{"isus":[320192],"more":1}`, `[320192]`, `{"isus":"320192"}`,
+		`{"isus":[320192,320191,320192,320191]}`, `{"isus":[1e3]}`, ``,
+	} {
+		s.Step("lookup "+body, replay.Req{Method: "POST", Path: "/api/users/lookup", Auth: b, Body: body})
+	}
+	fifty := make([]int, 50)
+	for i := range fifty {
+		fifty[i] = isuEdgePeer
+	}
+	s.Step("lookup, 50 of the same", replay.Req{Method: "POST", Path: "/api/users/lookup", Auth: b, Want: 200, JSON: map[string]any{"isus": fifty}})
+
+	for _, body := range []string{
+		`{"scheduleVisibility":"ALL","sportVisibility":"ALL","friendsVisibility":"ALL","birthdayVisibility":1}`,
+		`{"scheduleVisibility":"ALL","sportVisibility":"ALL","friendsVisibility":"ALL","birthdayVisibility":""}`,
+		`{"scheduleVisibility":" ALL","sportVisibility":"ALL","friendsVisibility":"ALL"}`,
+		`{"scheduleVisibility":["ALL"],"sportVisibility":"ALL","friendsVisibility":"ALL"}`,
+		`{"scheduleVisibility":"ALL","sportVisibility":"ALL","friendsVisibility":"ALL","scheduleVisibility":"NOBODY"}`,
+		`{"scheduleVisibility":"ALL","sportVisibility":"ALL","friendsVisibility":"ALL"} trailing`,
+	} {
+		s.Step("privacy "+body, replay.Req{Method: "PUT", Path: "/api/users/me/privacy", Auth: b, Body: body})
+	}
+	s.Step("privacy after the odd bodies", replay.Req{Method: "GET", Path: "/api/users/me/privacy", Auth: b, Want: 200})
+
+	claims := []struct {
+		label string
+		edit  func(c map[string]any)
+	}{
+		{"birthdate with a time", func(c map[string]any) { c["birthdate"] = "2004-05-06T00:00:00Z" }},
+		{"birthdate without zeros", func(c map[string]any) { c["birthdate"] = "2004-5-6" }},
+		{"birthdate with spaces", func(c map[string]any) { c["birthdate"] = " 2004-05-06 " }},
+		{"birthdate 31 April", func(c map[string]any) { c["birthdate"] = "2004-04-31" }},
+		{"birthdate 29 February of 2003", func(c map[string]any) { c["birthdate"] = "2003-02-29" }},
+		{"name parts as numbers", func(c map[string]any) { c["family_name"] = 5; c["given_name"] = true }},
+		{"name parts null", func(c map[string]any) { c["family_name"] = nil; c["given_name"] = nil; c["name"] = nil }},
+		{"picture null", func(c map[string]any) { c["picture"] = nil }},
+		{"email null and gender null", func(c map[string]any) { c["email"] = nil; c["gender"] = nil }},
+		{"a long family name", func(c map[string]any) {
+			c["family_name"] = "Оченьдлиннаяфамилиякотораятянетсяинетянетсядальшеиещёдальшеидажеещёнемногодальшечемнадо"
+		}},
+		{"groups as an object", func(c map[string]any) { c["groups"] = map[string]any{"name": "R3999"} }},
+		{"groups with a string course", func(c map[string]any) {
+			c["groups"] = []any{map[string]any{"name": "R3998", "course": "3"}}
+		}},
+		{"groups with a null name", func(c map[string]any) {
+			c["groups"] = []any{map[string]any{"name": nil, "course": 3}, map[string]any{"name": "R3997", "course": 3}}
+		}},
+		{"groups with an empty name", func(c map[string]any) { c["groups"] = []any{map[string]any{"name": "", "course": 1}} }},
+		{"back to the original", nil},
+	}
+	for _, cl := range claims {
+		s.Step("id-token: "+cl.label, replay.Req{Method: "PUT", Path: "/api/users/me/id-token", Auth: b,
+			JSON: map[string]any{"idToken": u.IDToken(cl.edit)}})
+		s.Step(cl.label+": data", replay.Req{Method: "GET", Path: "/api/users/me/data", Auth: b, Want: 200})
+	}
+	s.Step("the peer's view", replay.Req{Method: "GET", Path: fmt.Sprintf("/api/users/%d", isuEdgeUser), Auth: peer.Bearer(), Want: 200})
 }
