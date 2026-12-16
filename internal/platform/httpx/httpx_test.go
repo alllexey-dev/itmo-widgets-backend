@@ -157,6 +157,10 @@ func TestReadJSON(t *testing.T) {
 	expect(t, "no content type", call(r, "POST", "/api/notes", "", `{"text":"hi"}`), 415, notHandled)
 	expect(t, "other content type", call(r, "POST", "/api/notes", "text/plain", `{"text":"hi"}`), 415, notHandled)
 	expect(t, "other content type without a body", call(r, "POST", "/api/notes", "text/plain", ""), 415, notHandled)
+	expect(t, "a byte order mark", call(r, "POST", "/api/notes", "application/json", "\xef\xbb\xbf{\"text\":\"hi\"}"), 202, ok)
+	expect(t, "only a byte order mark", call(r, "POST", "/api/notes", "application/json", "\xef\xbb\xbf"), 400, badBody)
+	expect(t, "invalid UTF-8 in a string", call(r, "POST", "/api/notes", "application/json", "{\"text\":\"h\xffi\"}"), 400, badBody)
+	expect(t, "invalid UTF-8 in an ignored key", call(r, "POST", "/api/notes", "application/json", "{\"text\":\"hi\",\"x\":\"\xfe\"}"), 400, badBody)
 }
 
 type observed struct {
