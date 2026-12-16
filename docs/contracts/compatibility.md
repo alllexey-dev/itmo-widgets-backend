@@ -16,9 +16,13 @@ update.
 ## Generated OpenAPI document
 
 [`docs/openapi.json`](../openapi.json) describes every route and its
-`ApiResponse` payload, tagged by feature. It is generated: springdoc, on the
-test classpath only, reads the controllers in `OpenApiSnapshotTest`, which fails
-when the file differs from the code. Regenerate it with
+`ApiResponse` payload, tagged by feature. It is generated from the frozen
+Kotlin reference (`src/main/kotlin`): springdoc, on the test classpath only,
+reads the Kotlin controllers in `OpenApiSnapshotTest`, which still runs in CI on
+pull requests and fails when the file differs from that code. The Go route-set
+test (`TestRouteSet`, `internal/app/routes_test.go`) fails when a route the Go
+modules register is not an operation of the file, or an operation is not
+registered. Regenerate it with
 `./gradlew test --rerun --tests '*OpenApiSnapshotTest' -Popenapi.record=true` after a route or wire-type change and after every
 rebase; never edit or merge it by hand. A changed file is a contract change:
 the pull request says `Contract change: openapi`, and the change follows the
@@ -30,7 +34,7 @@ The document describes the wire, not only the Kotlin types:
   `SportQueueEntry` and `SportQueue` on `type` (`free`, `auto`),
   `ModerationCaseTarget` on `targetType` (`SUBJECT_RESOURCE`, `TEACHER_REVIEW`).
   Each subtype lists every property itself, the discriminator included. Main
-  code carries only `@Schema` annotations for this, compiled against
+  code of the Kotlin reference carries only `@Schema` annotations for this, compiled against
   `swagger-annotations-jakarta` and absent at runtime; the sport types keep
   `type` as a plain property, without `@JsonTypeInfo`.
 - A schema reached from a response lists every property in `required`:
@@ -88,7 +92,7 @@ them as retired.
 
 - The envelope `ApiResponse{success, data, error{message, code}}` and its `code`
   strings.
-- The sport queue `type` property (`free`, `auto`) without `@JsonTypeInfo`, the
+- The sport queue `type` property (`free`, `auto`) as a plain field, the
   `QueueEntryStatus` constant names (also database values), and the `entries`
   default of `UserSportBookingsResponse`.
 - The request field `fcmToken`; the FCM keys `data` (`{type, payload}`, nulls
@@ -112,17 +116,17 @@ errors apart only by the HTTP status and `restricted`.
 |---|---|---|
 | `invalid_request` | 400 | Unreadable body, malformed path or query parameter, unknown enum name; another framework 4xx keeps its own status; 413 for a declared body over 2 MiB, before authentication (a chunked body is cut at 2 MiB and is unreadable, 400) |
 | `invalid_request_data` | 400 | A readable value breaks a documented rule |
-| `validation_error` | 400 | Bean validation rejected a request field |
+| `validation_error` | 400 | Validation rejected a request field; no route answers it today |
 | `unauthorized` | 401 | Missing or invalid credentials (see [status codes](#status-codes)) |
 | `reauth_required` | 401 | A web connection approved too long ago for `/api/admin/**` and `/api/moderation/**` ([connections](connections.md#fresh-approval-for-admin-routes)) |
 | `invalid_client` | 401 | A confidential client app's assertion is missing or does not hold ([connections](connections.md#confidential-clients)) |
 | `permission_denied` | 403 | Privacy, ownership or role denies the caller |
-| `access_denied` | 403 | Spring Security denied the call |
+| `access_denied` | 403 | The security chain denied the call |
 | `restricted` | 403 | A moderation restriction blocks the action |
 | `csrf` | 403 | A cookie request other than `GET`/`HEAD` without `X-Web-Request: 1` ([connections](connections.md#connection-tokens)) |
 | `client_session` | 403 | An ITMO.ID token of a connected client's own session ([connections](connections.md#the-client_session-rule)) |
 | `not_enrolled` | 403 | An ITMO.ID token of a user who has not turned the services on ([connections](connections.md#enrollment)) |
-| `recent_sign_in_required` | 403 | `DELETE /api/users/me` without a sign-in within `itmowidgets.account.recent-auth` ([privacy](privacy.md#account-deletion)) |
+| `recent_sign_in_required` | 403 | `DELETE /api/users/me` without a sign-in within `ACCOUNT_RECENT_AUTH` ([privacy](privacy.md#account-deletion)) |
 | `not_found` | 404 | Missing resource or route |
 | `business_rule_violation` | 409 | The request conflicts with a business rule |
 | `conflict` | 409 | The resource already exists |
@@ -144,7 +148,7 @@ errors apart only by the HTTP status and `restricted`.
 - A request to a protected route without valid credentials (no bearer, an
   invalid or expired bearer, no or a revoked connection token) is anonymous and gets
   401 `unauthorized` with `WWW-Authenticate: Bearer` from the security filter
-  chain, before any controller runs (golden fixture `errors/unauthorized.json`).
+  chain, before any handler runs (golden fixture `errors/unauthorized.json`).
   Released Android maps 401 to its "unauthorized" error and has no automatic
   action on it (no sign-out, no retry change); Web treats it as a lost session.
 - Before Backend 1.8.0 the same request got 403 with an empty body.

@@ -11,9 +11,9 @@ after commit, and a process crash between commit and send can lose one message.
 Two string keys, three on a sport queue push:
 
 - `data` — the JSON envelope `{ "type": "<TYPE>", "payload": { ... } }`
-  (`FcmTypedWrapper`), written by a copy of Spring's `ObjectMapper` that omits
+  (`wire.FcmTypedWrapper`), written by `jsonx.MarshalOmitNull`, which omits
   `null` fields (HTTP responses still write them); date-times are ISO-8601 with
-  offset, and `FcmPayload.getType()` stays out of the payload;
+  offset, and the payload's type stays out of the payload;
 - `recipient_isu` — the ISU of the account the message is for. Android drops a
   message whose recipient is not the signed-in user;
 - `attempt`: only on `SPORT_FREE_SIGN_LESSONS_PAYLOAD` and
@@ -40,15 +40,13 @@ unknown events.
 
 ## Transport
 
-firebase-admin sends over the JDK transport (`NetHttpTransport`, set in
-`FirebaseConfig`). Its default `ApacheHttp2Transport` runs on the Apache
-HttpClient 5 that Spring Boot manages, which since 5.6 decompresses FCM's gzip
-answer itself; `google-http-client` then fails to decompress it again
-(`Not in GZIP format`) and no push is sent. `FirebaseTransportTest` checks both.
+The Go Firebase Admin SDK (`firebase.google.com/go/v4/messaging`) sends with
+its own transport (`internal/feature/push/sender.go`); the gzip workaround of
+the Kotlin reference's JDK transport is not needed.
 
 ## Android delivery options
 
-`PushMessageFactory` builds the firebase-admin message for each device. Every
+The push module (`internal/feature/push/messages.go`) builds the Firebase Admin SDK message for each device. Every
 Android message is data-only: no `notification` block at the top level or in
 `android`, because 2.0.1 would display it itself and 2.1/2.2 would not receive
 it in `onMessageReceived` in the background. Each Android message carries
@@ -87,7 +85,7 @@ top-level `notification`; FCM passes `data`, `recipient_isu` and a sport push's
 | `aps.alert` | `title-loc-key`, `loc-key` and `loc-args`, no title or body copy |
 
 Each key is a frozen key of the app's string catalog
-(`scripts/strings-frozen-keys.txt` in ITMO.Widgets, `PushLocKeys` here), so iOS
+(`scripts/strings-frozen-keys.txt` in ITMO.Widgets, `wire.PushLocKeys*` here), so iOS
 renders the Russian text from its own `Localizable`:
 
 | Type | `title-loc-key` | `loc-key` | `loc-args` |
@@ -114,28 +112,28 @@ the built `Message`.
 
 ## Delivery
 
-- `DeviceService.sendDataMessageToUser` loads immutable device targets and calls
+- The push module's `SendData` (`internal/feature/push/service.go`) loads immutable device targets and calls
   FCM with no database transaction open. An `UNREGISTERED` device is removed only
   when its id and token still match, so cleanup cannot delete a replacement.
-- Sport: `SportNotificationDeliveryService` rechecks that the reserved attempt is
+- Sport: the sport queue module (`internal/feature/sport/queue/notify.go`) rechecks that the reserved attempt is
   still current before sending; see [sport automation](sport-automation.md).
   When the owner's [self-hosted agent](connections.md#who-books-a-sport-place) was live
   for `sport` at the reservation, the attempt goes to its event log instead and
   the devices get no sport push. The push carries the attempt's key in `attempt`.
 - Friendships also go to the event log of an agent live for `friends:read`,
   next to the push.
-- Friendships: `FriendService` returns intents; `UserProfileService.act`
-  registers them in `afterCommit` and hands them to a bounded executor
-  (`friendshipNotificationExecutor`, never the request thread).
-  `FriendshipNotificationPayloadService` builds the payload in a short read
-  transaction and drops it when the relationship no longer matches the event;
-  `FriendshipNotificationService` sends outside any transaction. Rollbacks never
-  enqueue; failures only log the exception class.
+- Friendships: the social module returns notices; the users module's profile
+  action hands them, after the commit, to a goroutine of their own (never the
+  request's), bounded by 10 seconds, so the answer does not wait for FCM. The
+  social notifier (`internal/feature/social/notifier.go`) builds the payload in
+  a short read transaction and drops it when the relationship no longer matches
+  the event, and sends outside any transaction. Rollbacks never send; failures
+  only log the error type.
 
 ## Moderation notices
 
 The author of a subject link or a teacher review learns the outcome of a moderation decision on it: Backend writes a
-`moderation_notices` row in the decision's transaction (`ModerationService`), the app's bell lists the notices and a
+`moderation_notices` row in the decision's transaction (`internal/feature/moderation`), the app's bell lists the notices and a
 push tells of each one.
 
 | Decision | `ModerationOutcome` |
@@ -150,9 +148,9 @@ Nothing is told for an `APPROVE` that keeps an approved revision (a report case)
 content. Only `REJECTED` carries `note`, the moderator's note the author also sees as `reviewNote`; the notes of other
 decisions are for moderators and the ISU check's note is technical.
 
-A moderator's decision is due when its revert window has passed (`itmowidgets.moderation.revert-window`, 10
-minutes) plus one minute; a revert deletes the row first, so a reverted decision is never told. The ISU check's
-approval cannot be reverted and is due at once. `ModerationNoticeService` checks every minute for due notices, marks
+A moderator's decision is due when its revert window has passed (10 minutes, a fixed value in
+`internal/platform/config`) plus one minute; a revert deletes the row first, so a reverted decision is never told. The ISU check's
+approval cannot be reverted and is due at once. The moderation module's notice job checks every minute for due notices, marks
 them sent in a short transaction (`FOR UPDATE SKIP LOCKED`) and pushes them outside it, at most 100 at a time; a
 notice due more than 3 days ago is marked without a push. A notice whose link or review was deleted is neither pushed
 nor listed. Rows go 30 days after they became due and with the account

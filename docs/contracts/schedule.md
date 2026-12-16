@@ -64,8 +64,7 @@ server may not, whatever its scopes ([connected clients](connections.md#scopes))
 
 ## Tests
 
-`ScheduleControllerSecurityTest` (anonymous denial and audiences),
-`LessonSyncConcurrencyTest` (overlapping uploads on PostgreSQL),
-`LessonContextServiceTest` (friends on a lesson and of a day),
-`FriendsOnDayPersistenceTest` (friends of a day on PostgreSQL: filters, order,
-the Moscow default day, a statement count independent of the friend count).
+In `internal/feature/schedule`: `http_test.go` (anonymous denial and
+audiences), `sync_test.go` (overlapping uploads on PostgreSQL),
+`context_test.go` (friends on a lesson and of a day on PostgreSQL: filters,
+order, the Moscow default day, a read count independent of the friend count).
