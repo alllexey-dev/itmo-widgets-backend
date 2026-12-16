@@ -43,6 +43,11 @@ func wireLinks(a *App) module.Module {
 	provide[ports.FlowLinkIsuQueue](a, m.IsuQueue())
 	provide[ports.SharedLinks](a, m.Shared())
 	provide[ports.LinksAdmin](a, m.Admin())
+	// Moderation acts on subject links through its target registry; with moderation off there is nobody to register
+	// with.
+	if r := provided[ports.ModerationTargetRegistry](a); r != nil {
+		r.Register(m.Target())
+	}
 	return m
 }
 
