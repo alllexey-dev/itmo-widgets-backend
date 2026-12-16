@@ -96,6 +96,9 @@ func (m *Module) AuthFailures() ports.MyItmoAuthFailures { return m.store }
 // Store is the service credential store.
 func (m *Module) Store() ports.CredentialStore { return m.store }
 
+// Rotation is the guarded use of a credential that its service may rotate (the ISU login).
+func (m *Module) Rotation() ports.CredentialRotation { return m.store }
+
 // Admin is the admin side of the service credentials.
 func (m *Module) Admin() ports.CredentialsAdmin { return m.admin }
 

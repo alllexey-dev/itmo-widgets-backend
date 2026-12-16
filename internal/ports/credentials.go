@@ -175,19 +175,22 @@ type CredentialStore interface {
 }
 
 // CredentialRotation uses a credential that the issuing service may rotate while it is used (the ISU cookie: a
-// login can bring a new KEYCLOAK_IDENTITY), under the row lock, so two instances that overlap during a failover never
-// log in with the same old value and store a stale one over a newer one (docs/go-rewrite/multi-node.md, "Leader
-// lease": credential rotation locks its row). Added by U9 (reviewsisu); credentials implements it next to
-// CredentialStore.
+// login can bring a new KEYCLOAK_IDENTITY), so two instances that overlap during a failover never log in with the
+// same old value at once and never store a stale value over a newer one (docs/go-rewrite/multi-node.md). The guard is
+// the one of the My ITMO refresh: a PostgreSQL session advisory lock keyed by the credential, on a connection of its
+// own, around the whole rotation, and a compare-and-set write; no transaction is open across the upstream call.
+// Implemented by credentials next to CredentialStore.
 //
-// Consumer: reviewsisu (IsuVerificationService.login). Own tx, whatever ctx carries.
+// Consumer: reviewsisu (IsuVerificationService.login). Own transactions, whatever ctx carries.
 type CredentialRotation interface {
-	// Rotate locks the row of credential (SELECT ... FOR UPDATE) in its own tx and reads it. Without a value it
-	// answers false and use is not called. Otherwise it calls use with the value and the state, with a context
-	// that carries no transaction (use does network I/O while the lock is held; it is bounded by its own timeouts).
-	// When use returns nil, the store records the renewal in the same tx exactly as RecordRenewal(credential,
-	// rotated, rotatedExpiresAt) does, and commits. When use returns an error, nothing is written, the lock is
-	// released and the error is returned as it is (the caller records the failure with RecordFailure).
+	// Rotate takes the rotation lock of credential (waiting for another holder, bounded) and reads the row. Without
+	// a value it answers false and use is not called. Otherwise it calls use with the value and the state, with a
+	// context that carries no transaction (use does network I/O while the lock is held; it is bounded by its own
+	// timeouts). When use returns nil, a short transaction records the renewal exactly as RecordRenewal(credential,
+	// rotated, rotatedExpiresAt) does, but only while the row still holds the value that was used: if it was
+	// replaced meanwhile (an admin replacement does not take the lock), the stored value wins and nothing is written.
+	// When use returns an error, nothing is written, the lock is released and the error is returned as it is (the
+	// caller records the failure with RecordFailure). use must not write the row itself.
 	Rotate(ctx context.Context, credential wire.ServiceCredential,
 		use func(ctx context.Context, value string, state ServiceCredentialState) (rotated *string, rotatedExpiresAt *time.Time, err error),
 	) (bool, error)

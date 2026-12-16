@@ -3,12 +3,10 @@ package credentials
 import (
 	"context"
 	"errors"
-	"fmt"
 	"sync"
 	"time"
 
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/clock"
-	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/db"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/wire"
 )
 
@@ -17,8 +15,6 @@ const (
 	clockSkew = 30 * time.Second
 	// notIssued stands for a token ITMO.ID has not issued yet for a seeded or replaced refresh token.
 	notIssued = "not-issued"
-	// refreshLockKey names the advisory lock of the My ITMO token rotation.
-	refreshLockKey = "service_credentials:MY_ITMO_REFRESH_TOKEN"
 	// refreshLockWait bounds the wait for another process's rotation: one ITMO.ID hop at most, plus slack.
 	refreshLockWait = connectTimeout + hopTimeout + 10*time.Second
 )
@@ -152,7 +148,7 @@ func (t *tokenManager) refreshObserved(ctx context.Context, rejected string) (st
 
 func (t *tokenManager) guardedRefresh(ctx context.Context, observed *string) (tokenSet, error) {
 	var out tokenSet
-	err := t.withRefreshLock(ctx, func() error {
+	err := withCredentialLock(ctx, t.store.db, wire.ServiceCredentialMyItmoRefreshToken, refreshLockWait, func() error {
 		current, err := t.required(ctx)
 		if err != nil {
 			return err
@@ -198,31 +194,4 @@ func (t *tokenManager) guardedRefresh(ctx context.Context, observed *string) (to
 		return nil
 	})
 	return out, err
-}
-
-// withRefreshLock runs fn holding the cross-process rotation lock: a session advisory lock on a connection of its
-// own, released (or the connection closed) before returning.
-func (t *tokenManager) withRefreshLock(ctx context.Context, fn func() error) error {
-	plain := db.NoTx(ctx)
-	waitCtx, cancel := context.WithTimeout(plain, refreshLockWait)
-	defer cancel()
-	conn, err := t.store.db.Pool().Acquire(waitCtx)
-	if err != nil {
-		return fmt.Errorf("credentials: refresh lock connection: %w", err)
-	}
-	if _, err := conn.Exec(waitCtx, `SELECT pg_advisory_lock(hashtextextended($1, 0))`, refreshLockKey); err != nil {
-		// A cancelled wait may leave the lock taken or the connection unusable: closing it settles both.
-		_ = conn.Conn().Close(context.WithoutCancel(ctx))
-		conn.Release()
-		return fmt.Errorf("credentials: refresh lock: %w", err)
-	}
-	defer func() {
-		var released bool
-		err := conn.QueryRow(context.WithoutCancel(ctx), `SELECT pg_advisory_unlock(hashtextextended($1, 0))`, refreshLockKey).Scan(&released)
-		if err != nil || !released {
-			_ = conn.Conn().Close(context.WithoutCancel(ctx))
-		}
-		conn.Release()
-	}()
-	return fn()
 }

@@ -10,14 +10,15 @@ import (
 // only place that binds this module's internal/ports providers to their consumers; only the credentials unit edits this
 // file.
 //
-// Provides My ITMO and the service credentials to sport, reviews and admin.
+// Provides My ITMO and the service credentials to sport, reviews and admin, and the guarded rotation to the ISU login.
 func wireCredentials(a *App) module.Module {
 	m := credentials.New(credentials.Deps{
 		DB:               a.db,
 		Clock:            a.clock,
 		Counters:         a.counters,
 		RefreshTokenSeed: a.cfg.MyItmo.RefreshToken,
-		// The listener (isu_verification) is built after this module, so it is looked up at each replacement.
+		// The listener (isu_verification) is built after this module, so it is looked up at each replacement; none
+		// bound means nobody to notify.
 		Listeners: func() []ports.CredentialReplacedListener {
 			if l := provided[ports.CredentialReplacedListener](a); l != nil {
 				return []ports.CredentialReplacedListener{l}
@@ -28,6 +29,7 @@ func wireCredentials(a *App) module.Module {
 	provide[ports.MyItmo](a, m.MyItmo())
 	provide[ports.MyItmoAuthFailures](a, m.AuthFailures())
 	provide[ports.CredentialStore](a, m.Store())
+	provide[ports.CredentialRotation](a, m.Rotation())
 	provide[ports.CredentialsAdmin](a, m.Admin())
 	return m
 }
