@@ -129,7 +129,9 @@ func (a *admin) SetAgentGranted(ctx context.Context, userID uuid.UUID, granted b
 	return changed, err
 }
 
-func (a *admin) Clients(ctx context.Context) ([]ports.ConnectionClient, error) { return a.registry.all(ctx) }
+func (a *admin) Clients(ctx context.Context) ([]ports.ConnectionClient, error) {
+	return a.registry.all(ctx)
+}
 
 func (a *admin) Client(ctx context.Context, id string) (*ports.ConnectionClient, error) {
 	return a.registry.find(ctx, id)

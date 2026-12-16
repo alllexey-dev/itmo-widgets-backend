@@ -154,13 +154,18 @@ func TestRealModules(t *testing.T) {
 	if len(wirings) != len(want) {
 		t.Fatalf("%d wirings", len(wirings))
 	}
-	// The platform's own jobs, both in every process.
+	// The platform's own jobs, both in every process, next to the jobs of the modules.
+	platform := map[string]bool{"metrics.flush": true, "auth.azp-counts": true}
+	found := 0
 	for _, j := range a.Jobs() {
-		if j.Scope != sched.Local {
-			t.Fatalf("job %s is %s", j.Name, j.Scope)
+		if platform[j.Name] {
+			found++
+			if j.Scope != sched.Local {
+				t.Fatalf("job %s is %s", j.Name, j.Scope)
+			}
 		}
 	}
-	if got := jobNames(a); !slices.Equal(got, []string{"metrics.flush", "auth.azp-counts"}) {
-		t.Fatalf("jobs %v", got)
+	if found != len(platform) {
+		t.Fatalf("jobs %v", jobNames(a))
 	}
 }
