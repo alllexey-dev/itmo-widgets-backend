@@ -278,6 +278,8 @@ case $cmd in
   rebuild-fake) require_stand; dc build fake && dc up -d --force-recreate fake fwd ;;
   rebuild-go)
     require_stand
+    # Without the key files the bind mounts would create directories in their place.
+    (cd "$root" && go run ./cmd/replay keys -dir "$state")
     dc --profile backends build go && dc --profile backends up -d --force-recreate go
     wait_http "http://127.0.0.1:$(var REPLAY_PORT_GO)/api/health" 120 || { dc logs --tail 50 go; die "Go is not up"; }
     ;;
