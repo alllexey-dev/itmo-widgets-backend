@@ -17,12 +17,15 @@ const (
 	isuOrdP5  = 320166
 
 	isuCliUser = 320171
+
+	isuAdmViewer = 320181
 )
 
 func init() {
 	replay.Register(
 		replay.Scenario{Name: "social/list-order", Run: socialListOrder},
 		replay.Scenario{Name: "social/sign-in-clients", Run: socialSignInClients},
+		replay.Scenario{Name: "social/z-admin-views", Run: socialAdminViews},
 	)
 }
 
@@ -113,4 +116,20 @@ func socialSignInClients(s *replay.S) {
 	s.Step("devices with the installs", replay.Req{Method: "GET", Path: "/api/users/me/devices", Auth: b, Want: 200})
 	s.Step("data after the uploads", replay.Req{Method: "GET", Path: "/api/users/me/data", Auth: b, Want: 200,
 		Header: map[string]string{"X-Client": install1, "X-App-Version": "2.3.9 (239); android; github"}})
+}
+
+// socialAdminViews reads what the admin pages make of the friendships, active weeks and sign-ins the other social
+// scenarios left (it runs last of them by name; run alone, it sees only its own). The friend usage and audience
+// counters are compared as the admin sees them.
+func socialAdminViews(s *replay.S) {
+	admin := s.User(isuAdmViewer)
+	admin.Enroll()
+	admin.GrantRole("ADMIN")
+	b := admin.Bearer()
+	s.Step("friends graph", replay.Req{Method: "GET", Path: "/api/admin/friends/graph", Auth: b, Want: 200})
+	s.Step("feature use today", replay.Req{Method: "GET", Path: "/api/admin/stats/features", Auth: b, Want: 200})
+	s.Step("audience today", replay.Req{Method: "GET", Path: "/api/admin/stats/audience", Auth: b, Want: 200})
+	s.Step("dashboard", replay.Req{Method: "GET", Path: "/api/admin/dashboard", Auth: b, Want: 200})
+	s.Step("a user with friends and requests", replay.Req{Method: "GET", Path: fmt.Sprintf("/api/admin/users/%d", isuOrdHub), Auth: b})
+	s.Step("users of the social range", replay.Req{Method: "GET", Path: "/api/admin/users?query=3201&size=50", Auth: b, Want: 200})
 }
