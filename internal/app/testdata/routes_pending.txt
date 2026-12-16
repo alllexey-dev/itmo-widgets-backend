@@ -43,12 +43,4 @@ GET /api/admin/users/{isu}
 PUT /api/admin/users/{isu}/agent-access
 DELETE /api/admin/users/{isu}/roles/{role}
 PUT /api/admin/users/{isu}/roles/{role}
-DELETE /api/links/{id}
-PUT /api/links/{id}
-POST /api/links/{id}/report
-GET /api/links/{id}/sheet-rule
-POST /api/links/{id}/sheet-rule
-PUT /api/links/{id}/vote
-GET /api/subjects/{subjectId}/links
-PUT /api/subjects/{subjectId}/links/pin
 DELETE /api/users/me
