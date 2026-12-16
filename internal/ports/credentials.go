@@ -172,6 +172,25 @@ type CredentialStore interface {
 		summary string) error
 }
 
+// CredentialRotation uses a credential that the issuing service may rotate while it is used (the ISU cookie: a
+// login can bring a new KEYCLOAK_IDENTITY), under the row lock, so two instances that overlap during a failover never
+// log in with the same old value and store a stale one over a newer one (docs/go-rewrite/multi-node.md, "Leader
+// lease": credential rotation locks its row). Added by U9 (reviewsisu); credentials implements it next to
+// CredentialStore.
+//
+// Consumer: reviewsisu (IsuVerificationService.login). Own tx, whatever ctx carries.
+type CredentialRotation interface {
+	// Rotate locks the row of credential (SELECT ... FOR UPDATE) in its own tx and reads it. Without a value it
+	// answers false and use is not called. Otherwise it calls use with the value and the state, with a context
+	// that carries no transaction (use does network I/O while the lock is held; it is bounded by its own timeouts).
+	// When use returns nil, the store records the renewal in the same tx exactly as RecordRenewal(credential,
+	// rotated, rotatedExpiresAt) does, and commits. When use returns an error, nothing is written, the lock is
+	// released and the error is returned as it is (the caller records the failure with RecordFailure).
+	Rotate(ctx context.Context, credential wire.ServiceCredential,
+		use func(ctx context.Context, value string, state ServiceCredentialState) (rotated *string, rotatedExpiresAt *time.Time, err error),
+	) (bool, error)
+}
+
 // CredentialReplacedListener hears that an admin replaced a credential's value. Credentials calls every bound
 // listener after the replacement commits (Kotlin Spring event ServiceCredentialReplaced, handled by
 // @TransactionalEventListener(AFTER_COMMIT)).
