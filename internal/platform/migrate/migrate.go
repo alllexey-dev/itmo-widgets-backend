@@ -7,7 +7,8 @@
 //   - validate on migrate: a changed checksum or description, a failed row, an applied script that is missing here
 //     and a pending script below the highest applied version all refuse to migrate;
 //   - applied versions above the highest script known here are ignored (an older image on a newer schema);
-//   - no baseline, no clean, no out-of-order, no repeatable scripts, no placeholders;
+//   - no baseline (a public schema with objects but no history table refuses to migrate), no clean, no
+//     out-of-order, no repeatable scripts, no placeholders;
 //   - each script runs in its own transaction together with its history row.
 package migrate
 
@@ -223,6 +224,9 @@ func (r *Runner) Migrate(ctx context.Context, pool *pgxpool.Pool) (int, error) {
 	defer func() {
 		_, _ = conn.Exec(context.WithoutCancel(ctx), "SELECT pg_advisory_unlock($1)", lockKey)
 	}()
+	if err := refuseUnmanaged(ctx, conn.Conn()); err != nil {
+		return 0, err
+	}
 	if _, err := conn.Exec(ctx, createHistory); err != nil {
 		return 0, fmt.Errorf("migrate: create the history table: %w", err)
 	}
@@ -264,6 +268,9 @@ func (r *Runner) Pending(ctx context.Context, pool *pgxpool.Pool) (int, error) {
 		return 0, fmt.Errorf("migrate: look for the history table: %w", err)
 	}
 	if !exists {
+		if err := refuseUnmanaged(ctx, conn.Conn()); err != nil {
+			return 0, err
+		}
 		return len(scripts), nil
 	}
 	applied, err := history(ctx, conn.Conn())
@@ -272,6 +279,44 @@ func (r *Runner) Pending(ctx context.Context, pool *pgxpool.Pool) (int, error) {
 	}
 	pending, err := validate(scripts, applied)
 	return len(pending), err
+}
+
+// schemaHasObjects is Flyway's PostgreSQLSchema.doEmpty (flyway-database-postgresql 12.4.0), negated: a table,
+// view, sequence, type or routine of the public schema that no extension owns.
+const schemaHasObjects = `SELECT EXISTS (
+    SELECT c.oid FROM pg_catalog.pg_class c
+    JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+    LEFT JOIN pg_catalog.pg_depend d ON d.objid = c.oid AND d.deptype = 'e'
+    WHERE n.nspname = 'public' AND d.objid IS NULL AND c.relkind IN ('r', 'v', 'S', 't')
+  UNION ALL
+    SELECT t.oid FROM pg_catalog.pg_type t
+    JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace
+    LEFT JOIN pg_catalog.pg_depend d ON d.objid = t.oid AND d.deptype = 'e'
+    WHERE n.nspname = 'public' AND d.objid IS NULL AND t.typcategory NOT IN ('A', 'C')
+  UNION ALL
+    SELECT p.oid FROM pg_catalog.pg_proc p
+    JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+    LEFT JOIN pg_catalog.pg_depend d ON d.objid = p.oid AND d.deptype = 'e'
+    WHERE n.nspname = 'public' AND d.objid IS NULL
+)`
+
+// refuseUnmanaged fails on a public schema that has objects but no history table, as Flyway without
+// baseline-on-migrate does: the runner never adopts a schema it did not create.
+func refuseUnmanaged(ctx context.Context, conn *pgx.Conn) error {
+	var managed, nonEmpty bool
+	if err := conn.QueryRow(ctx, "SELECT to_regclass('public.flyway_schema_history') IS NOT NULL").Scan(&managed); err != nil {
+		return fmt.Errorf("migrate: look for the history table: %w", err)
+	}
+	if managed {
+		return nil
+	}
+	if err := conn.QueryRow(ctx, schemaHasObjects).Scan(&nonEmpty); err != nil {
+		return fmt.Errorf("migrate: look for objects in the public schema: %w", err)
+	}
+	if nonEmpty {
+		return invalid("the public schema is not empty but has no %s table, and baseline is not supported", HistoryTable)
+	}
+	return nil
 }
 
 func history(ctx context.Context, conn *pgx.Conn) ([]Applied, error) {
