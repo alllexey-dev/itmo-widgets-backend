@@ -6,6 +6,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/feature/users"
+	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/auth"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/module"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/ports"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/wire"
@@ -14,7 +15,7 @@ import (
 // wireUsers builds the users module (internal/feature/users) from the app's dependencies. It is the only place that
 // binds this module's internal/ports providers to their consumers; only the users unit edits this file.
 //
-// Binds a.ports.Users (auth.UserIdentity) to this module and provides UserReader, UserLocker, Enrollment, Privacy,
+// Provides auth.UserIdentity (the bearer filter) and UserReader, UserLocker, Enrollment, Privacy,
 // Profiles, Roles, UserAccounts, UserStatistics and UserAdmin (ports/users.go). Social and moderation are built after
 // users, so their ports are looked up when first called (lateUsersSocial, lateUsersRestrictions).
 func wireUsers(a *App) module.Module {
@@ -29,9 +30,11 @@ func wireUsers(a *App) module.Module {
 		Notifier:     social,
 		Restrictions: lateUsersRestrictions{a},
 		Sessions:     provided[ports.ItmoSessionRecorder](a),
+		RecentAuth:   a.cfg.Account.RecentAuth,
 	})
 	s := m.Service()
-	a.ports.Users = s
+	provide[auth.UserIdentity](a, s)
+	a.noticeWaits = append(a.noticeWaits, s.WaitNotices)
 	provide[ports.UserReader](a, s)
 	provide[ports.UserLocker](a, s)
 	provide[ports.Enrollment](a, s)
@@ -42,6 +45,23 @@ func wireUsers(a *App) module.Module {
 	provide[ports.UserAccounts](a, st)
 	provide[ports.UserStatistics](a, st)
 	provide[ports.UserAdmin](a, st)
+	// Every feature deletes its own rows of a deleted account; most of them are built after users. A module that is
+	// off still deletes its rows: its tables and their foreign keys to users exist.
+	afterBuild(a, func() {
+		m.BindDeletion(users.AccountDeleters{
+			Cases:        provided[ports.ModerationCases](a),
+			Links:        provided[ports.LinksAccountDeletion](a),
+			Reviews:      provided[ports.ReviewsAccountDeletion](a),
+			Moderation:   provided[ports.ModerationAccountDeletion](a),
+			Schedule:     provided[ports.ScheduleAccountDeletion](a),
+			Social:       provided[ports.SocialAccountDeletion](a),
+			Push:         provided[ports.PushAccountDeletion](a),
+			SportQueue:   provided[ports.SportQueueAccountDeletion](a),
+			SportCatalog: provided[ports.SportCatalogAccountDeletion](a),
+			Connections:  provided[ports.ConnectionsAccountDeletion](a),
+			Activity:     provided[ports.ActivityAccountDeletion](a),
+		})
+	})
 	return m
 }
 

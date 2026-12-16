@@ -38,6 +38,7 @@ func wireSport(a *App) module.Module {
 	provide[ports.SportLessons](a, m.Lessons())
 	provide[ports.SportCoaches](a, m.Coaches())
 	provide[ports.SportCatalogAdmin](a, m.Admin())
+	provide[ports.SportCatalogAccountDeletion](a, m.AccountDeletion())
 	return m
 }
 

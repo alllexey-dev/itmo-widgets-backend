@@ -142,3 +142,12 @@ type ConnectionsAdmin interface {
 	// Joins the caller's tx (the caller audits in it). Mirrors ConnectionClientRegistry.save.
 	SaveClient(ctx context.Context, client ConnectionClient) (SavedClient, error)
 }
+
+// ConnectionsAccountDeletion is connections' part of deleting an account (docs/ops/account-deletion.md).
+//
+// Consumer: users (account deletion, Kotlin AccountDeletionService). Requires the caller's tx.
+type ConnectionsAccountDeletion interface {
+	// DeleteAccount deletes the pairing challenges the account opened, its connections (with the challenges renewing
+	// them), its events and its connection user row.
+	DeleteAccount(ctx context.Context, userID uuid.UUID) error
+}

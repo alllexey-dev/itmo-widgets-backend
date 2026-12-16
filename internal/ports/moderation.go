@@ -460,3 +460,13 @@ type ModerationReads interface {
 	RestrictionRows(ctx context.Context, isu *int, activeOnly bool, now time.Time, page, size int, pattern *string,
 		isuPrefix string) ([]AdminRestrictionRow, int64, error)
 }
+
+// ModerationAccountDeletion is moderation's part of deleting an account (docs/ops/account-deletion.md).
+//
+// Consumer: users (account deletion, Kotlin AccountDeletionService). Requires the caller's tx.
+type ModerationAccountDeletion interface {
+	// DeleteAccount keeps the history whole under placeholderID (the reports the account filed, its decisions and
+	// reverts, the restrictions it revoked, the settings it changed), then deletes the notices the account was told
+	// of and the restrictions put on it.
+	DeleteAccount(ctx context.Context, userID, placeholderID uuid.UUID) error
+}

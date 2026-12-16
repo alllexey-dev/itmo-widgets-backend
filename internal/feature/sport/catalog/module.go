@@ -8,6 +8,7 @@ package catalog
 import (
 	"context"
 	"log/slog"
+	"sync/atomic"
 
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/clock"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/db"
@@ -64,6 +65,9 @@ type service struct {
 	lease Lease
 	term  func() (int64, bool)
 	boot  startupState
+	// credential is what the jobs last saw of the My ITMO credential: credentialUnknown, credentialStored or
+	// credentialMissing; a change is logged once.
+	credential atomic.Int32
 
 	logDays int
 	batch   int

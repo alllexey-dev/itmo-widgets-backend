@@ -17,6 +17,8 @@ func wireCredentials(a *App) module.Module {
 		Clock:            a.clock,
 		Counters:         a.counters,
 		RefreshTokenSeed: a.cfg.MyItmo.RefreshToken,
+		MyItmoBaseURL:    a.opt.Upstreams.MyItmoBaseURL,
+		ItmoIDIssuer:     a.opt.Upstreams.ItmoIDIssuer,
 		// The listener (isu_verification) is built after this module, so it is looked up at each replacement; none
 		// bound means nobody to notify.
 		Listeners: func() []ports.CredentialReplacedListener {

@@ -2,6 +2,7 @@ package app
 
 import (
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/feature/connections"
+	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/auth"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/metrics"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/module"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/ports"
@@ -11,13 +12,12 @@ import (
 // only place that binds this module's internal/ports providers to their consumers; only the connections unit edits this
 // file.
 //
-// Binds a.ports.Connections (auth.ConnectionResolver) and a.ports.Sessions (auth.ClientSessions) to this module, and
-// provides AgentEvents and AgentReachability (social, sport), ConnectionLastUsed (activity) and ConnectionsAdmin
-// (admin). The CONNECTIONS usage row is m.Usage(), for the admin statistics of wave 2.
+// Provides auth.ConnectionResolver and auth.ClientSessions (the security filters), AgentEvents and AgentReachability
+// (social, sport), ConnectionLastUsed (activity) and ConnectionsAdmin (admin). The CONNECTIONS usage row is m.Usage(),
+// for the admin statistics.
 //
-// Interrupts is left unset: internal/app has no hook yet that tells a module the process is shutting down or lost the
-// lease. Until it has one, a parked long-poll ends by its own deadline (at most 30 s), an event, its successor or the
-// client going away; the agent then polls again.
+// Interrupts closes when the process starts shutting down or loses the lease (interrupts.go): parked long-polls
+// answer at once instead of outliving the drain.
 func wireConnections(a *App) module.Module {
 	m := connections.New(connections.Deps{
 		DB:             a.db,
@@ -28,18 +28,20 @@ func wireConnections(a *App) module.Module {
 		Counters:       a.counters,
 		Counts:         metrics.NewDailyCounterReader(a.db),
 		Lease:          a.lease,
+		Interrupts:     a.interrupts.current,
 		Push:           provided[ports.PushSender](a),
 		Devices:        provided[ports.InstallDevices](a),
 		Installs:       provided[ports.ClientInstalls](a),
 		Users:          provided[ports.UserReader](a),
 		Locker:         provided[ports.UserLocker](a),
 	})
-	a.ports.Connections = m.Resolver()
-	a.ports.Sessions = m.Sessions()
+	provide[auth.ConnectionResolver](a, m.Resolver())
+	provide[auth.ClientSessions](a, m.Sessions())
 	provide[ports.AgentEvents](a, m.Events())
 	provide[ports.AgentReachability](a, m.Reachability())
 	provide[ports.ConnectionLastUsed](a, m.LastUsed())
 	provide[ports.ConnectionsAdmin](a, m.Admin())
+	provide[ports.ConnectionsAccountDeletion](a, m.AccountDeletion())
 	addUsage(a, m.Usage())
 	return m
 }

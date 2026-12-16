@@ -280,6 +280,9 @@ func (l *Lease) demoteIfOverdue() {
 	}
 }
 
+// reasonReleased is the lease given up on shutdown: not a loss, so it is logged at info.
+const reasonReleased = "released"
+
 func (l *Lease) lose(reason string) {
 	l.mu.Lock()
 	if !l.held {
@@ -291,7 +294,11 @@ func (l *Lease) lose(reason string) {
 	token := l.token
 	hooks := l.onLose
 	l.mu.Unlock()
-	l.log.Warn("leader lease lost", "node", l.node, "holder", l.holder, "fencingToken", token, "reason", reason)
+	if reason == reasonReleased {
+		l.log.Info("leader lease released", "node", l.node, "holder", l.holder, "fencingToken", token)
+	} else {
+		l.log.Warn("leader lease lost", "node", l.node, "holder", l.holder, "fencingToken", token, "reason", reason)
+	}
 	for _, fn := range hooks {
 		fn()
 	}
@@ -306,7 +313,7 @@ func (l *Lease) Release(ctx context.Context) error {
 	if !held {
 		return nil
 	}
-	l.lose("released")
+	l.lose(reasonReleased)
 	ctx, cancel := context.WithTimeout(db.NoTx(context.WithoutCancel(ctx)), l.opt.QueryLimit)
 	defer cancel()
 	if _, err := l.db.Pool().Exec(ctx, `UPDATE job_leader SET expires_at = now()

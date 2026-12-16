@@ -153,3 +153,12 @@ type SportQueueAdmin interface {
 	// authorizes and audits. Joins the caller's tx. Mirrors SportAutoSignSettings.store.
 	StoreAutoSignLimit(ctx context.Context, limit int, actorID uuid.UUID, at time.Time) error
 }
+
+// SportQueueAccountDeletion is sport automation's part of deleting an account (docs/ops/account-deletion.md).
+//
+// Consumer: users (account deletion, Kotlin AccountDeletionService). Requires the caller's tx.
+type SportQueueAccountDeletion interface {
+	// DeleteAccount deletes the account's sign-up attempts with their reports, its slot subscriptions with their
+	// occurrences and its auto and free queue entries.
+	DeleteAccount(ctx context.Context, userID uuid.UUID) error
+}

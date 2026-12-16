@@ -46,6 +46,7 @@ type Deps struct {
 
 // Module is the sheets feature.
 type Module struct {
+	idle  string
 	s     *service
 	j     *job
 	stats statistics
@@ -84,12 +85,12 @@ func New(deps Deps) *Module {
 		log = slog.Default()
 	}
 	c := deps.Config
-	enabled := c.Enabled
-	if enabled {
-		if err := validate(c); err != nil {
-			log.Warn("Sheet rules unavailable: "+err.Error(), "variable", "SHEET_RULES_ENABLED")
-			enabled = false
-		}
+	enabled, idle := c.Enabled, ""
+	if !enabled {
+		idle = "SHEET_RULES_ENABLED=false"
+	} else if err := validate(c); err != nil {
+		log.Warn("Sheet rules unavailable: "+err.Error(), "variable", "SHEET_RULES_ENABLED")
+		enabled, idle = false, err.Error()
 	}
 	st := &store{db: deps.DB, model: c.Model, maxAttempts: c.MaxAttempts, dailyBudget: c.DailyBudget}
 	analyzer := deps.Analyzer
@@ -114,7 +115,7 @@ func New(deps Deps) *Module {
 	}
 	j := &job{st: st, db: deps.DB, analyzer: analyzer, links: links, clock: deps.Clock, log: log, holder: deps.Holder,
 		lease: deps.Lease, enabled: enabled}
-	return &Module{s: s, j: j, stats: statistics{st: st, clock: deps.Clock, enabled: enabled, dailyBudget: c.DailyBudget}}
+	return &Module{idle: idle, s: s, j: j, stats: statistics{st: st, clock: deps.Clock, enabled: enabled, dailyBudget: c.DailyBudget}}
 }
 
 // Name is the module name.
@@ -122,6 +123,9 @@ func (m *Module) Name() string { return Name }
 
 // Switch is the module's own switch (module.OwnSwitch).
 func (m *Module) Switch() string { return "SHEET_RULES_ENABLED" }
+
+// Idle says why the module does no work (module.Idler): its switch is off or its settings are unusable here.
+func (m *Module) Idle() string { return m.idle }
 
 // Routes registers the sheet rule of a link.
 func (m *Module) Routes(r *httpx.Router) { routes(r, m.s) }

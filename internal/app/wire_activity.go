@@ -28,6 +28,7 @@ func wireActivity(a *App) module.Module {
 	})
 	provide[ports.UserLastSeen](a, m.LastSeen())
 	provide[ports.PeopleStatistics](a, m.Statistics())
+	provide[ports.ActivityAccountDeletion](a, m.AccountDeletion())
 	return m
 }
 

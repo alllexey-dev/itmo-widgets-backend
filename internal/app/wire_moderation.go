@@ -42,6 +42,7 @@ func wireModeration(a *App) module.Module {
 	provide[ports.ModerationPolicies](a, m.Policies())
 	provide[ports.ModerationAdmin](a, m.Admin())
 	provide[ports.ModerationReads](a, m.Reads())
+	provide[ports.ModerationAccountDeletion](a, m.AccountDeletion())
 	addUsage(a, m.Usage())
 	return m
 }

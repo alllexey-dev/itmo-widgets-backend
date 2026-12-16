@@ -6,8 +6,8 @@ import (
 )
 
 // adminOpsDeps are the dependencies of the operations half of admin (internal/feature/admin/ops); only the admin ops
-// unit edits this file. Admin is built last, so every port it consumes is already provided; a port whose module is
-// switched off is nil here and the routes that need it fail (W3 binds stand-ins).
+// unit edits this file. Admin is built last, so every port it consumes is already provided; a module that is switched off
+// still provides its read ports (provide.go), so admin shows what its tables hold.
 func adminOpsDeps(a *App) ops.Deps {
 	return ops.Deps{
 		DB:                 a.db,

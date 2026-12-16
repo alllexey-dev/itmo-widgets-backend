@@ -1,8 +1,8 @@
-// Package users is the users module. It ports the Kotlin package feature/users, except AccountDeletionService (wave 2,
-// unit W3): who a caller is (the security port auth.UserIdentity and the enrollment), the users other features read
-// and lock, the privacy audiences and the viewer's capabilities, profiles and the friendship actions that answer with
-// one, roles, the ID-token profile and groups, and the account statistics (docs/contracts/privacy.md,
-// docs/contracts/friendships.md).
+// Package users is the users module. It ports the Kotlin package feature/users: who a caller is (the security port
+// auth.UserIdentity and the enrollment), the users other features read and lock, the privacy audiences and the
+// viewer's capabilities, profiles and the friendship actions that answer with one, roles, the ID-token profile and
+// groups, the account statistics (docs/contracts/privacy.md, docs/contracts/friendships.md) and the deletion of an
+// account (docs/ops/account-deletion.md).
 //
 // Friendships themselves are social's: users reads them through ports.FriendReader, changes them through
 // ports.FriendshipMutator and hands the pushes a change owes to ports.FriendshipNotifier once it commits.
@@ -12,10 +12,12 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/apierr"
+	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/audit"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/auth"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/client"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/clock"
@@ -43,6 +45,12 @@ type Deps struct {
 	Notifier     ports.FriendshipNotifier
 	Restrictions ports.Restrictions
 	Sessions     ports.ItmoSessionRecorder
+
+	// RecentAuth is ACCOUNT_RECENT_AUTH: how recent a sign-in must be to delete the account; zero is
+	// DefaultRecentAuth.
+	RecentAuth time.Duration
+	// Deletion are the other features' parts of an account deletion.
+	Deletion AccountDeleters
 }
 
 // Module is the users feature.
@@ -50,6 +58,7 @@ type Module struct {
 	service    *Service
 	statistics *Statistics
 	api        api
+	recentAuth time.Duration
 }
 
 // New builds the module.
@@ -69,9 +78,19 @@ func New(deps Deps) *Module {
 		notifier:     deps.Notifier,
 		restrictions: deps.Restrictions,
 		sessions:     deps.Sessions,
+		deleters:     deps.Deletion,
+		audit:        audit.New(deps.DB, deps.Clock),
 	}
-	return &Module{service: s, statistics: &Statistics{db: deps.DB}, api: s}
+	recentAuth := deps.RecentAuth
+	if recentAuth <= 0 {
+		recentAuth = DefaultRecentAuth
+	}
+	return &Module{service: s, statistics: &Statistics{db: deps.DB}, api: s, recentAuth: recentAuth}
 }
+
+// BindDeletion sets the other features' parts of an account deletion, most of them built after users. Call it before
+// the first request.
+func (m *Module) BindDeletion(d AccountDeleters) { m.service.deleters = d }
 
 // Name is the switch name: FEATURE_USERS_ENABLED.
 func (m *Module) Name() string { return Name }
@@ -99,6 +118,8 @@ type api interface {
 	RecordItmoSession(ctx context.Context, userID uuid.UUID, header *client.ClientHeader, sid string) error
 	Enroll(ctx context.Context, userID uuid.UUID, consentVersion *int) error
 	MyData(ctx context.Context, userID uuid.UUID) (wire.UserData, error)
+	ISUOf(ctx context.Context, id uuid.UUID) (int, error)
+	DeleteAccount(ctx context.Context, isu int) error
 }
 
 // RecordItmoSession stores the calling app install's ITMO.ID session id through clients.
@@ -106,8 +127,7 @@ func (s *Service) RecordItmoSession(ctx context.Context, userID uuid.UUID, heade
 	return s.sessions.RecordItmoSession(ctx, userID, header, sid)
 }
 
-// Routes registers `/api/users/**` but `DELETE /api/users/me` (account deletion, wave 2) and the routes of
-// connections and moderation under `/api/users/me/`.
+// Routes registers `/api/users/**` but the routes of connections and moderation under `/api/users/me/`.
 func (m *Module) Routes(r *httpx.Router) {
 	r.Handle("GET /api/users/{isu}", m.profile)
 	r.Handle("GET /api/users/{isu}/friends", m.userFriends)
@@ -119,6 +139,7 @@ func (m *Module) Routes(r *httpx.Router) {
 	r.Handle("PUT /api/users/me/id-token", m.updateIDToken)
 	r.Handle("PUT /api/users/me/consent", m.consent)
 	r.Handle("GET /api/users/me/data", m.myData)
+	r.Handle("DELETE /api/users/me", m.deleteMe)
 }
 
 func (m *Module) profile(w http.ResponseWriter, r *http.Request) error {

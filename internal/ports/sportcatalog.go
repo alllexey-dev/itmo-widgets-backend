@@ -120,3 +120,11 @@ type SportCatalogAdmin interface {
 	// Latest are the 50 latest refreshes, newest first.
 	Latest(ctx context.Context) ([]SportUpdateLog, error)
 }
+
+// SportCatalogAccountDeletion is the sport catalog's part of deleting an account (docs/ops/account-deletion.md).
+//
+// Consumer: users (account deletion, Kotlin AccountDeletionService). Requires the caller's tx.
+type SportCatalogAccountDeletion interface {
+	// DeleteAccount deletes the account's confirmed bookings.
+	DeleteAccount(ctx context.Context, userID uuid.UUID) error
+}

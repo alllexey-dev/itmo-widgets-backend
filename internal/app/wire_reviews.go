@@ -44,6 +44,7 @@ func wireReviews(a *App) module.Module {
 	provide[ports.SummaryCandidates](a, m.SummaryCandidates())
 	provide[ports.TeacherNames](a, m.Names())
 	provide[ports.ReviewsAdmin](a, m.Admin())
+	provide[ports.ReviewsAccountDeletion](a, m.AccountDeletion())
 	// Moderation acts on reviews through its target registry; with moderation off there is nobody to register with.
 	if r := provided[ports.ModerationTargetRegistry](a); r != nil {
 		r.Register(m.Target())

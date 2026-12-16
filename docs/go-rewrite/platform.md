@@ -521,6 +521,10 @@ added here in the change that makes it.
 | Scheduler | one Spring scheduler thread for every job: a slow job delays all others | one goroutine per job; a firing that would overlap the job's own run (or a run of its exclusive group, J2 and J3) is skipped; missed firings are not caught up ([jobs](jobs-and-integrations.md#go-scheduler)) | operators reading job timings |
 | Probes | none | `GET`/`HEAD` `/api/health` and `/api/ready`, anonymous, answered before the HTTP counter and authentication, small plain JSON instead of the envelope ([multi-node](multi-node.md#health-and-readiness)) | Caddy, deploys, clients probing the slots |
 | Node header | none | `X-Node: <NODE_NAME>` on every response, the security chain's 401 and 404 included | clients, operators |
+| Startup log | Spring's own beans log | one INFO line per module: `module on`, or `module off` with the switch and the reason (`FEATURE_LINKS_ENABLED=false`, `AI_SUMMARY_ENABLED=false`, a missing key), own-switch modules included | operators |
+| Probe command | none | `backend healthcheck` asks `/api/ready` on `127.0.0.1:${SERVER_PORT}` (`-health`: `/api/health`) and exits 0 on 200, so an image needs no shell | operators |
+| Lease release on shutdown | none (one process) | logged at INFO "leader lease released", not as a lost lease | operators reading the logs |
+| Flyway history row `<< Flyway Schema Creation >>` | Flyway writes it when it creates the schema itself | refused like any row type it does not write; it appears only when Flyway created the schema, never on the production database | nobody outside test schemas |
 | Connection limits | Tomcat defaults (`server.*` unset), request headers up to 8 KiB | request line and headers within 10 s, a request body within 60 s (the deadline is lifted once the body is read, so long answers such as the long-poll are not limited), idle keep-alive connections closed after 2 min, request headers up to 64 KiB | a very slow client; a request with 8-64 KiB of headers, which Tomcat refused |
 | Logs | Logback text lines | `log/slog` JSON lines on stdout | operators and anything that parses the logs |
 | Database pool | HikariCP default of 10 connections | `DB_MAX_CONNS`, default 20 (nested `InNewTx` transactions need spare connections) | the database: up to 20 connections per instance |
@@ -571,6 +575,8 @@ Spring or of the single process are dropped, behavior a client or the database r
 | Teacher names without My ITMO bound | `IllegalStateException` | treated as a temporary outage; names stay null | nobody in a complete process |
 | A 5-digit year in a statistics period (`from`, `to`) | 500 | 400 `invalid_request`, as for any other malformed day | an admin typing such a date by hand |
 | Two feature-use rows naming one feature | the application context fails to start | the start panics in the admin wiring and the route checks again (500) | nobody: a programming error either way |
+| Sport catalog without a My ITMO credential | J1, J2 and J3 fail with AUTH and log an error on every run | the jobs idle, logging once at INFO that the catalog is off and once that it resumes when a credential is stored; no `FAILED` update log rows. A failure is logged by its message, not by the exception type | operators |
+| Account deletion, open moderation cases | one `UPDATE moderation_cases` per target type over the account's targets | withdrawn per target through the moderation port, in the same transaction and order | nobody: the same rows |
 | Admin audit page | loads the actors' groups with their summaries | reads the summaries without groups, and skips the user and teacher lookups when the page names none | nobody: the same response with fewer queries |
 
 Kotlin behavior that looks wrong and is ported as it is (each is a candidate for its own issue after the cut-over):

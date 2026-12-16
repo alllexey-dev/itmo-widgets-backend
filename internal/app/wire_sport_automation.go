@@ -35,6 +35,7 @@ func wireSportAutomation(a *App) module.Module {
 	provide[ports.SportQueueRuns](a, m.Runs())
 	provide[ports.SportQueueEntries](a, m.Entries())
 	provide[ports.SportQueueAdmin](a, m.Admin())
+	provide[ports.SportQueueAccountDeletion](a, m.AccountDeletion())
 	addUsage(a, m.UsageSources()...)
 	return m
 }

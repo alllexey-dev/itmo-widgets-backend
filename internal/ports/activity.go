@@ -66,3 +66,12 @@ type UserLastSeen interface {
 	// LastSeen is false when nothing was ever recorded.
 	LastSeen(ctx context.Context, userID uuid.UUID) (time.Time, bool, error)
 }
+
+// ActivityAccountDeletion is activity's part of deleting an account (docs/ops/account-deletion.md).
+//
+// Consumer: users (account deletion, Kotlin AccountDeletionService). Requires the caller's tx.
+type ActivityAccountDeletion interface {
+	// DeleteAccount deletes the weeks in which the account made a request; the daily counts hold no account data
+	// and stay.
+	DeleteAccount(ctx context.Context, userID uuid.UUID) error
+}

@@ -78,6 +78,8 @@ type fakeMyItmo struct {
 	schedule  func(from, to jsonx.LocalDate) (ports.MyItmoResult[[]*ports.MyItmoSportLesson], error)
 	limits    func() (ports.MyItmoResult[map[int64]ports.MyItmoSportSignLimit], error)
 	inTxCalls int
+	// unconfigured: no refresh token is stored.
+	unconfigured bool
 }
 
 func (f *fakeMyItmo) record(ctx context.Context, call string) {
@@ -129,6 +131,12 @@ func (f *fakeMyItmo) SportSignLimits(ctx context.Context) (ports.MyItmoResult[ma
 
 func (f *fakeMyItmo) Personality(context.Context, int) (ports.MyItmoResult[ports.MyItmoPersonality], error) {
 	return ports.MyItmoResult[ports.MyItmoPersonality]{}, errors.New("not used by sport")
+}
+
+func (f *fakeMyItmo) Configured(context.Context) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return !f.unconfigured, nil
 }
 
 // failure is a gateway failure of kind.

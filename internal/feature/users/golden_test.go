@@ -101,6 +101,16 @@ func (f *fakeAPI) MyData(_ context.Context, viewer uuid.UUID) (wire.UserData, er
 	return fixtureData[wire.UserData](f.t, "http/users/myUserData.json"), nil
 }
 
+func (f *fakeAPI) ISUOf(_ context.Context, id uuid.UUID) (int, error) {
+	f.call("ISUOf %s", id)
+	return 100001, nil
+}
+
+func (f *fakeAPI) DeleteAccount(_ context.Context, isu int) error {
+	f.call("DeleteAccount %d", isu)
+	return nil
+}
+
 func TestGolden(t *testing.T) {
 	api := &fakeAPI{t: t}
 	m := New(Deps{Clock: clock.Default(), Log: slog.New(slog.DiscardHandler)})

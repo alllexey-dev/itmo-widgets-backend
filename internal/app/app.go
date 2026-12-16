@@ -40,6 +40,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/alllexey-dev/itmo-widgets-backend/internal/feature/push"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/auth"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/clock"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/config"
@@ -73,9 +74,8 @@ const (
 	MaxHeaderBytes = 64 << 10
 )
 
-// Ports are the security ports the middlewares consume. No feature provides them in wave 0: the wire files of users
-// (UserIdentity) and connections (ConnectionResolver, ClientSessions) bind them in wave 1. Until then a verified
-// bearer gets 500 (no identity is bound) and connection tokens authenticate nobody.
+// Ports are the security ports the middlewares consume, provided by users (UserIdentity) and connections
+// (ConnectionResolver, ClientSessions). With connections off, connection tokens authenticate nobody.
 type Ports struct {
 	Users       auth.UserIdentity
 	Connections auth.ConnectionResolver
@@ -100,9 +100,20 @@ type Options struct {
 	Modules []module.Module
 	// Listener is where Run serves; nil means TCP on cfg.HTTP.Port.
 	Listener net.Listener
+	// Upstreams replace the outside endpoints the configuration has no variable for (tests point them at fakes).
+	Upstreams Upstreams
 	// DrainTimeout, JobsStopTimeout: zero means the constants of the same name.
 	DrainTimeout    time.Duration
 	JobsStopTimeout time.Duration
+}
+
+// Upstreams are endpoints of outside services that only tests change; the zero value is production.
+type Upstreams struct {
+	// MyItmoBaseURL and ItmoIDIssuer are My ITMO and the ITMO.ID realm of the technical account's token refresh.
+	MyItmoBaseURL string
+	ItmoIDIssuer  string
+	// Push delivers FCM messages instead of the Firebase client of FIREBASE_KEY_PATH.
+	Push push.Sender
 }
 
 // ModuleState is one module and whether it is registered.
@@ -132,8 +143,13 @@ type App struct {
 
 	// ports are bound by the wire files, then replaced by Options.Ports where set.
 	ports Ports
-	// provided are the port implementations the wire files publish for each other (provide.go).
+	// provided are the port implementations the wire files publish for each other (provide.go); pending are those of
+	// the module being built (building), published when its switch is known.
 	provided map[reflect.Type]any
+	pending  []pendingPort
+	building bool
+	// lateBinds hand a module the ports of modules built after it (bindLate).
+	lateBinds []func()
 	// usage are the feature-use rows the wire files register for the admin statistics (provide.go).
 	usage   []stats.UsageSource
 	modules []ModuleState
@@ -142,6 +158,11 @@ type App struct {
 	// activeToken is the fencing token of the lease term in which this process finished its migrations; 0 none.
 	activeToken atomic.Int64
 	shutting    atomic.Bool
+	// interrupts end the parked long-polls on shutdown and on losing the lease.
+	interrupts *interrupts
+	// noticeWaits wait for the deliveries handed off by requests (the friendship pushes); the shutdown waits for
+	// them within the drain.
+	noticeWaits []func()
 	acquired    chan struct{}
 
 	closeOnce sync.Once
@@ -151,7 +172,8 @@ type App struct {
 // New builds the process: the pool (it connects lazily, so New does not wait for the database), the lease, the
 // scheduler, every module and the HTTP chain. Nothing runs until Run.
 func New(ctx context.Context, cfg *config.Config, opt Options) (*App, error) {
-	a := &App{cfg: cfg, opt: opt, log: opt.Log, clock: opt.Clock, migrations: opt.Migrations, acquired: make(chan struct{}, 1)}
+	a := &App{cfg: cfg, opt: opt, log: opt.Log, clock: opt.Clock, migrations: opt.Migrations, acquired: make(chan struct{}, 1),
+		interrupts: newInterrupts()}
 	if a.log == nil {
 		a.log = slog.Default()
 	}
@@ -201,6 +223,12 @@ func New(ctx context.Context, cfg *config.Config, opt Options) (*App, error) {
 	if err := a.addModules(); err != nil {
 		return nil, err
 	}
+	a.bindLate()
+	a.ports = Ports{
+		Users:       provided[auth.UserIdentity](a),
+		Connections: provided[auth.ConnectionResolver](a),
+		Sessions:    provided[auth.ClientSessions](a),
+	}
 	if opt.Ports.Users != nil {
 		a.ports.Users = opt.Ports.Users
 	}
@@ -221,6 +249,7 @@ func New(ctx context.Context, cfg *config.Config, opt Options) (*App, error) {
 		}
 	})
 	a.lease.OnLose(func() {
+		a.interrupts.fire()
 		a.sched.StopLeaderJobs()
 		a.log.Info("instance is standby", "node", cfg.Node.Name)
 	})
@@ -241,21 +270,13 @@ func New(ctx context.Context, cfg *config.Config, opt Options) (*App, error) {
 	return a, nil
 }
 
-// addModules builds every module, checks the names and registers the enabled ones.
+// addModules builds every module, checks the names and registers the enabled ones. Every module is built whatever
+// its switch, so the ports of a module that is off still answer (provide.go); what it provided is published as soon
+// as its build ends, before the next module is built.
 func (a *App) addModules() error {
-	mods := make([]module.Module, 0, len(wirings)+len(a.opt.Modules))
-	for _, w := range wirings {
-		m := w.build(a)
-		if m.Name() != w.name {
-			return fmt.Errorf("app: the wiring of %s built module %s", w.name, m.Name())
-		}
-		mods = append(mods, m)
-	}
-	mods = append(mods, a.opt.Modules...)
-
 	features := a.cfg.Features()
 	seen := map[string]bool{}
-	for _, m := range mods {
+	add := func(m module.Module) error {
 		name := m.Name()
 		if !module.ValidName(name) {
 			return fmt.Errorf("app: module name %q is not lower snake case", name)
@@ -264,18 +285,12 @@ func (a *App) addModules() error {
 			return fmt.Errorf("app: two modules are named %s", name)
 		}
 		seen[name] = true
-
-		state := ModuleState{Name: name, Enabled: a.cfg.FeatureEnabled(name), Switch: config.FeatureEnv(name)}
-		if own, ok := m.(module.OwnSwitch); ok {
-			if _, set := features[name]; set {
-				a.log.Warn("feature switch ignored: this module has its own", "variable", config.FeatureEnv(name), "use", own.Switch())
-			}
-			state.Enabled, state.Switch = true, own.Switch()
-		}
+		state, why := a.stateOf(m, features)
 		a.modules = append(a.modules, state)
+		a.publishPending(name, state.Enabled)
 		if !state.Enabled {
-			a.log.Info("module off", "module", name, "switch", state.Switch)
-			continue
+			a.log.Info("module off", "module", name, "switch", state.Switch, "reason", why)
+			return nil
 		}
 		m.Routes(a.router.For(name))
 		for _, j := range m.Jobs() {
@@ -286,7 +301,29 @@ func (a *App) addModules() error {
 		if hp, ok := m.(module.HookProvider); ok {
 			a.hooks = append(a.hooks, hp.Hooks()...)
 		}
+		if why != "" {
+			// Registered, but its jobs do nothing: a module with its own switch that is off or lacks what it needs.
+			a.log.Info("module off", "module", name, "switch", state.Switch, "reason", why)
+			return nil
+		}
 		a.log.Info("module on", "module", name, "switch", state.Switch)
+		return nil
+	}
+	for _, w := range wirings {
+		a.building = true
+		m := w.build(a)
+		a.building = false
+		if m.Name() != w.name {
+			return fmt.Errorf("app: the wiring of %s built module %s", w.name, m.Name())
+		}
+		if err := add(m); err != nil {
+			return err
+		}
+	}
+	for _, m := range a.opt.Modules {
+		if err := add(m); err != nil {
+			return err
+		}
 	}
 	unknown := slices.Sorted(maps.Keys(features))
 	for _, name := range unknown {
@@ -295,6 +332,29 @@ func (a *App) addModules() error {
 		}
 	}
 	return nil
+}
+
+// stateOf is whether m is registered and, when it is off or does nothing, why. A module with its own switch
+// (module.OwnSwitch) is always registered; it is off when its switch says so or, for a module.Availability, when it
+// lacks what it needs on this node.
+func (a *App) stateOf(m module.Module, features map[string]bool) (ModuleState, string) {
+	name := m.Name()
+	state := ModuleState{Name: name, Enabled: a.cfg.FeatureEnabled(name), Switch: config.FeatureEnv(name)}
+	own, ok := m.(module.OwnSwitch)
+	if !ok {
+		if !state.Enabled {
+			return state, state.Switch + "=false"
+		}
+		return state, ""
+	}
+	if _, set := features[name]; set {
+		a.log.Warn("feature switch ignored: this module has its own", "variable", config.FeatureEnv(name), "use", own.Switch())
+	}
+	state.Enabled, state.Switch = true, own.Switch()
+	if idler, ok := m.(module.Idler); ok {
+		return state, idler.Idle()
+	}
+	return state, ""
 }
 
 // addOwnJobs registers the jobs of the platform itself. Both are Local: each process flushes its own counts and
@@ -404,8 +464,9 @@ func (a *App) Run(ctx context.Context) error {
 		a.log.Error("stopping: the schema does not match this binary", "error", err)
 	}
 
-	// 1. Not active any more: /api/health answers 503 and the gate holds no Leader job.
+	// 1. Not active any more: /api/health answers 503, the gate holds no Leader job, parked long-polls answer.
 	a.shutting.Store(true)
+	a.interrupts.fire()
 	// 2. Jobs stop first, so no job acts after another instance has taken the lease.
 	jobsCtx, cancelJobs := context.WithTimeout(context.Background(), a.opt.JobsStopTimeout)
 	if err := a.sched.Stop(jobsCtx); err != nil {
@@ -418,12 +479,13 @@ func (a *App) Run(ctx context.Context) error {
 	if err := a.lease.Release(context.Background()); err != nil {
 		a.log.Warn("leader lease not released", "error", err)
 	}
-	// 4. The requests in flight finish.
+	// 4. The requests in flight finish, then the deliveries they handed off (friendship pushes), within the drain.
 	drainCtx, cancelDrain := context.WithTimeout(context.Background(), a.opt.DrainTimeout)
 	if err := srv.Shutdown(drainCtx); err != nil {
 		a.log.Warn("requests still running after the drain", "error", err)
 		_ = srv.Close()
 	}
+	a.waitNotices(drainCtx)
 	cancelDrain()
 	// 5. The last counts, with a context the signal has not cancelled.
 	flushCtx, cancelFlush := context.WithTimeout(context.WithoutCancel(ctx), FinalFlushTimeout)
@@ -435,6 +497,31 @@ func (a *App) Run(ctx context.Context) error {
 	a.Close()
 	a.log.Info("stopped", "node", a.cfg.Node.Name)
 	return failure
+}
+
+// bindLate runs the bindings the wire files registered with afterBuild, once every module is built and every port
+// is published (real or stand-in).
+func (a *App) bindLate() {
+	for _, bind := range a.lateBinds {
+		bind()
+	}
+	a.lateBinds = nil
+}
+
+// waitNotices waits for the deliveries the requests handed off, until ctx ends.
+func (a *App) waitNotices(ctx context.Context) {
+	done := make(chan struct{})
+	go func() {
+		for _, wait := range a.noticeWaits {
+			wait()
+		}
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-ctx.Done():
+		a.log.Warn("deliveries still running after the drain")
+	}
 }
 
 // bootstrap does the first lease steps until the job_leader table exists. When it does not (a schema older than
@@ -493,6 +580,7 @@ func (a *App) activate(ctx context.Context, fatal chan<- error) {
 			n, err := a.migrations.Migrate(ctx, a.db.Pool())
 			if err == nil {
 				a.activeToken.Store(st.Token)
+				a.interrupts.renew()
 				a.log.Info("instance is active", "node", a.cfg.Node.Name, "fencingToken", st.Token, "migrationsApplied", n)
 				continue // the term may have changed meanwhile: look again
 			}

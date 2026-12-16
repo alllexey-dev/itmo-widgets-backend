@@ -35,6 +35,7 @@ func wireSocial(a *App) module.Module {
 	provide[ports.FriendshipMutator](a, m.Service())
 	provide[ports.FriendshipNotifier](a, m.Notifier())
 	provide[ports.SocialAdmin](a, m.Statistics())
+	provide[ports.SocialAccountDeletion](a, m.AccountDeletion())
 	addUsage(a, m.UsageSources()...)
 	return m
 }
