@@ -48,7 +48,7 @@ type run struct {
 
 // Run is one tick: when some sheet waits and the work lease is free, a run over the queue.
 func (j *job) Run(ctx context.Context) error {
-	if !j.enabled {
+	if !j.enabled || !j.held() {
 		return nil
 	}
 	waiting, err := j.st.hasWork(ctx)
@@ -164,6 +164,9 @@ func (j *job) process(ctx context.Context, r *run) (bool, error) {
 		if err := j.st.clearVerdict(ctx, id, j.clock.Now()); err != nil {
 			return false, err
 		}
+	}
+	if !j.held() {
+		return false, j.abandon(ctx, id, nil)
 	}
 	var took bool
 	err = j.db.InNewTx(ctx, func(ctx context.Context) error {
