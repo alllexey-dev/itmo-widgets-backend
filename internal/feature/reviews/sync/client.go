@@ -101,7 +101,6 @@ type HTTPClient struct {
 	http *outbound.Client
 }
 
-
 // NewHTTPClient is the client of cfg.BaseURL.
 func NewHTTPClient(cfg config.ReviewsSync) (*HTTPClient, error) {
 	base := strings.TrimRight(cfg.BaseURL, "/")
@@ -123,8 +122,8 @@ type registryPayload struct {
 }
 
 type teacherPayload struct {
-	ID       *int64            `json:"id"`
-	Name     *string           `json:"name"`
+	ID       *int64             `json:"id"`
+	Name     *string            `json:"name"`
 	Comments *[]*commentPayload `json:"comments"`
 }
 

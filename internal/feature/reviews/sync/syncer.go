@@ -101,7 +101,9 @@ func (s *Syncer) StartManual(ctx context.Context, adminID uuid.UUID) error {
 func (s *Syncer) State(ctx context.Context) (ports.ReviewSyncState, error) { return s.store.State(ctx) }
 
 // Counts are the copies of the provider.
-func (s *Syncer) Counts(ctx context.Context) (ports.ReviewCopyCounts, error) { return s.store.Counts(ctx) }
+func (s *Syncer) Counts(ctx context.Context) (ports.ReviewCopyCounts, error) {
+	return s.store.Counts(ctx)
+}
 
 // runClaimed runs with the lease held and gives it up at the end.
 func (s *Syncer) runClaimed(parent context.Context) {
