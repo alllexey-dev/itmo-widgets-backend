@@ -2,6 +2,7 @@ package replay
 
 import (
 	"net/http"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -129,6 +130,20 @@ func TestOpaqueValues(t *testing.T) {
 	}
 	if d := compareStrings(t, norm, `{"error":{"code":"not_found"}}`, `{"error":{"code":"conflict"}}`); len(d) != 1 {
 		t.Errorf("error codes are not opaque: %v", d)
+	}
+}
+
+func TestOpaqueNumbers(t *testing.T) {
+	AddOpaque(OpaqueRule{Name: "test latency", Path: "test.*.ms", Pattern: regexp.MustCompile(`^\d+$`)})
+	norm := NewNorm(time.Now(), time.Minute)
+	if d := compareStrings(t, norm, `{"test":[{"ms":14,"n":2}]}`, `{"test":[{"ms":5,"n":2}]}`); len(d) != 0 {
+		t.Errorf("latencies: %v", d)
+	}
+	if d := compareStrings(t, norm, `{"test":[{"ms":14,"n":2}]}`, `{"test":[{"ms":null,"n":3}]}`); classes(d) != "body@test.0.ms body@test.0.n" {
+		t.Errorf("a number against null, and another path, still differ: %v", d)
+	}
+	if d := compareStrings(t, norm, `{"test":[{"ms":14}]}`, `{"test":[{"ms":"14"}]}`); len(d) != 1 {
+		t.Errorf("a number against a string still differs: %v", d)
 	}
 }
 
