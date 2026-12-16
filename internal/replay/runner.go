@@ -169,7 +169,21 @@ func (s *S) Step(name string, req Req) *Result {
 	for _, side := range Sides {
 		rec.Path[side] = s.Subst(side, req.Path)
 		res.Resp[side] = r.send(s, side, req, &rec.Side[side])
+		r.learn(side, res.Resp[side])
 	}
+	return s.record(rec, res, req)
+}
+
+// learn lets the normalizer see the UUIDs of an answer, in the order the answers came.
+func (r *Runner) learn(side Side, resp *Resp) {
+	if resp != nil && resp.JSON != nil {
+		r.norm.Learn(side, resp.JSON)
+	}
+}
+
+// record compares a step both sides answered and adds it to the report.
+func (s *S) record(rec *StepRecord, res *Result, req Req) *Result {
+	r := s.r
 	pathOnly, _, _ := strings.Cut(rec.Path[Kotlin], "?")
 	rec.Op = req.Op
 	if rec.Op == "" {
@@ -260,7 +274,6 @@ func (r *Runner) send(s *S, side Side, req Req, out *SideRecord) *Resp {
 	if len(bytes.TrimSpace(b)) > 0 {
 		if n, err := jsontree.Parse(b); err == nil {
 			res.JSON = n
-			r.norm.Learn(side, n)
 		}
 	}
 	out.Status = resp.StatusCode

@@ -1,0 +1,187 @@
+package scenarios
+
+import (
+	"fmt"
+	"regexp"
+	"time"
+
+	"github.com/alllexey-dev/itmo-widgets-backend/internal/replay"
+)
+
+// The agent's long poll (docs/contracts/connections.md#events), the limits per user, client and address, and the
+// pairing expiry job. Made-up ISU numbers of this file: 320260-320279.
+const (
+	isuEvOwner   = 320260
+	isuEvFriend  = 320261
+	isuEvFriend2 = 320262
+	isuLimUser   = 320265
+	isuLimCap    = 320266
+	isuJobUser   = 320270
+)
+
+func init() {
+	// A friendship event's id ends with the second it was made at, which each side reaches on its own clock (the
+	// sides cross a second apart, and in an overlapping step Kotlin's pair of requests runs before Go's): only that
+	// part may differ, the event and the user before it must not.
+	for _, isu := range []int{isuEvFriend, isuEvFriend2} {
+		replay.AddOpaque(replay.OpaqueRule{Name: fmt.Sprintf("friend event id of %d", isu), Path: "data.events.*.id",
+			Pattern: regexp.MustCompile(fmt.Sprintf(`^friend:REQUEST_RECEIVED:%d:\d{10}$`, isu))})
+	}
+	replay.Register(
+		replay.Scenario{Name: "connections/events", Run: connEvents},
+		replay.Scenario{Name: "connections/limits", Run: connLimits},
+		replay.Scenario{Name: "connections/pairing-expiry-job", Run: connExpiryJob},
+	)
+}
+
+// tookBetween fails the scenario when a side answered a step faster than minMs (a poll that should have waited) or
+// slower than maxMs (a poll that should have returned early).
+func tookBetween(s *replay.S, r *replay.Result, minMs, maxMs float64) {
+	for _, side := range replay.Sides {
+		if ms := r.Ms(side); ms < minMs || ms > maxMs {
+			s.Failf("%s: %s took %.0f ms, expected %.0f-%.0f", r.Step.Name, side, ms, minMs, maxMs)
+		}
+	}
+}
+
+func connEvents(s *replay.S) {
+	owner, friend, friend2 := s.User(isuEvOwner), s.User(isuEvFriend), s.User(isuEvFriend2)
+	owner.Enroll()
+	friend.Enroll()
+	friend2.Enroll()
+	agent := owner.ConnectAgent("ev", []string{"sport", "friends:read"})
+	ev := "/api/client/events"
+
+	s.Step("first poll: empty, a heartbeat", replay.Req{Method: "GET", Path: ev + "?itmo=ok", Auth: agent, Want: 200})
+	s.Step("devices: the agent is live", replay.Req{Method: "GET", Path: "/api/users/me/devices", Auth: owner.Bearer(), Want: 200})
+	s.Step("a friend request to the owner", replay.Req{Method: "POST", Path: fmt.Sprintf("/api/friends/%d/request", isuEvOwner), Auth: friend.Bearer(), Want: 200})
+	// Kotlin appends the event after the request's commit, on another thread: wait for it rather than race it.
+	s.Step("the event is there", replay.Req{Method: "GET", Path: ev + "?wait=5", Auth: agent, Want: 200}).Capture("ev.cursor", "data.nextCursor")
+	s.Step("the same event again from 0", replay.Req{Method: "GET", Path: ev + "?after=0&wait=5", Auth: agent, Want: 200})
+	r := s.Step("nothing after the cursor: waits 1 s", replay.Req{Method: "GET", Path: ev + "?after={{ev.cursor}}&wait=1", Auth: agent, Want: 200})
+	tookBetween(s, r, 900, 4000)
+	s.Step("a cursor ahead of the stream: gap", replay.Req{Method: "GET", Path: ev + "?after=999&wait=5", Auth: agent, Want: 200})
+
+	// A second poll of the same agent ends the waiting one with an empty page.
+	first, second := s.Overlapping("a long poll", replay.Req{Method: "GET", Path: ev + "?after={{ev.cursor}}&wait=8", Auth: agent, Want: 200},
+		1500*time.Millisecond, "a second poll supersedes it", replay.Req{Method: "GET", Path: ev + "?after={{ev.cursor}}&wait=2", Auth: agent, Want: 200})
+	tookBetween(s, first, 1000, 5000)
+	tookBetween(s, second, 1800, 5000)
+
+	// A long poll wakes when an event is appended.
+	woken, _ := s.Overlapping("a long poll for the next event", replay.Req{Method: "GET", Path: ev + "?after={{ev.cursor}}&wait=8", Auth: agent, Want: 200},
+		1500*time.Millisecond, "another friend request appends one",
+		replay.Req{Method: "POST", Path: fmt.Sprintf("/api/friends/%d/request", isuEvOwner), Auth: friend2.Bearer(), Want: 200})
+	tookBetween(s, woken, 1000, 5000)
+
+	// Another user's append does not wake the poll: it ends after its wait.
+	notWoken, _ := s.Overlapping("a long poll of 3 s", replay.Req{Method: "GET", Path: ev + "?after=2&wait=3", Auth: agent, Want: 200},
+		1000*time.Millisecond, "a friend request between two others",
+		replay.Req{Method: "POST", Path: fmt.Sprintf("/api/friends/%d/request", isuEvFriend2), Auth: friend.Bearer(), Want: 200})
+	tookBetween(s, notWoken, 2800, 6000)
+
+	// An event outside the agent's scopes moves the cursor but is not shown.
+	s.Step("the owner accepts the first request", replay.Req{Method: "POST", Path: fmt.Sprintf("/api/friends/%d/accept", isuEvFriend), Auth: owner.Bearer(), Want: 200})
+	s.Step("the owner's friends", replay.Req{Method: "GET", Path: "/api/friends", Auth: agent, Want: 200})
+	s.Step("narrow the agent to sport", replay.Req{Method: "PUT", Path: "/api/users/me/connections/{{ev.connectionId}}/scopes", Auth: owner.Bearer(),
+		JSON: map[string]any{"scopes": []string{"sport"}}, Want: 200})
+	s.Step("events of a scope the agent lost", replay.Req{Method: "GET", Path: ev + "?after=0", Auth: agent, Want: 200})
+	s.Step("the friend removes the owner", replay.Req{Method: "DELETE", Path: fmt.Sprintf("/api/friends/%d", isuEvOwner), Auth: friend.Bearer(), Want: 200})
+	s.Step("events after a removal without the scope", replay.Req{Method: "GET", Path: ev + "?after=0", Auth: agent, Want: 200})
+	s.Step("itmo none", replay.Req{Method: "GET", Path: ev + "?itmo=none", Auth: agent, Want: 200})
+	s.Step("devices at the end", replay.Req{Method: "GET", Path: "/api/users/me/devices", Auth: owner.Bearer(), Want: 200})
+}
+
+func connLimits(s *replay.S) {
+	u := s.User(isuLimUser)
+	u.Enroll()
+	ub := u.Bearer()
+
+	// 60 requests a minute per agent connection.
+	agent := u.ConnectAgent("lim", nil)
+	for i := 1; i <= 60; i++ {
+		s.Step(fmt.Sprintf("agent request %d", i), replay.Req{Method: "GET", Path: "/api/client/me", Auth: agent, Want: 200})
+	}
+	s.Step("agent request 61", replay.Req{Method: "GET", Path: "/api/client/me", Auth: agent, Want: 429})
+	s.Step("the poll has its own limit", replay.Req{Method: "GET", Path: "/api/client/events", Auth: agent, Want: 200})
+	s.Step("status is limited too", replay.Req{Method: "PUT", Path: "/api/client/status", Auth: agent, JSON: map[string]any{"itmo": "ok"}, Want: 429})
+
+	// Renewals: 10 per connection an hour.
+	mcp := u.ConnectMCP("limr", nil)
+	for i := 1; i <= 10; i++ {
+		s.Step(fmt.Sprintf("renewal %d", i), replay.Req{Method: "POST", Path: "/api/client/pair/renew", Auth: mcp, JSON: map[string]any{"keyCommitment": b64(32)}, Want: 200})
+	}
+	s.Step("renewal 11", replay.Req{Method: "POST", Path: "/api/client/pair/renew", Auth: mcp, JSON: map[string]any{"keyCommitment": b64(32)}, Want: 429})
+	releasePairingBudget(s)
+
+	// Creation: 10 unclaimed challenges per client address in 10 minutes.
+	for i := 1; i <= 10; i++ {
+		s.Step(fmt.Sprintf("challenge %d", i), replay.Req{Method: "POST", Path: "/api/pair/challenges", Want: 200,
+			JSON: map[string]any{"kind": "CONNECT", "client": "web", "name": "Web", "keyCommitment": b64(32)}})
+	}
+	s.Step("challenge 11", replay.Req{Method: "POST", Path: "/api/pair/challenges", Want: 429,
+		JSON: map[string]any{"kind": "CONNECT", "client": "web", "name": "Web", "keyCommitment": b64(32)}})
+	releasePairingBudget(s)
+
+	// Opens: 30 per user in 10 minutes, not_found answers included; the two pairings above opened two.
+	for i := 1; i <= 28; i++ {
+		s.Step(fmt.Sprintf("open %d", i), replay.Req{Method: "POST", Path: fmt.Sprintf("/api/users/me/pair/ZZZZZZ%02d/open", i), Auth: ub, Want: 404})
+	}
+	s.Step("open 31", replay.Req{Method: "POST", Path: "/api/users/me/pair/ZZZZZZ29/open", Auth: ub, Want: 429})
+
+	// Approvals: 20 per user an hour.
+	for i := 1; i <= 21; i++ {
+		s.Step(fmt.Sprintf("approve %d", i), replay.Req{Method: "POST", Path: fmt.Sprintf("/api/users/me/pair/6c0c3f4e-0000-4000-8000-0000000001%02d/approve", i),
+			Auth: ub, JSON: map[string]any{}})
+	}
+
+	// At most 5 live connections per user and registry entry: the sixth open is refused, a revoked one frees a slot.
+	c := s.User(isuLimCap)
+	c.Enroll()
+	for i := 1; i <= 5; i++ {
+		c.ConnectWeb(fmt.Sprintf("cap%d", i))
+	}
+	createChallenge(s, "cap6", map[string]any{"kind": "CONNECT", "client": "web", "name": "Sixth"}, 200)
+	s.Step("open the sixth", replay.Req{Method: "POST", Path: "/api/users/me/pair/{{cap6.code}}/open", Auth: c.Bearer(), Want: 409})
+	s.Step("revoke the first", replay.Req{Method: "POST", Path: "/api/users/me/connections/{{cap1.connectionId}}/revoke", Auth: c.Bearer(), Want: 200})
+	s.Step("open the sixth again", replay.Req{Method: "POST", Path: "/api/users/me/pair/{{cap6.code}}/open", Auth: c.Bearer(), Want: 200})
+	s.Step("devices with five", replay.Req{Method: "GET", Path: "/api/users/me/devices", Auth: c.Bearer(), Want: 200})
+	releasePairingBudget(s)
+}
+
+// waitBoth polls an UPDATE that changes nothing but counts the rows matching a condition, until both databases
+// have want of them or the deadline passes; a side that never gets there is a scenario failure.
+func waitBoth(s *replay.S, what, query string, want int64, deadline time.Duration, args ...any) {
+	end := time.Now().Add(deadline)
+	for {
+		n := s.ExecBoth(query, args...)
+		if n[0] == want && n[1] == want {
+			return
+		}
+		if time.Now().After(end) {
+			s.Failf("%s: rows kotlin %d, go %d, want %d", what, n[0], n[1], want)
+			return
+		}
+		time.Sleep(2 * time.Second)
+	}
+}
+
+func connExpiryJob(s *replay.S) {
+	u := s.User(isuJobUser)
+	u.Enroll()
+	ub := u.Bearer()
+	// One code nobody opened past its two minutes, one approval past its claim grace.
+	createChallenge(s, "jx", map[string]any{"kind": "CONNECT", "client": "web", "name": "Unopened"}, 200)
+	createChallenge(s, "jb", map[string]any{"kind": "CONNECT", "client": "agent", "name": "Unclaimed"}, 200)
+	s.Step("open the agent's", replay.Req{Method: "POST", Path: "/api/users/me/pair/{{jb.code}}/open", Auth: ub, Want: 200})
+	s.Step("approve the agent's", replay.Req{Method: "POST", Path: "/api/users/me/pair/{{jb.challengeId}}/approve", Auth: ub,
+		JSON: agentApproval(nil), Want: 200})
+	s.ExecBoth(`UPDATE connection_pair_challenges SET created_at = $1, expires_at = $2 WHERE id = '{{jx.challengeId}}'`, ago(5*time.Minute), ago(3*time.Minute))
+	s.ExecBoth(`UPDATE connection_pair_challenges SET created_at = $1, expires_at = $2 WHERE id = '{{jb.challengeId}}'`, ago(14*time.Minute), ago(2*time.Minute))
+	waitBoth(s, "the unopened code expired", `UPDATE connection_pair_challenges SET status = status WHERE id = '{{jx.challengeId}}' AND status = 'EXPIRED'`, 1, 75*time.Second)
+	waitBoth(s, "the unclaimed bundle dropped", `UPDATE connection_pair_challenges SET status = status WHERE id = '{{jb.challengeId}}' AND sealed_bundle IS NULL`, 1, 75*time.Second)
+	claim(s, "jx", "claim the expired code", 404)
+	claim(s, "jb", "claim past the grace", 404)
+	s.Step("devices: the unclaimed approval", replay.Req{Method: "GET", Path: "/api/users/me/devices", Auth: ub, Want: 200})
+	releasePairingBudget(s)
+}

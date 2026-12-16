@@ -143,3 +143,38 @@ func (s *S) ExecBoth(query string, args ...any) [2]int64 {
 	}
 	return n
 }
+
+// Overlapping sends two requests that overlap in time, on each side in turn: the first, then after delay the second
+// while the first is still in flight (a long poll and the poll that supersedes it). Both are recorded and compared
+// as steps, the first one first. The sides never overlap each other: Kotlin's pair ends before Go's starts.
+func (s *S) Overlapping(firstName string, first Req, delay time.Duration, secondName string, second Req) (*Result, *Result) {
+	r := s.r
+	var recs [2]*StepRecord
+	var ress [2]*Result
+	reqs := [2]Req{first, second}
+	for i, name := range []string{firstName, secondName} {
+		s.steps++
+		recs[i] = &StepRecord{Scenario: s.name, N: s.steps, Name: name, Method: reqs[i].Method,
+			Auth: s.Subst(Kotlin, reqs[i].Auth.Label), Want: reqs[i].Want}
+		ress[i] = &Result{s: s, Step: recs[i]}
+	}
+	for _, side := range Sides {
+		for i := range reqs {
+			recs[i].Path[side] = s.Subst(side, reqs[i].Path)
+		}
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			ress[0].Resp[side] = r.send(s, side, reqs[0], &recs[0].Side[side])
+		}()
+		time.Sleep(delay)
+		ress[1].Resp[side] = r.send(s, side, reqs[1], &recs[1].Side[side])
+		<-done
+		r.learn(side, ress[0].Resp[side])
+		r.learn(side, ress[1].Resp[side])
+	}
+	return s.record(recs[0], ress[0], reqs[0]), s.record(recs[1], ress[1], reqs[1])
+}
+
+// Ms is how long a side took to answer a step, in milliseconds.
+func (r *Result) Ms(side Side) float64 { return r.Step.Side[side].Ms }

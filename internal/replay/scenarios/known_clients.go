@@ -12,5 +12,10 @@ func init() {
 		replay.Known{ID: "clients-empty-body-message", Class: replay.ClassError, Where: "error.message",
 			Kotlin: "Invalid request body", Go: "Request could not be handled", Scenario: "devices/register",
 			Op: "DELETE /api/device/current", Reason: bodies},
+		replay.Known{ID: "clients-empty-body-status-approve", Class: replay.ClassStatus, Kotlin: "400", Go: "415",
+			Scenario: "connections/pair-errors", Op: "POST /api/users/me/pair/{challengeId}/approve", Reason: bodies},
+		replay.Known{ID: "clients-empty-body-message-approve", Class: replay.ClassError, Where: "error.message",
+			Kotlin: "Invalid request body", Go: "Request could not be handled", Scenario: "connections/pair-errors",
+			Op: "POST /api/users/me/pair/{challengeId}/approve", Reason: bodies},
 	)
 }
