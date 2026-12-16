@@ -1,11 +1,13 @@
 package fake
 
 import (
+	"crypto/tls"
 	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -57,5 +59,60 @@ func TestFakeAnswersRealmStubsHandlersAndRefusesTheRest(t *testing.T) {
 	}
 	if got := strings.Join(answers, ","); got != "stub,refused,handler,refused" {
 		t.Errorf("calls after 1: %s", got)
+	}
+}
+
+func TestHandlersOfOnePatternPassWhatIsNotTheirs(t *testing.T) {
+	srv := &Server{Realm: &stand.Realm{Key: stand.OtherKey()}, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	for _, name := range []string{"first", "second"} {
+		Handle("generativelanguage.googleapis.com", "GET", "/pass/*", func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Query().Get("who") == name {
+				_, _ = io.WriteString(w, name)
+			}
+		})
+	}
+	call := func(query string) (int, string) {
+		w := httptest.NewRecorder()
+		srv.ServeHTTP(w, httptest.NewRequest("GET", "https://generativelanguage.googleapis.com/pass/x?"+query, nil))
+		return w.Code, w.Body.String()
+	}
+	if code, body := call("who=first"); code != 200 || body != "first" {
+		t.Errorf("first: %d %s", code, body)
+	}
+	if code, body := call("who=second"); code != 200 || body != "second" {
+		t.Errorf("second: %d %s", code, body)
+	}
+	if code, _ := call("who=nobody"); code != 503 {
+		t.Errorf("nobody answers: %d", code)
+	}
+}
+
+func TestConnectTunnelsToTheFakeItself(t *testing.T) {
+	srv := &Server{Realm: &stand.Realm{Key: stand.OtherKey()}, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	Handle("generativelanguage.googleapis.com", "POST", "/tunnel/*", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, "tunnelled "+r.Header.Get("X-Key"))
+	})
+	certs := httptest.NewTLSServer(http.NotFoundHandler())
+	certs.Close()
+	proxy := httptest.NewServer(srv.proxyOr(srv, certs.TLS))
+	defer proxy.Close()
+	proxyURL, _ := url.Parse(proxy.URL)
+	client := &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(proxyURL),
+		TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}} //nolint:gosec // the test certificate names no such host
+	for range 2 {
+		req, _ := http.NewRequest("POST", "https://generativelanguage.googleapis.com/tunnel/x", strings.NewReader("{}"))
+		req.Header.Set("X-Key", "k")
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if string(body) != "tunnelled k" {
+			t.Errorf("answer: %d %s", resp.StatusCode, body)
+		}
+	}
+	if n := len(srv.calls); n != 2 || srv.calls[0].Host != "generativelanguage.googleapis.com" || srv.calls[0].Body != "{}" {
+		t.Errorf("calls: %+v", srv.calls)
 	}
 }

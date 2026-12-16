@@ -91,7 +91,9 @@ func (s *S) Await(name string, req Req, timeout time.Duration, done func(*Resp) 
 			if !ok || c.Answer == "realm" || !slices.Contains(hosts, c.Host) {
 				continue
 			}
-			jobs[side] = append(jobs[side], fmt.Sprintf("job: %s https://%s%s -> %d %s", c.Method, c.Host, c.Path, c.Status, c.Answer))
+			// The step's own lines have this form too: a job's call that lands while the step's request is in flight
+			// is listed with the step's calls, so the two lists compare whole.
+			jobs[side] = append(jobs[side], fmt.Sprintf("%s https://%s%s -> %d %s", c.Method, c.Host, c.Path, c.Status, c.Answer))
 		}
 	}
 	res := s.Step(name, req)

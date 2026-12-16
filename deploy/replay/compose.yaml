@@ -18,6 +18,17 @@ x-backend-env: &backend-env
   DB_PASSWORD: ${REPLAY_DB_PASSWORD:-replay}
   CONNECTIONS_IDENTITY_KEY: ${REPLAY_IDENTITY_KEY:-}
   TZ: UTC
+  # Off as in production by default; REPLAY_REVIEWS_SYNC=true and REPLAY_AI_SUMMARY=true in the environment of
+  # `stand.sh run` turn them on with answers of the fake (fake/reviews_project.go, fake/gemini.go). The fake is also
+  # the gemini-proxy. The delays are shorter than production's so a run takes seconds.
+  REVIEWS_SYNC_ENABLED: ${REPLAY_REVIEWS_SYNC:-false}
+  REVIEWS_SYNC_REQUEST_DELAY: 200ms
+  AI_SUMMARY_ENABLED: ${REPLAY_AI_SUMMARY:-false}
+  GEMINI_MODEL: replay-flash-lite
+  GEMINI_PROXY_HOST: fake
+  GEMINI_PROXY_PORT: "80"
+  AI_SUMMARY_DAILY_BUDGET: "4"
+  AI_SUMMARY_REQUEST_DELAY: 1s
 
 services:
   db:
