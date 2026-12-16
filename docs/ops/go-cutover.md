@@ -45,14 +45,17 @@ All of these hold before the change is merged into `dev`.
 4. **The server's stack files are edited** as in
    [Server changes](#server-changes), for `itmowidgets-dev` before the merge.
    The edits are harmless for the running Kotlin image.
-5. **Owner decides**: whether `V44` ships first. The
+5. **`V44` is in place before the Go image arrives.** The
    [database rules](database.md#migrations) say a release that changes the
-   framework carries no migration. Merging `go-rewrite-prep` (which has
-   `V44` and leaves `deliver.yml` on Kotlin) into `dev`, and releasing it to
-   production, before the cut-over lets the Kotlin image apply `V44`, so the
-   cut-over itself changes no schema. Otherwise the Go image applies `V44` at
-   its first start (the bootstrap below); both are expand-only and roll back
-   by the image.
+   framework carries no migration, so `V44` ships with a Kotlin image first
+   and the cut-over itself changes no schema. Development has it since
+   2026-12-17 (image `sha-70812dad78bb`: `Successfully applied 1 migration
+   ... now at version v44`, 43 history rows), and production since the same
+   day (release `v1.23.1` of that commit through `release.yml`, the same
+   Flyway lines and 43 history rows). The Go image then logs no bootstrap
+   line at its first start. Should an environment still be at `V43`, the Go image
+   applies `V44` itself (the bootstrap below); that order was checked on a
+   copy of the development database as well.
 6. A latency baseline of development on the Kotlin image, for the comparison
    after the switch:
 

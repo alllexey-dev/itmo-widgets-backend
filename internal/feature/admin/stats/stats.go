@@ -103,11 +103,11 @@ func tab[T any](figures func(ctx context.Context, adminID uuid.UUID, from, to *j
 			return err
 		}
 		query := r.URL.Query()
-		from, err := stats.ParseDay(query.Get("from"))
+		from, err := queryDay(query.Get("from"))
 		if err != nil {
 			return err
 		}
-		to, err := stats.ParseDay(query.Get("to"))
+		to, err := queryDay(query.Get("to"))
 		if err != nil {
 			return err
 		}
@@ -147,10 +147,10 @@ func (h *Handlers) auditPage(w http.ResponseWriter, r *http.Request) error {
 	}
 	filter.targetType = httpx.Query(r, "targetType")
 	filter.target = httpx.Query(r, "target")
-	if filter.from, err = httpx.QueryDate(r, "from"); err != nil {
+	if filter.from, err = queryDay(r.URL.Query().Get("from")); err != nil {
 		return err
 	}
-	if filter.to, err = httpx.QueryDate(r, "to"); err != nil {
+	if filter.to, err = queryDay(r.URL.Query().Get("to")); err != nil {
 		return err
 	}
 	pageNumber, err := intOr(r, "page", 0)

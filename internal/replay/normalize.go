@@ -36,8 +36,9 @@ var (
 	timeRe = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})?$`)
 )
 
-// OpaqueRule makes a value that is random by design (a token, a secret, a code) compare equal to the other side's
-// value of the same rule. Path matches the dotted JSON path, '*' standing for one element; Pattern the value. A rule
+// OpaqueRule makes a value that is random by design (a token, a secret, a code), or a number that measures the
+// speed of the side (a latency read from the HTTP counters), compare equal to the other side's value of the same
+// rule. Path matches the dotted JSON path, '*' standing for one element; Pattern the value. A rule
 // with both needs both. A value is opaque only when the values of both sides match the rule, so a token on one side
 // and null or a number on the other is still a difference.
 type OpaqueRule struct {

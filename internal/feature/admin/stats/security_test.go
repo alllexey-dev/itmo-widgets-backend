@@ -156,6 +156,7 @@ func TestAuditParametersAndPageBoundsAreValidated(t *testing.T) {
 		"/api/admin/audit?actorIsu=abc",
 		"/api/admin/audit?actorIsu=2147483648",
 		"/api/admin/audit?page=first",
+		"/api/admin/audit?from=10000-01-01",
 	} {
 		wantError(t, fx.do(t, target, apitest.Bearer(adminISU)), target, http.StatusBadRequest, "invalid_request")
 	}
@@ -178,6 +179,13 @@ func TestAStatisticsPeriodIsValidatedBeforeAnyQuery(t *testing.T) {
 		{"from=2023-09-20&to=2026-09-24", "invalid_request_data"},
 		{"from=2026-13-01", "invalid_request"},
 		{"to=yesterday", "invalid_request"},
+		// java.time reads a signed year of five digits: the period rules answer it, not the parser.
+		{"from=%2B10000-01-01&to=%2B10000-01-02", "invalid_request_data"},
+		{"from=%2B10000-01-01", "invalid_request_data"},
+		{"from=-10000-01-01", "invalid_request_data"},
+		{"to=10000-01-01", "invalid_request"},
+		{"to=%2B2026-09-24", "invalid_request"},
+		{"to=%2B10000-02-30", "invalid_request"},
 	}
 	for _, route := range []string{"sport", "moderation", "features", "audience", "server"} {
 		for _, tc := range rejected {

@@ -214,6 +214,16 @@ func TestTheAutoSignLimitIsAuditedOncePerChange(t *testing.T) {
 		"SPORT_SETTINGS_CHANGED sport-settings autoSignLimit 25 -> 0")
 }
 
+// Kotlin's field is an Int: a value past 32 bits fails reading the body, before the range check.
+func TestAnAutoSignLimitPast32BitsIsAnUnreadableBody(t *testing.T) {
+	w, _ := adminWorld(t)
+	for _, body := range []string{`{"autoSignLimit":3000000000}`, `{"autoSignLimit":-2147483649}`} {
+		w.fails(t, adminISU, "PUT", "/api/admin/system/sport/settings", body, http.StatusBadRequest,
+			"invalid_request", "Invalid request body")
+	}
+	w.wantAudits(t)
+}
+
 func TestAppVersionsAreValidatedAndAuditedOncePerChangeWithTheirPlatform(t *testing.T) {
 	w, _ := adminWorld(t)
 	for _, body := range []string{

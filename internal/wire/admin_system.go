@@ -38,9 +38,9 @@ type AdminSportSettings struct {
 }
 
 // AdminSportSettingsRequest is the body of `PUT /api/admin/system/sport/settings`; the service validates the value
-// against 0..100.
+// against 0..100. The field is 32 bits as Kotlin's Int: a value past it is an unreadable body, not one out of range.
 type AdminSportSettingsRequest struct {
-	AutoSignLimit int `json:"autoSignLimit"`
+	AutoSignLimit int32 `json:"autoSignLimit"`
 }
 
 // AdminAppVersion is one platform's version metadata served by `/api/app/version-info`; Overridden is true once

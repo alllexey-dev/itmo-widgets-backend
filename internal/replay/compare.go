@@ -133,6 +133,9 @@ func (c *comparer) value(path string, k, g *jsontree.Node) {
 		c.str(path, k.Text, g.Text)
 	default:
 		if k.Text != g.Text {
+			if _, ok := opaqueRule(path, k.Text, g.Text); ok && k.Kind == jsontree.Number {
+				return
+			}
 			c.add(ClassBody, path, k.Text, g.Text, "")
 		}
 	}
