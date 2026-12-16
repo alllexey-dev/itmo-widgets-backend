@@ -389,7 +389,7 @@ func isSpaceOrControl(r rune) bool { return isWhitespace(r) || r <= 0x1f || r >=
 
 // isWhitespace is Kotlin's Char.isWhitespace: Java whitespace or a Unicode space separator.
 func isWhitespace(r rune) bool {
-	return unicode.IsSpace(r) || unicode.In(r, unicode.Zs, unicode.Zl, unicode.Zp) || r >= 0x1c && r <= 0x1f
+	return r >= '\t' && r <= '\r' || r >= 0x1c && r <= 0x1f || unicode.In(r, unicode.Zs, unicode.Zl, unicode.Zp)
 }
 
 // utf16Length is the length Kotlin's String.length reports.
