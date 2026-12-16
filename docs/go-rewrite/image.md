@@ -1,0 +1,153 @@
+# The Go image and the single host
+
+What wave 2 built for running the Go Backend: the image, a stack for one host
+with its own PostgreSQL, the variables file, and what has to change in the
+running deployment at the cut-over. Until then `deploy/Dockerfile`,
+`deploy/compose.yaml`, `deliver.yml`, `release.yml` and
+[deployment](../ops/deployment.md) describe the Kotlin image that runs.
+
+| File | What it is |
+|---|---|
+| `deploy/Dockerfile.go` | the Go image |
+| `.dockerignore` | the context filter of that image (the build context is the repository root) |
+| `deploy/go/compose.yaml` | the single-host stack: Backend and PostgreSQL 17 |
+| `deploy/go/.env.example` | every variable the Go Backend reads, by feature, with its default |
+| `deploy/postgres/002-local-superuser.sh` | keeps the superuser of the single-host database off the network |
+
+## The image
+
+```bash
+docker build -f deploy/Dockerfile.go -t itmo-widgets-backend:go .
+```
+
+- Two stages: `golang:1.26-alpine` (the version of `go.mod`) builds
+  `./cmd/backend` with `CGO_ENABLED=0`, `-trimpath` and `-ldflags='-s -w'`
+  into a static binary of about 42 MB; `alpine:3.22` runs it. The image is
+  about 51 MB unpacked, 17 MB compressed.
+- Alpine rather than distroless: `cmd/backend` has no probe command, so the
+  healthcheck needs a shell and `wget`. Alpine has the CA bundle for outbound
+  TLS (My ITMO, ISU, FCM, Gemini). Time zones are embedded in the binary
+  (`internal/platform/clock` imports `time/tzdata`), so the base needs no
+  zoneinfo and `Europe/Moscow` works anyway. If the binary gains a probe
+  subcommand, the runtime stage can become `gcr.io/distroless/static`
+  with that subcommand as the healthcheck.
+- The build context is the repository root, because `go.mod`,
+  `migrations.go` and the embedded `src/main/resources/db/migration` live
+  there. The root `.dockerignore` lets through only those and `cmd/`,
+  `internal/`, so `properties.env` and `serviceAccountKey.json` never reach
+  the builder. It is a root file and not `Dockerfile.go.dockerignore` because
+  the legacy builder reads only the root one. The Kotlin image keeps `deploy/`
+  as its context and `deploy/.dockerignore`.
+- The container contract of the Kotlin image: port 8080, user `10001:10001`
+  (the read-only Firebase key and the sheet-analyzer socket group are set up
+  for that uid), SIGTERM as the stop signal, the same environment variable
+  names, the Firebase key at `FIREBASE_KEY_PATH` and the analyzer socket at
+  `SHEET_ANALYZER_SOCKET`, wherever they are mounted. `DB_URL` accepts the
+  JDBC form the current `.env` files use.
+- `HEALTHCHECK` asks `GET /api/ready` (`${SERVER_PORT:-8080}`): healthy while
+  the process is up and its database answers, whatever the role, so a warm
+  standby counts as healthy, as deploys need
+  ([multi-node.md](multi-node.md#deploy)).
+- The root file system can be read-only: the binary writes nothing.
+
+## The single host
+
+```bash
+cd deploy/go
+cp .env.example .env      # set DB_PASSWORD
+docker compose up -d --build
+```
+
+- `database`: `postgres:17` on a named volume, not published on the host.
+  `001-app-role.sh` (shared with the Kotlin stack) creates the application
+  role, which owns the schema; `002-local-superuser.sh` rejects the
+  superuser on every TCP connection. The superuser gets the application
+  password so that no fourth variable is required, and can log in only
+  inside the container: `docker compose exec database psql -U postgres -d
+  itmowidgets`.
+- `backend`: built from the repository, published on
+  `127.0.0.1:${BACKEND_HOST_PORT:-8080}`, every variable of `.env` passed
+  through `env_file`, so a variable works by being in the file and Compose
+  repeats no defaults. Read-only root, all capabilities dropped,
+  `no-new-privileges`.
+- `stop_grace_period: 60s`: the shutdown order of
+  [multi-node.md](multi-node.md#shutdown) is bounded by about 45 s.
+- The healthcheck asks `/api/ready` and then `/api/health`: healthy means
+  the database answers and this instance is active (it holds the lease and
+  has run the migrations). On one host the only instance is always active.
+- A directory of its own (`deploy/go/`), because Compose reads `.env` from
+  the directory of the compose file and `deploy/.env` belongs to the Kotlin
+  stack.
+- The Firebase key and the analyzer socket are commented examples in the
+  compose file; Gemini needs a proxy (`GEMINI_PROXY_HOST`) the stack does not
+  bring.
+
+With nothing but the three database variables the start log has one
+`module on` line per module, `push: Firebase is not configured; pushes are
+logged, not sent` and `connection identity is off: no signing key`; the
+first start then logs `bootstrap: migrated a schema without the leader lease`
+with `applied: 43` (V1-V44 without V23), `leader lease taken` and `instance
+is active`. A restart on the same volume migrates nothing.
+
+## The variables file
+
+`deploy/go/.env.example` lists every variable `internal/platform/config`
+reads, grouped by feature: the three required ones first with working
+values except the password, every other one commented out with its default.
+Names and defaults are those of `application.properties`; Go adds
+`NODE_NAME`, `SERVER_PORT`, `DB_MAX_CONNS`, `TRUSTED_PROXIES`,
+`AI_SUMMARY_PROVIDER` and the `FEATURE_<NAME>_ENABLED` switches. The stack's
+own variables (`COMPOSE_PROJECT_NAME`, `POSTGRES_DB`, `POSTGRES_IMAGE`,
+`BACKEND_IMAGE`, `BACKEND_BIND`, `BACKEND_HOST_PORT`) are in it too.
+
+## At the cut-over
+
+`deploy/compose.yaml` (and the server's copies in `itmowidgets-dev` and
+`itmowidgets`):
+
+- `backend.build` points at the Go image: `context: ..`,
+  `dockerfile: deploy/Dockerfile.go` (only for local builds; the server pulls
+  `BACKEND_IMAGE`).
+- Add `stop_grace_period: 60s` to `backend`. Today the file sets none, so
+  Docker's 10 s applies, which would cut the Go drain and the last counter
+  flush.
+- Add `NODE_NAME` per environment (for example `home-dev`), or the `X-Node`
+  header and the lease holder carry the container id.
+- Optionally `read_only: true`, `cap_drop: [ALL]` and `no-new-privileges`
+  as in the single-host stack.
+- The comment "Exactly one replica by design" no longer holds: a second
+  replica would be a warm standby. Keep one replica until the multi-node work.
+- Everything else stays: the variables, the Firebase key mount, the analyzer
+  socket mount and `group_add`, `gemini-proxy`, the networks, the uid.
+
+`.github/workflows/deliver.yml`:
+
+- Replace the Java setup, `./gradlew build` and "Stage the jar" with
+  `actions/setup-go` (`go-version-file: go.mod`), `go vet ./...` and
+  `go test ./...` (the PostgreSQL tests need Docker, which `ubuntu-latest`
+  has). Whether `./gradlew build` keeps running as a check of the Kotlin
+  reference until it is deleted is the owner's call.
+- The build step uses `context: .` and `file: deploy/Dockerfile.go`. The
+  image name and the `sha-<12 hex>` tag stay, so `platform deploy`,
+  `platform history` and `platform rollback` treat Kotlin and Go images alike.
+
+`.github/workflows/release.yml` needs no change: it re-tags the image
+`deliver.yml` tested and deploys it, whatever the image holds.
+
+`platform deploy` waits for `GET /api/app/version-info` 200, which the Go
+image answers too. For several nodes it should wait for `GET /api/ready`
+instead ([multi-node.md](multi-node.md#deploy)).
+
+Rollback stays `platform rollback`: the Kotlin image validates the history
+the Go runner writes and ignores `V44`.
+
+## Still to check
+
+The image against a copy of the development database (the last item of the
+definition of done) needs the owner: a dump of `itmowidgets-dev` restored into
+a scratch PostgreSQL 17 with the same role, then this image started with that
+`DB_URL`, `DB_USER` and `DB_PASSWORD` and no seeds or keys. Expected: the
+bootstrap applies only `V44` (the schema has no `job_leader` yet, so the log
+says `bootstrap: migrated a schema without the leader lease` with
+`applied: 1`), the smoke endpoints of [deployment](../ops/deployment.md#environments)
+answering as in Kotlin, and `flyway_schema_history` gaining exactly one row.
