@@ -2,6 +2,7 @@ package queue
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -33,6 +34,10 @@ type intent struct {
 func (in *intent) key() attemptKey {
 	return attemptKey{Kind: in.Kind, EntryID: in.EntryID, Attempt: in.Attempt}
 }
+
+// fenceFailed makes any failed fence end the pass, not only ErrNotLeader: an instance that cannot prove it holds the
+// lease (a lost row or a failed read of it) must not act on the next candidate either.
+func fenceFailed(err error) error { return fmt.Errorf("%w: %w", errLeaseLost, err) }
 
 // lockCandidate takes the candidate owner's lock; false when the owner is gone.
 func (s *service) lockCandidate(ctx context.Context, c candidate) (bool, error) {
@@ -92,7 +97,7 @@ func (s *service) prepareAuto(ctx context.Context, c candidate, lessonID int64, 
 			return nil
 		}
 		if err := s.fence(ctx); err != nil {
-			return err
+			return fenceFailed(err)
 		}
 		e.RealLessonID = &lesson.ID
 		reserve(&e.entryState, now)
@@ -149,7 +154,7 @@ func (s *service) prepareFree(ctx context.Context, c candidate, lessonID int64) 
 			return nil
 		}
 		if err := s.fence(ctx); err != nil {
-			return err
+			return fenceFailed(err)
 		}
 		reserve(&e.entryState, now)
 		if err := s.st.updateFree(ctx, e); err != nil {

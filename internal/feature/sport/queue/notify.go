@@ -86,7 +86,7 @@ func (s *service) reconcileForecasts(ctx context.Context, capacities map[int64]i
 					remaining--
 					return s.deliver(ctx, in)
 				}
-				_, err := s.transferEntry(ctx, c, lessonID)
+				_, _, err := s.transferEntry(ctx, c, lessonID)
 				return err
 			}()
 			if err != nil {
@@ -181,9 +181,10 @@ func (s *service) notifyFree(ctx context.Context, limits map[int64]ports.MyItmoS
 
 // transferEntry moves an unbound forecast whose lesson has no place for it to that lesson's free queue, in one
 // transaction under the owner lock. The forecast ends satisfied when the user already has the lesson, else expired.
-// A false second result is an obsolete candidate.
-func (s *service) transferEntry(ctx context.Context, c candidate, lessonID int64) (transferResult, error) {
+// A false second result is an obsolete candidate (Kotlin null), told apart from transferCreated.
+func (s *service) transferEntry(ctx context.Context, c candidate, lessonID int64) (transferResult, bool, error) {
 	var result transferResult
+	done := false
 	err := s.db.InTx(ctx, func(ctx context.Context) error {
 		if ok, err := s.lockCandidate(ctx, c); err != nil || !ok {
 			return err
@@ -210,9 +211,16 @@ func (s *service) transferEntry(ctx context.Context, c candidate, lessonID int64
 		} else {
 			expireEntry(&e.entryState, now)
 		}
-		return s.st.updateAuto(ctx, e)
+		if err := s.st.updateAuto(ctx, e); err != nil {
+			return err
+		}
+		done = true
+		return nil
 	})
-	return result, err
+	if err != nil {
+		return 0, false, err
+	}
+	return result, done, nil
 }
 
 // deliver is best effort after the reservation committed; a send already in progress cannot be recalled. One executor
