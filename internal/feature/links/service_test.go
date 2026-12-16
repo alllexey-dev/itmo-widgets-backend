@@ -105,7 +105,9 @@ func (w *world) decideLink(linkID uuid.UUID, action wire.ModerationAction, note 
 	return d
 }
 
-func (w *world) premoderation(on bool) { w.setPolicy(func(p *wire.ModerationPolicy) { p.Premoderation = on }) }
+func (w *world) premoderation(on bool) {
+	w.setPolicy(func(p *wire.ModerationPolicy) { p.Premoderation = on })
+}
 
 func ids(links []wire.SubjectLink) []uuid.UUID {
 	out := []uuid.UUID{}
