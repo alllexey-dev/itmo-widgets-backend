@@ -74,24 +74,43 @@ var (
 
 // Handle registers a canned answer in code for host (one of stand.Hosts), method ("" for any) and a path pattern of
 // path.Match. Call it from init() of a hosts_<name>.go file; the request's side is in the X-Replay-Side header.
+// Several files may register one pattern (ISU serves every page at /pls/apex/f): a handler that writes nothing, not
+// even a header, passes the request to the next one in registration order, so each answers only its own data.
 func Handle(host, method, pattern string, h http.HandlerFunc) {
 	routesMu.Lock()
 	defer routesMu.Unlock()
 	routes = append(routes, route{host, method, pattern, h})
 }
 
-func findRoute(host, method, p string) http.HandlerFunc {
+func findRoutes(host, method, p string) []http.HandlerFunc {
 	routesMu.Lock()
 	defer routesMu.Unlock()
+	var out []http.HandlerFunc
 	for _, r := range routes {
 		if r.host != host || r.method != "" && r.method != method {
 			continue
 		}
 		if ok, _ := path.Match(r.pattern, p); ok {
-			return r.h
+			out = append(out, r.h)
 		}
 	}
-	return nil
+	return out
+}
+
+// passWriter tells whether a handler answered.
+type passWriter struct {
+	http.ResponseWriter
+	wrote bool
+}
+
+func (p *passWriter) WriteHeader(code int) {
+	p.wrote = true
+	p.ResponseWriter.WriteHeader(code)
+}
+
+func (p *passWriter) Write(b []byte) (int, error) {
+	p.wrote = true
+	return p.ResponseWriter.Write(b)
 }
 
 // SideHeader carries the calling side to a Handle function.
@@ -157,10 +176,13 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request, side, host strin
 		_, _ = io.WriteString(w, st.Body)
 		return "stub"
 	}
-	if h := findRoute(host, r.Method, r.URL.Path); h != nil {
-		r.Header.Set(SideHeader, side)
-		h(w, r)
-		return "handler"
+	r.Header.Set(SideHeader, side)
+	for _, h := range findRoutes(host, r.Method, r.URL.Path) {
+		pw := &passWriter{ResponseWriter: w}
+		h(pw, r)
+		if pw.wrote {
+			return "handler"
+		}
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusServiceUnavailable)
@@ -234,7 +256,7 @@ func (s *Server) Run(ctx context.Context, cert tls.Certificate, control string) 
 	errs := make(chan error, 3)
 	tlsSrv := &http.Server{Addr: ":443", Handler: s, TLSConfig: &tls.Config{Certificates: []tls.Certificate{cert}},
 		ReadHeaderTimeout: 10 * time.Second}
-	plain := &http.Server{Addr: ":80", Handler: s, ReadHeaderTimeout: 10 * time.Second}
+	plain := &http.Server{Addr: ":80", Handler: s.proxyOr(s, tlsSrv.TLSConfig), ReadHeaderTimeout: 10 * time.Second}
 	ctl := &http.Server{Addr: control, Handler: s.Control(), ReadHeaderTimeout: 10 * time.Second}
 	go func() { errs <- tlsSrv.ListenAndServeTLS("", "") }()
 	go func() { errs <- plain.ListenAndServe() }()
