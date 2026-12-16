@@ -15,9 +15,9 @@ import (
 
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/config"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/jsonx"
-	"github.com/alllexey-dev/itmo-widgets-backend/internal/wire"
 	testclock "github.com/alllexey-dev/itmo-widgets-backend/internal/testkit/clock"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/testkit/pgtest"
+	"github.com/alllexey-dev/itmo-widgets-backend/internal/wire"
 )
 
 type reply struct {
@@ -279,7 +279,9 @@ func TestKeycloakLoginFormMeansExpired(t *testing.T) {
 
 func TestLoginFailuresHaveBoundedSummaries(t *testing.T) {
 	f := newFakeISU(t)
-	f.setRoute(func(target string) reply { return reply{status: 302, location: "/pls/apex/loop?n=" + strconv.Itoa(len(target))} })
+	f.setRoute(func(target string) reply {
+		return reply{status: 302, location: "/pls/apex/loop?n=" + strconv.Itoa(len(target))}
+	})
 	_, err := f.defaultClient().Login(context.Background(), "seed-identity-value")
 	if got := failureOf(t, err).Summary(); got != "MAPPING login redirects" {
 		t.Fatal(got)
