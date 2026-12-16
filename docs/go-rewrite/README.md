@@ -116,8 +116,10 @@ single host with no cluster around it:
    sync, AI summaries and sheet rules at every start, which is safe only with
    one process. In Go every lease has a holder and an expiry, is renewed by its
    runner, is taken over only when expired and released only `WHERE holder =
-   me`. ISU login and My ITMO token refresh lock their `service_credentials`
-   row around the rotation.
+   me`. ISU login and My ITMO token refresh rotate their `service_credentials`
+   value under a guard: a session advisory lock around the upstream call (no
+   transaction stays open across it), then a short transaction that stores the
+   new value only while the row still holds the one that was used.
 3. **Local database, warm standby.** Backend connects only to the database of
    its own node (one DSN, as today). It is active only while it holds the
    lease, `pg_is_in_recovery()` was false at its last look, and it has run the

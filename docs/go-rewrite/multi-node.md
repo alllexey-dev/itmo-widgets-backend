@@ -117,7 +117,9 @@ times come from the database clock (`now()`).
   renewal waits for them.
 - Work leases (reviews sync, AI summaries, sheet rules) carry a holder and an
   expiry and are never cleared at startup. ISU and My ITMO credential rotation
-  lock their `service_credentials` row.
+  runs under a session advisory lock per credential, with no transaction open
+  across the upstream call, and stores the new value in a short transaction
+  only while the row still holds the value that was used.
 
 On a single host the lease is always held by the only process; it costs one
 `UPDATE` every 10 s.
@@ -369,7 +371,7 @@ credential row locks come with their features):
   is held;
 - the leader lease with fencing token, self-demotion and release on SIGTERM;
   the lease checked before actions in the world;
-- work leases with holders and expiry, row locks for credential rotation;
+- work leases with holders and expiry, the advisory-lock guard for credential rotation;
 - `GET /api/health` aware of the lease, `GET /api/ready` for deploys,
   `NODE_NAME`, `X-Node`, `TRUSTED_PROXIES`;
 - migrations run only under the lease;

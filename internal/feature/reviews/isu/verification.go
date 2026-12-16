@@ -240,7 +240,8 @@ func (v *Verifier) postponeAllDue(ctx context.Context, now, until time.Time) (in
 	return reviews + links, err
 }
 
-// login opens a session under the lock of the cookie row; zero on success, otherwise how long due checks wait.
+// login opens a session under the rotation guard of the cookie (ports.CredentialRotation); zero on success, otherwise
+// how long due checks wait.
 func (v *Verifier) login(ctx context.Context, run *runStats) (time.Duration, error) {
 	var opened *Session
 	present, err := v.rotation.Rotate(ctx, credential,
