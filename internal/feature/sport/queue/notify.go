@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/apierr"
+	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/clock"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/leader"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/ports"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/wire"
@@ -22,16 +23,6 @@ import (
 
 // attemptKeyData is the top-level FCM data key, next to recipient_isu, that names the attempt a sport push is.
 const attemptKeyData = "attempt"
-
-var moscow = mustMoscow()
-
-func mustMoscow() *time.Location {
-	loc, err := time.LoadLocation("Europe/Moscow")
-	if err != nil {
-		panic(err)
-	}
-	return loc
-}
 
 // stopsPass tells the errors that end a pass from those of one candidate.
 func stopsPass(err error) bool {
@@ -260,7 +251,7 @@ func placeFreeAlert(in *intent) wire.PushAlert {
 }
 
 // startText is the lesson start in Moscow, digits only, so the text needs no month names in Backend.
-func startText(t time.Time) string { return t.In(moscow).Format("02.01 15:04") }
+func startText(t time.Time) string { return t.In(clock.Moscow).Format("02.01 15:04") }
 
 // notifyAgentBooked tells the owner's phones that their self-hosted agent booked a lesson; best effort after the
 // satisfaction commits, so its failure is only logged, by class.
