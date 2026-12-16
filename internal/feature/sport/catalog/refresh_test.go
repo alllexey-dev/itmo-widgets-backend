@@ -592,17 +592,18 @@ func TestFutureDurationOriginIsClamped(t *testing.T) {
 	}
 }
 
-// The lessons read back on the Moscow wall clock, as the queues and the wire expect (+03:00).
-func TestLessonsReadInMoscow(t *testing.T) {
+// The lessons read back in UTC, whatever offset the upstream sent: Kotlin's entity reads them so, and the wire writes
+// lesson start and end with Z (seen on the replay stand).
+func TestLessonsReadInUTC(t *testing.T) {
 	h := newHarness(t)
 	h.refs(refs)
-	start := time.Date(2026, 9, 10, 7, 0, 0, 0, time.UTC)
+	start := time.Date(2026, 9, 10, 10, 0, 0, 0, time.FixedZone("", 3*3600))
 	h.apply(apiLesson(1, start, refs))
 	got, err := h.m.Lessons().Lesson(h.ctx(), 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Start.Format(time.RFC3339) != "2026-09-10T10:00:00+03:00" || got.TeacherName != "Teacher 100000001" ||
+	if got.Start.Format(time.RFC3339) != "2026-09-10T07:00:00Z" || got.TeacherName != "Teacher 100000001" ||
 		got.TimeSlotStart != "12:00" || got.SectionName != "Synthetic section" || got.RoomName != "Synthetic room" {
 		t.Fatalf("lesson %+v", got)
 	}

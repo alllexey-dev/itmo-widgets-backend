@@ -304,7 +304,7 @@ func TestLessonsPort(t *testing.T) {
 		t.Fatal(err)
 	}
 	if l.ID != 31 || l.SectionID != refsID || l.TeacherName != fmt.Sprintf("Teacher %d", refsID) ||
-		l.TimeSlotStart != "12:00" || l.TimeSlotEnd != "13:00" || !l.Start.Equal(at) || l.Start.Location().String() != "Europe/Moscow" ||
+		l.TimeSlotStart != "12:00" || l.TimeSlotEnd != "13:00" || !l.Start.Equal(at) || l.Start.Location() != time.UTC || l.End.Location() != time.UTC ||
 		l.SectionName != "Synthetic section" || l.RoomName != "Synthetic room" {
 		t.Fatalf("%+v", l)
 	}
