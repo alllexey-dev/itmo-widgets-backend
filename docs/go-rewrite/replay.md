@@ -129,9 +129,11 @@ Normalizing, before comparing, never by blanket rewriting of the raw bodies
   ID: ..." compares.
 - Date-times compare equal when they are the same text, or when both were made
   during the stand's life, have the same shape (digits, fraction length, zone)
-  and are within 2 minutes. A different fraction length is reported as
-  "precision differs", a different shape as "format differs"; a time on one
-  side and `null` on the other is a difference.
+  and are within 2 minutes. A different offset is "offset differs", the same
+  instant written differently "fraction grouping differs", a different
+  fraction length of two near-now values "precision differs near now", any
+  other shape "format differs"; a time on one side and `null` on the other is
+  a difference.
 - Opaque values compare equal when both sides match the same rule: connection
   tokens (`iwc_...`), JWTs, `data.claimSecret`, pairing codes at `data.code`.
   `AddOpaque` adds rules by JSON path and value pattern.
@@ -153,17 +155,17 @@ are the ones `platform.md` lists and a scenario actually hit; each names its
 row. The report shows them apart from the new ones. A difference that should be
 accepted but is not in `platform.md` stays new until `platform.md` lists it.
 
-Open differences, new in every run until `platform.md` lists them or Go
-changes (all of `auth/edges` but the last):
-
-- Unusual paths (`//`, `;x=1`, `/./`, `/../`, `%2F`, `%3B`, `%25`): Kotlin's
-  firewall answers 400 with Spring's own error JSON (or Tomcat's HTML page for
-  `%2F`) and no security headers; Go answers in the envelope, 404 or 401.
-- `Accept: application/xml`: Kotlin 406 with an empty body, Go 200 JSON.
-- `OPTIONS`: Kotlin sends an empty `Accept-Patch` header.
-- Date-times made from the clock: Kotlin prints 9 fraction digits, Go 6
-  (`clock.System` truncates to microseconds), and Go drops trailing zeros where
-  Kotlin keeps 6 (a value read back from the database).
+Open differences: none of the generic edges today. The unusual paths, an
+`Accept` without JSON, the empty `Accept-Patch` of OPTIONS and the clock
+precision are rows of `platform.md` ("Go differences") and accepted in
+`scenarios/known.go`. The precision row is accepted only for two near-now
+values whose fraction lengths differ, Kotlin's longer and Go's at most 6
+digits, with the same offset; a different grouping of the fraction of one
+field (`.120Z` against `.12Z`, an Instant against an OffsetDateTime) or a
+different offset for the same instant stays a hard difference. The grouping is
+remembered per operation and JSON path over the run, so a field is reported as
+soon as each side has shown a value only one style can write (a fraction of 3,
+6 or 9 digits ending in 0 is grouped, one of any other length trimmed).
 
 Coverage maps every request to its operation of `docs/openapi.json` and lists
 the operations no step touched, and, apart, those no step got a 2xx for on both
@@ -215,7 +217,9 @@ func friendRequest(s *replay.S) {
   on the fake's control API with `{"host","method","path","status","body",
   "side","times"}`.
 - A difference that `platform.md` lists: `replay.Accept(replay.Known{...})`
-  in a `known_<area>.go` with the row as `Reason`.
+  in a `known_<area>.go` with the row as `Reason`. Its fields narrow it (class,
+  operation, scenario, step name, where, both values, note; `*` matches any
+  run of characters).
 - Users and data of one scenario must not depend on another: scenarios run in
   name order on one database, and one may be run alone with `-only`.
 - Rate limits are per process and survive `--no-reset` (pairing: 10 open

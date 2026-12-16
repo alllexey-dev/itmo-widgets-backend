@@ -2,6 +2,7 @@ package replay
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -99,19 +100,71 @@ func TestTimestamps(t *testing.T) {
 	if d := compareStrings(t, norm, f(now, ms), f(now.Add(10*time.Minute), ms)); len(d) != 1 {
 		t.Errorf("fresh times 10 min apart: %v", d)
 	}
-	if d := compareStrings(t, norm, f(now, "2006-01-02T15:04:05.000000000Z07:00"), f(now, "2006-01-02T15:04:05.000000Z07:00")); len(d) != 1 ||
-		!strings.Contains(d[0].Note, "precision differs: 9 vs 6") {
+	nanos := now.Truncate(time.Second).Add(123456789)
+	if d := compareStrings(t, norm, f(nanos, "2006-01-02T15:04:05.000000000Z07:00"), f(nanos.Truncate(time.Microsecond), "2006-01-02T15:04:05.000000Z07:00")); len(d) != 1 ||
+		!strings.Contains(d[0].Note, NotePrecisionNearNow+": 9 vs 6") {
 		t.Errorf("precision differs: %v", d)
 	}
-	if d := compareStrings(t, norm, f(now, ms), f(now.In(moscow), ms)); len(d) != 1 || !strings.Contains(d[0].Note, "format") {
+	if d := compareStrings(t, norm, f(nanos.Truncate(time.Microsecond), "2006-01-02T15:04:05.000000Z07:00"), f(nanos, "2006-01-02T15:04:05.000000000Z07:00")); len(d) != 1 ||
+		strings.Contains(d[0].Note, NotePrecisionNearNow) {
+		t.Errorf("more digits on Go is not the clock difference: %v", d)
+	}
+	if d := compareStrings(t, norm, f(now, ms), f(now.In(moscow), ms)); len(d) != 1 || !strings.Contains(d[0].Note, "offset differs") {
 		t.Errorf("zones differ: %v", d)
 	}
+	// The same instant grouped (Instant) on one side and trimmed (OffsetDateTime) on the other: hard, old or new.
+	at := func(s string) string { return `{"at":"` + s + `"}` }
+	for _, v := range [][2]string{{"2025-01-02T03:04:05.120Z", "2025-01-02T03:04:05.12Z"}, {"2025-01-02T03:04:05.1Z", "2025-01-02T03:04:05.100Z"}} {
+		if d := compareStrings(t, norm, at(v[0]), at(v[1])); len(d) != 1 || !strings.Contains(d[0].Note, "grouping") {
+			t.Errorf("grouping %v: %v", v, d)
+		}
+	}
+	if d := compareStrings(t, norm, at("2025-01-02T03:04:05Z"), at("2025-01-02T03:04Z")); len(d) != 1 || !strings.Contains(d[0].Note, "format") {
+		t.Errorf("seconds dropped: %v", d)
+	}
+
 	old := now.AddDate(-1, 0, 0)
 	if d := compareStrings(t, norm, f(old, ms), f(old.Add(time.Second), ms)); len(d) != 1 {
 		t.Errorf("old times must be exact: %v", d)
 	}
 	if d := compareStrings(t, norm, f(now, ms), `{"at":null}`); len(d) != 1 {
 		t.Errorf("time vs null: %v", d)
+	}
+}
+
+// A field Kotlin writes as an Instant and Go as an OffsetDateTime shows only now and then in a single value (a
+// fraction ending in 0); over the run the styles of the field are reported as soon as both sides have shown theirs.
+func TestFractionStylePerField(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	norm := NewNorm(now.Add(-time.Minute), 2*time.Minute)
+	cmp := func(op, k, g string) []Diff {
+		kn, gn := parse(t, k), parse(t, g)
+		return CompareJSONOp(norm, op, kn, gn)
+	}
+	ts := func(ns int, frac string) string {
+		return now.Add(time.Duration(ns)).Format("2006-01-02T15:04:05") + frac + "Z"
+	}
+	body := func(s string) string { return `{"data":[{"at":"` + s + `"}]}` }
+	// Kotlin 9 digits from its clock, Go 6: accepted precision, styles undecided.
+	if d := cmp("GET /x", body(ts(123456789, ".123456789")), body(ts(123456000, ".123456"))); len(d) != 1 || !strings.Contains(d[0].Note, NotePrecisionNearNow) {
+		t.Fatalf("first: %v", d)
+	}
+	// Kotlin grouped (.120000000 can only be an Instant), Go undecided.
+	if d := cmp("GET /x", body(ts(120000000, ".120")), body(ts(120000000, ".120"))); len(d) != 0 {
+		t.Fatalf("same text: %v", d)
+	}
+	// Go trimmed (5 digits can only be an OffsetDateTime): now the field is reported, once.
+	d := cmp("GET /x", body(ts(123456789, ".123456789")), body(ts(123450000, ".12345")))
+	if !slices.ContainsFunc(d, func(x Diff) bool { return strings.Contains(x.Note, "grouping differs for this field") }) {
+		t.Fatalf("field style: %v", d)
+	}
+	d = cmp("GET /x", body(ts(123456789, ".123456789")), body(ts(123450000, ".12345")))
+	if slices.ContainsFunc(d, func(x Diff) bool { return strings.Contains(x.Note, "grouping differs for this field") }) {
+		t.Fatalf("reported twice: %v", d)
+	}
+	// Another operation keeps its own record.
+	if d := cmp("GET /y", body(ts(123456789, ".123456789")), body(ts(123450000, ".12345"))); slices.ContainsFunc(d, func(x Diff) bool { return strings.Contains(x.Note, "for this field") }) {
+		t.Fatalf("other op: %v", d)
 	}
 }
 
@@ -206,10 +259,10 @@ func TestCoverageMatchesTheMostLiteralTemplate(t *testing.T) {
 
 func TestKnownDifferencesMatch(t *testing.T) {
 	k := Known{ID: "probe", Class: ClassStatus, Op: "GET /api/health", Kotlin: "401", Reason: "r"}
-	if !k.matches("app/version", "GET /api/health", &Diff{Class: ClassStatus, Kotlin: "401", Go: "200"}) {
+	if !k.matches("app/version", "", "GET /api/health", &Diff{Class: ClassStatus, Kotlin: "401", Go: "200"}) {
 		t.Error("should match")
 	}
-	if k.matches("app/version", "GET /api/ready", &Diff{Class: ClassStatus, Kotlin: "401", Go: "200"}) {
+	if k.matches("app/version", "", "GET /api/ready", &Diff{Class: ClassStatus, Kotlin: "401", Go: "200"}) {
 		t.Error("other op matched")
 	}
 	if !glob("Set-Cookie *", "Set-Cookie iw_client path") || glob("a*", "ba") {

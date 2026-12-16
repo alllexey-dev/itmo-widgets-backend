@@ -111,6 +111,9 @@ type Norm struct {
 	mu      sync.Mutex
 	ids     [2]map[string]int
 	anchors [2]map[string]string
+	// The fraction styles each side has shown per operation and JSON path, and the keys already reported.
+	styles        map[string]*[2]int
+	styleReported map[string]bool
 }
 
 // NewNorm is a normalizer for timestamps after fresh.
@@ -225,8 +228,94 @@ var moscow = func() *time.Location {
 	return l
 }()
 
+// Fraction styles of a date-time text. Kotlin writes an Instant with the fraction in groups of three digits
+// (ISO_INSTANT: .120Z) and an OffsetDateTime without trailing zeros (ISO_OFFSET_DATE_TIME: .12Z); the Go wire types
+// jsonx.Instant and jsonx.OffsetDateTime do the same. One value often fits both (.123Z, no fraction); a fraction of
+// three, six or nine digits ending in 0 can only be grouped, one of any other length only trimmed.
+const (
+	styleGrouped = 1 << iota
+	styleTrimmed
+)
+
+func fractionStyle(shape string, s string) int {
+	f := fraction(shape)
+	if f == 0 {
+		return 0
+	}
+	i := strings.IndexByte(s, '.')
+	if f%3 != 0 {
+		return styleTrimmed
+	}
+	if s[i+f] == '0' {
+		return styleGrouped
+	}
+	return 0
+}
+
+// zonePart is the zone of a time shape: "Z", "+dd:dd", or "" for a local date-time.
+func zonePart(s string) string {
+	if strings.HasSuffix(s, "Z") {
+		return "Z"
+	}
+	if len(s) > 6 && (s[len(s)-6] == '+' || s[len(s)-6] == '-') {
+		return s[len(s)-6:]
+	}
+	return ""
+}
+
+// withoutFraction is a time shape without its fraction.
+func withoutFraction(shape string) string {
+	return strings.Replace(shape, "."+strings.Repeat("d", fraction(shape)), "", 1)
+}
+
+// NotePrecisionNearNow starts the note of a near-now date-time whose fraction length differs and nothing else:
+// Kotlin's clock gives nanoseconds, Go's clock.System microseconds (docs/go-rewrite/platform.md, "Date-time
+// precision"). It is the only date-time note a Known may accept.
+const NotePrecisionNearNow = "date-time precision differs near now"
+
+const noteGroupingSameInstant = "date-time fraction grouping differs for the same instant"
+
+// observeStyle records the fraction style of one side's value at key (an operation and a JSON path) and says whether
+// the two sides have now shown opposite styles there: Kotlin grouped and Go trimmed, or the other way round. That is a
+// wrong Go wire type (Instant against OffsetDateTime) even when no single value shows it.
+func (n *Norm) observeStyle(key string, side Side, style int) (conflict bool, styles [2]int) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.styles == nil {
+		n.styles = map[string]*[2]int{}
+		n.styleReported = map[string]bool{}
+	}
+	st := n.styles[key]
+	if st == nil {
+		st = &[2]int{}
+		n.styles[key] = st
+	}
+	st[side] |= style
+	opposite := st[Kotlin]&styleGrouped != 0 && st[Go]&styleTrimmed != 0 ||
+		st[Kotlin]&styleTrimmed != 0 && st[Go]&styleGrouped != 0
+	if opposite && !n.styleReported[key] {
+		n.styleReported[key] = true
+		return true, *st
+	}
+	return false, *st
+}
+
+func styleName(s int) string {
+	switch s {
+	case styleGrouped:
+		return "groups of three"
+	case styleTrimmed:
+		return "trailing zeros dropped"
+	case styleGrouped | styleTrimmed:
+		return "both"
+	}
+	return "undecided"
+}
+
 // sameTime says whether two date-time strings are the same moment for the comparison: equal text, or both made
-// during the stand's life, of the same shape and within the tolerance.
+// during the stand's life, of the same shape and within the tolerance. Hard differences, whatever the tolerance: a
+// different offset or zone, a different grouping of the fraction of the same instant (.120Z against .12Z), a
+// different layout. A different fraction length of two near-now values is NotePrecisionNearNow.
 func (n *Norm) sameTime(k, g string) (equal bool, isTime bool, note string) {
 	tk, sk, ok1 := timeShape(k)
 	tg, sg, ok2 := timeShape(g)
@@ -236,12 +325,18 @@ func (n *Norm) sameTime(k, g string) (equal bool, isTime bool, note string) {
 	if k == g {
 		return true, true, ""
 	}
-	if sk != sg {
-		if fk, fg := fraction(sk), fraction(sg); fk != fg && strings.Replace(sk, "."+strings.Repeat("d", fk), "", 1) ==
-			strings.Replace(sg, "."+strings.Repeat("d", fg), "", 1) {
-			return false, true, fmt.Sprintf("date-time precision differs: %d vs %d fraction digits", fk, fg)
+	if zk, zg := zonePart(k), zonePart(g); zk != zg {
+		if zk != "" && zg != "" {
+			return false, true, "date-time offset differs: " + zk + " vs " + zg
 		}
 		return false, true, "date-time format differs: " + sk + " vs " + sg
+	}
+	if withoutFraction(sk) != withoutFraction(sg) {
+		return false, true, "date-time format differs: " + sk + " vs " + sg
+	}
+	if tk.Equal(tg) {
+		// Same instant, same zone, different text: only the fraction can differ.
+		return false, true, noteGroupingSameInstant
 	}
 	if tk.Before(n.Fresh) || tg.Before(n.Fresh) {
 		return false, true, ""
@@ -250,8 +345,14 @@ func (n *Norm) sameTime(k, g string) (equal bool, isTime bool, note string) {
 	if d < 0 {
 		d = -d
 	}
-	if d <= n.Tolerance {
-		return true, true, ""
+	if d > n.Tolerance {
+		return false, true, "date-times " + d.Round(time.Millisecond).String() + " apart"
 	}
-	return false, true, "date-times " + d.Round(time.Millisecond).String() + " apart"
+	if fk, fg := fraction(sk), fraction(sg); fk != fg {
+		if fk > fg && fg <= 6 {
+			return false, true, fmt.Sprintf("%s: %d vs %d fraction digits", NotePrecisionNearNow, fk, fg)
+		}
+		return false, true, fmt.Sprintf("date-time precision differs: %d vs %d fraction digits", fk, fg)
+	}
+	return true, true, ""
 }

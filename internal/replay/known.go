@@ -13,6 +13,7 @@ type Known struct {
 	Class    string // a Class* constant
 	Op       string // the operation, "GET /api/users/{isu}", or a pattern of it; "" any (database and schema too)
 	Scenario string
+	Step     string // a pattern of the step's name
 	Where    string // the JSON path, header, table
 	Kotlin   string // a pattern of Kotlin's value
 	Go       string // a pattern of Go's value
@@ -39,14 +40,14 @@ func KnownDifferences() []Known {
 	return append([]Known(nil), known...)
 }
 
-func (k Known) matches(scenario, op string, d *Diff) bool {
-	return (k.Class == "" || k.Class == d.Class) && glob(k.Op, op) && glob(k.Scenario, scenario) &&
+func (k Known) matches(scenario, step, op string, d *Diff) bool {
+	return (k.Class == "" || k.Class == d.Class) && glob(k.Op, op) && glob(k.Scenario, scenario) && glob(k.Step, step) &&
 		glob(k.Where, d.Where) && glob(k.Kotlin, d.Kotlin) && glob(k.Go, d.Go) && glob(k.Note, d.Note)
 }
 
-func (r *Runner) accept(scenario, op string, d *Diff) {
+func (r *Runner) accept(scenario, step, op string, d *Diff) {
 	for _, k := range r.known {
-		if k.matches(scenario, op, d) {
+		if k.matches(scenario, step, op, d) {
 			d.Accepted = k.ID + ": " + k.Reason
 			return
 		}
