@@ -11,8 +11,8 @@ import (
 	"firebase.google.com/go/v4/messaging"
 
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/jsonx"
-	"github.com/alllexey-dev/itmo-widgets-backend/internal/wire"
 	testclock "github.com/alllexey-dev/itmo-widgets-backend/internal/testkit/clock"
+	"github.com/alllexey-dev/itmo-widgets-backend/internal/wire"
 )
 
 var testAlert = wire.PushAlert{TitleLocKey: "title", LocKey: "text", CollapseID: "sport-1", ThreadID: "sport",

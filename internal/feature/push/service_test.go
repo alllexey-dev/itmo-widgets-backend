@@ -23,10 +23,10 @@ import (
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/jsonx"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/metrics"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/ports"
-	"github.com/alllexey-dev/itmo-widgets-backend/internal/wire"
 	testclock "github.com/alllexey-dev/itmo-widgets-backend/internal/testkit/clock"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/testkit/contract"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/testkit/pgtest"
+	"github.com/alllexey-dev/itmo-widgets-backend/internal/wire"
 )
 
 var now = time.Date(2026, 10, 9, 9, 0, 0, 0, time.UTC)
