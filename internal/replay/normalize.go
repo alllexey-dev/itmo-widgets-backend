@@ -268,9 +268,11 @@ func withoutFraction(shape string) string {
 	return strings.Replace(shape, "."+strings.Repeat("d", fraction(shape)), "", 1)
 }
 
-// NotePrecisionNearNow starts the note of a near-now date-time whose fraction length differs and nothing else:
-// Kotlin's clock gives nanoseconds, Go's clock.System microseconds (docs/go-rewrite/platform.md, "Date-time
-// precision"). It is the only date-time note a Known may accept.
+// NotePrecisionNearNow starts the note of two near-now date-times whose fraction lengths differ and nothing else: Go's
+// has at most 6 digits, and neither value shows a grouping the other side's cannot write (a fraction of 3, 6 or 9
+// digits ending in 0 is grouped, one of another length trimmed). Kotlin's clock gives nanoseconds, Go's
+// clock.System microseconds, and a value's own trailing zeros shorten either side (docs/go-rewrite/platform.md,
+// "Date-time precision"). It is the only date-time note a Known may accept.
 const NotePrecisionNearNow = "date-time precision differs near now"
 
 const noteGroupingSameInstant = "date-time fraction grouping differs for the same instant"
@@ -349,7 +351,11 @@ func (n *Norm) sameTime(k, g string) (equal bool, isTime bool, note string) {
 		return false, true, "date-times " + d.Round(time.Millisecond).String() + " apart"
 	}
 	if fk, fg := fraction(sk), fraction(sg); fk != fg {
-		if fk > fg && fg <= 6 {
+		stk, stg := fractionStyle(sk, k), fractionStyle(sg, g)
+		if stk|stg == styleGrouped|styleTrimmed && stk != stg {
+			return false, true, fmt.Sprintf("date-time fraction grouping differs: %d vs %d fraction digits", fk, fg)
+		}
+		if fg <= 6 {
 			return false, true, fmt.Sprintf("%s: %d vs %d fraction digits", NotePrecisionNearNow, fk, fg)
 		}
 		return false, true, fmt.Sprintf("date-time precision differs: %d vs %d fraction digits", fk, fg)

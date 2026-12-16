@@ -9,6 +9,7 @@
 #   deploy/replay/stand.sh rehearse                                    the rollback rehearsal on a scratch database
 #   deploy/replay/stand.sh status | env | logs [service] | psql kotlin|go|snapshot
 #   deploy/replay/stand.sh rebuild-fake                                rebuild and restart the fake after a change
+#   deploy/replay/stand.sh rebuild-go                                  rebuild and restart the Go backend after a change
 #   deploy/replay/stand.sh down [--keep-images]                        remove containers, network, volumes, images
 #
 # Every command takes --project NAME (or REPLAY_PROJECT); the default is iwb-replay-<directory of the checkout>, so
@@ -273,6 +274,11 @@ case $cmd in
   bench) require_stand; driver bench -stand "$state" ${rest[@]+"${rest[@]}"} ;;
   rehearse) rehearse ;;
   rebuild-fake) require_stand; dc build fake && dc up -d --force-recreate fake fwd ;;
+  rebuild-go)
+    require_stand
+    dc --profile backends build go && dc --profile backends up -d --force-recreate go
+    wait_http "http://127.0.0.1:$(var REPLAY_PORT_GO)/api/health" 120 || { dc logs --tail 50 go; die "Go is not up"; }
+    ;;
   status) require_stand; dc --profile backends --profile rehearsal ps ;;
   env) require_stand; cat "$envfile" | grep -v IDENTITY_KEY ;;
   logs) require_stand; dc --profile backends logs --no-color ${rest[@]+"${rest[@]}"} ;;

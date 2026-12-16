@@ -89,6 +89,10 @@ func TestUUIDsCompareByOrderOfFirstAppearance(t *testing.T) {
 	}
 }
 
+func at2(t time.Time, frac string) string {
+	return `{"at":"` + t.UTC().Format("2006-01-02T15:04:05") + frac + `Z"}`
+}
+
 func TestTimestamps(t *testing.T) {
 	now := time.Now().UTC()
 	norm := NewNorm(now.Add(-time.Minute), 2*time.Minute)
@@ -107,7 +111,18 @@ func TestTimestamps(t *testing.T) {
 	}
 	if d := compareStrings(t, norm, f(nanos.Truncate(time.Microsecond), "2006-01-02T15:04:05.000000Z07:00"), f(nanos, "2006-01-02T15:04:05.000000000Z07:00")); len(d) != 1 ||
 		strings.Contains(d[0].Note, NotePrecisionNearNow) {
-		t.Errorf("more digits on Go is not the clock difference: %v", d)
+		t.Errorf("more than 6 digits on Go is not the clock difference: %v", d)
+	}
+	// Kotlin shorter by its value's own trailing zero (an OffsetDateTime read back from the database): precision.
+	trimmed := nanos.Truncate(10 * time.Microsecond)
+	if d := compareStrings(t, norm, f(trimmed, time.RFC3339Nano), f(nanos.Add(time.Millisecond).Truncate(time.Microsecond), time.RFC3339Nano)); len(d) != 1 ||
+		!strings.Contains(d[0].Note, NotePrecisionNearNow+": 5 vs 6") {
+		t.Errorf("trailing zero: %v", d)
+	}
+	// Grouped on one side (.120), trimmed on the other (5 digits), near now: grouping, not precision.
+	if d := compareStrings(t, norm, at2(now, ".120"), at2(now.Add(time.Millisecond), ".12345")); len(d) != 1 ||
+		!strings.Contains(d[0].Note, "grouping") {
+		t.Errorf("near-now grouping: %v", d)
 	}
 	if d := compareStrings(t, norm, f(now, ms), f(now.In(moscow), ms)); len(d) != 1 || !strings.Contains(d[0].Note, "offset differs") {
 		t.Errorf("zones differ: %v", d)

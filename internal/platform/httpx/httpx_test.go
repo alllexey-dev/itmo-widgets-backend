@@ -638,3 +638,29 @@ func TestStateStartsOnTheFirstByteOrFlush(t *testing.T) {
 		t.Errorf("late error after a flush: %d %q", rec.Code, rec.Body.String())
 	}
 }
+
+type untimedObserver struct {
+	observer
+	untimed []observed
+}
+
+func (o *untimedObserver) ObserveUntimed(method, pattern string, status int) {
+	o.untimed = append(o.untimed, observed{method, pattern, status})
+}
+
+// An answer that waits by design (the agent long-poll) is counted without its time, as Kotlin counts an asynchronous
+// request; an error before that point is timed as usual.
+func TestCountLeavesUntimedAnswersUntimed(t *testing.T) {
+	obs := &untimedObserver{}
+	h := httpx.Chain(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("park") == "1" {
+			httpx.Untimed(w)
+		}
+		w.WriteHeader(http.StatusOK)
+	}), httpx.Count(obs, func(*http.Request) string { return "GET /api/client/events" }, nil2()))
+	call(h, "GET", "/api/client/events?park=1", "", "")
+	call(h, "GET", "/api/client/events", "", "")
+	if len(obs.untimed) != 1 || obs.untimed[0].status != 200 || len(obs.seen) != 1 {
+		t.Fatalf("untimed %v, timed %v", obs.untimed, obs.seen)
+	}
+}

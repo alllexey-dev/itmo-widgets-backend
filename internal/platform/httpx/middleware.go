@@ -27,9 +27,18 @@ func Chain(h http.Handler, middlewares ...Middleware) http.Handler {
 // must act right before the first byte (the security headers) register a hook on it.
 type State struct {
 	http.ResponseWriter
-	status int
-	wrote  bool
-	before []func(http.Header)
+	status  int
+	wrote   bool
+	untimed bool
+	before  []func(http.Header)
+}
+
+// Untimed marks the answer of w as one that waits by design (the agent long-poll): Count counts it without timing
+// it, as Kotlin's counter does for an asynchronous request. Outside the chain it does nothing.
+func Untimed(w http.ResponseWriter) {
+	if s := StateOf(w); s != nil {
+		s.untimed = true
+	}
 }
 
 // Track wraps w once per request; a second call returns the same State.
@@ -102,6 +111,11 @@ type Observer interface {
 	Observe(method, pattern string, status int, elapsed time.Duration)
 }
 
+// UntimedObserver also counts answers marked with [Untimed] without timing them.
+type UntimedObserver interface {
+	ObserveUntimed(method, pattern string, status int)
+}
+
 // Count reports every /api/ answer to obs with the pattern of the route that would serve it ("" for an unknown
 // route or method), including the answers of the inner middlewares: 413, 401, 403. A panic that escapes the chain,
 // on any path, is answered 500 internal_server_error (when nothing was written yet) and counted as 500. obs may be
@@ -132,7 +146,11 @@ func Count(obs Observer, match func(*http.Request) string, log *slog.Logger) Mid
 					}
 				}
 				if observe {
-					obs.Observe(r.Method, pattern, status, time.Since(started))
+					if u, ok := obs.(UntimedObserver); ok && state.untimed {
+						u.ObserveUntimed(r.Method, pattern, status)
+					} else {
+						obs.Observe(r.Method, pattern, status, time.Since(started))
+					}
 				}
 			}()
 			next.ServeHTTP(state, r)

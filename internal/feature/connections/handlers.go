@@ -349,6 +349,8 @@ func (h *handlers) events(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	// From here Kotlin's controller has returned its DeferredResult: the answer is asynchronous, counted untimed.
+	httpx.Untimed(w)
 	var a int64
 	if after != nil {
 		a = *after

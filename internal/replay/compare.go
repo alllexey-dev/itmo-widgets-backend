@@ -195,7 +195,7 @@ func (c *comparer) str(path, k, g string) {
 		return
 	}
 	if equal, isTime, note := c.norm.sameTime(k, g); isTime {
-		c.timeStyles(path, k, g, note == noteGroupingSameInstant)
+		c.timeStyles(path, k, g, strings.Contains(note, "grouping"))
 		if !equal {
 			c.add(ClassBody, path, k, g, note)
 		}

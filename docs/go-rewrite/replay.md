@@ -62,7 +62,9 @@ deploy/replay/stand.sh down                   # containers, network, volume and 
   (`stats_daily`, flushed once a minute) are compared too; without it that
   table is skipped with a note.
 - The driver needs no rebuild of anything: it runs on the host with `go run`.
-  A change of the fake (a new canned answer) needs `stand.sh rebuild-fake`.
+  A change of the fake (a new canned answer) needs `stand.sh rebuild-fake`, a
+  change of the Go backend `stand.sh rebuild-go` (the next `run` resets the
+  databases as usual).
 
 ## What the stand is
 
@@ -159,8 +161,8 @@ Open differences: none of the generic edges today. The unusual paths, an
 `Accept` without JSON, the empty `Accept-Patch` of OPTIONS and the clock
 precision are rows of `platform.md` ("Go differences") and accepted in
 `scenarios/known.go`. The precision row is accepted only for two near-now
-values whose fraction lengths differ, Kotlin's longer and Go's at most 6
-digits, with the same offset; a different grouping of the fraction of one
+values with the same offset whose fraction lengths differ, Go's at most 6
+digits, when neither value shows a grouping the other's cannot write; a different grouping of the fraction of one
 field (`.120Z` against `.12Z`, an Instant against an OffsetDateTime) or a
 different offset for the same instant stays a hard difference. The grouping is
 remembered per operation and JSON path over the run, so a field is reported as

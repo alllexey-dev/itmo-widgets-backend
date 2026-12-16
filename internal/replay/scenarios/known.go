@@ -13,6 +13,7 @@ func init() {
 	const accept = `platform.md "Go differences", row "Accept without JSON": Kotlin 406 with an empty body, Go 200 JSON`
 	const acceptPatch = `platform.md "Go differences", row "OPTIONS Accept-Patch": Kotlin sends an empty Accept-Patch header`
 	const rfd = `platform.md "Go differences", row "Reflected file download": Kotlin adds Content-Disposition inline;filename=f.txt for a last path segment that looks like a file name`
+	const queryDate = `platform.md "Go differences", row "Dates in queries": Kotlin also reads the Russian short style (14.12.2026), Go ISO only`
 	const precision = `platform.md "Go differences", row "Date-time precision": clock values carry 9 fraction digits in Kotlin, at most 6 in Go`
 	// springError accepts what an answer of Spring's or Tomcat's own error handling differs in from Go's envelope.
 	springError := func(id, scenario, step, reason string) []replay.Known {
@@ -67,6 +68,8 @@ func init() {
 		replay.Known{ID: "options-accept-patch", Class: replay.ClassHeader, Step: "OPTIONS*", Where: "Accept-Patch", Kotlin: "", Go: "<absent>", Reason: acceptPatch},
 		replay.Known{ID: "reflected-file-download", Class: replay.ClassHeader, Where: "Content-Disposition",
 			Kotlin: "inline;filename=f.txt", Go: "<absent>", Reason: rfd},
+		replay.Known{ID: "query-date-ru-status", Class: replay.ClassStatus, Step: "*Russian date*", Kotlin: "200", Go: "400", Reason: queryDate},
+		replay.Known{ID: "query-date-ru-body", Class: replay.ClassBody, Step: "*Russian date*", Reason: queryDate},
 		replay.Known{ID: "clock-precision", Class: replay.ClassBody, Note: replay.NotePrecisionNearNow + ":*", Reason: precision},
 		replay.Known{ID: "probe-health", Op: "GET /api/health", Reason: probes},
 		replay.Known{ID: "probe-ready", Op: "GET /api/ready", Reason: probes},
@@ -82,6 +85,8 @@ func init() {
 			Reason: sportIdle},
 		replay.Known{ID: "my-itmo-credential-error-kotlin", Class: replay.ClassDB, Where: "service_credentials",
 			Kotlin: `*"MY_ITMO_REFRESH_TOKEN"*"AUTH sport"*`, Reason: sportIdle},
+		replay.Known{ID: "myitmo-auth-counter", Class: replay.ClassDB, Where: "stats_daily", Kotlin: `*"dim2":"AUTH"*"metric":"myitmo"*`,
+			Go: "0 such rows", Reason: sportIdle},
 		replay.Known{ID: "my-itmo-credential-error-go", Class: replay.ClassDB, Where: "service_credentials",
 			Kotlin: "0 such rows", Go: `*"MY_ITMO_REFRESH_TOKEN"*"last_error":null*`, Reason: sportIdle},
 	)
