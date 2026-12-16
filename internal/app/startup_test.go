@@ -192,7 +192,7 @@ func TestStartupEndToEnd(t *testing.T) {
 	stale, staleHash := connectionToken("s")
 	fresh, freshHash := connectionToken("f")
 	exec(t, p.d, `INSERT INTO connections (id, user_id, client, name, scopes, token_hash, created_at, approved_at)
-		VALUES ($1, $3, 'WEB', 'Old browser', 'user', $2, now() - interval '30 days', now() - interval '30 days')`, uuid.New(), staleHash, moderator)
+		VALUES ($1, $3, 'WEB', 'Old browser', 'user', $2, now() - interval '10 days', now() - interval '10 days')`, uuid.New(), staleHash, moderator)
 	exec(t, p.d, `INSERT INTO connections (id, user_id, client, name, scopes, token_hash, created_at, approved_at)
 		VALUES ($1, $3, 'WEB', 'New browser', 'user', $2, now(), now())`, uuid.New(), freshHash, moderator)
 	h.do("GET", "/api/moderation/cases", "", "Cookie: iw_client="+stale).expect(t, "stale cookie", 401, "reauth_required")

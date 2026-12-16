@@ -89,7 +89,10 @@ class GoRunnerHistoryTest : MigrationTestBase() {
         val schema = goMigrated()
         val flyway = isolatedFlyway(schema)
         val result = flyway.validateWithResult()
-        assertTrue(result.validationSuccessful, result.errorDetails?.errorMessage ?: result.invalidMigrations.joinToString { it.errorDetails.errorMessage })
+        assertTrue(
+            result.validationSuccessful,
+            result.errorDetails?.errorMessage ?: result.invalidMigrations.joinToString { it.errorDetails.errorMessage },
+        )
         val applied = flyway.info().applied()
         assertEquals(MigrationScripts.count, applied.size)
         assertTrue(applied.all { it.state == MigrationState.SUCCESS }, applied.joinToString { "${it.version} ${it.state}" })
