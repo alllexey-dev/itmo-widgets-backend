@@ -33,6 +33,13 @@ var IgnoredColumns = map[string]bool{
 	"flyway_schema_history.execution_time": true,
 }
 
+// OpaqueColumns hold a value made from data each side makes on its own (random ids), so only whether it is null is
+// compared: the hashes of an AI summary cover the ids of the synced review copies, which are random UUIDs per side.
+var OpaqueColumns = map[string]bool{
+	"teacher_summaries.input_hash":   true,
+	"teacher_summaries.content_hash": true,
+}
+
 // SettledTables reach the database on a timer (the daily counters flush every minute), so they are compared only
 // when the run waited for it (-settle over a minute).
 var SettledTables = map[string]bool{"stats_daily": true}
@@ -280,6 +287,10 @@ func normRowKey(norm *Norm, side Side, table string, row *jsontree.Node, other m
 			continue
 		}
 		out.Keys = append(out.Keys, col)
+		if (OpaqueColumns[col] || OpaqueColumns[table+"."+col]) && row.Vals[i].Kind != jsontree.Null {
+			out.Vals = append(out.Vals, &jsontree.Node{Kind: jsontree.String, Text: "<opaque>"})
+			continue
+		}
 		out.Vals = append(out.Vals, normValue(norm, side, row.Vals[i], other))
 	}
 	return out.String()

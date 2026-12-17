@@ -144,7 +144,10 @@ Normalizing, before comparing, never by blanket rewriting of the raw bodies
   UUID the responses never showed stays raw when the other database has it too
   (rows of the snapshot) and is `<uuid?>` otherwise, and the format of a stored
   date-time is ignored (PostgreSQL prints the fraction without trailing zeros);
-  rows that match one to one must still be within the tolerance. The duration
+  rows that match one to one must still be within the tolerance. The columns
+  of `OpaqueColumns` compare only as null or not: `teacher_summaries`
+  `input_hash` and `content_hash` cover the ids of the synced review copies,
+  random UUIDs of each side (a stand artifact, not a difference of the port). The duration
   of a sport refresh is dropped, and `stats_daily` rows of `http_ms` are summed
   over their latency bucket: which bucket a request lands in is the speed of
   the side.

@@ -135,6 +135,14 @@ func TestTimestamps(t *testing.T) {
 			t.Errorf("grouping %v: %v", v, d)
 		}
 	}
+	if d := compareStrings(t, norm, at("2025-01-02T03:04:05.123456789Z"), at("2025-01-02T03:04:05.123456Z")); len(d) != 1 ||
+		!strings.Contains(d[0].Note, NotePrecisionNearNow) {
+		t.Errorf("old value equal at microseconds: %v", d)
+	}
+	if d := compareStrings(t, norm, at("2025-01-02T03:04:05.123457789Z"), at("2025-01-02T03:04:05.123456Z")); len(d) != 1 ||
+		strings.Contains(d[0].Note, NotePrecisionNearNow) {
+		t.Errorf("old value a microsecond apart: %v", d)
+	}
 	if d := compareStrings(t, norm, at("2025-01-02T03:04:05Z"), at("2025-01-02T03:04Z")); len(d) != 1 || !strings.Contains(d[0].Note, "format") {
 		t.Errorf("seconds dropped: %v", d)
 	}

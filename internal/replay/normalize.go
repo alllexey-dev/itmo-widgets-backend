@@ -341,6 +341,10 @@ func (n *Norm) sameTime(k, g string) (equal bool, isTime bool, note string) {
 		// Same instant, same zone, different text: only the fraction can differ.
 		return false, true, noteGroupingSameInstant
 	}
+	// Equal at microseconds, Kotlin's longer: the clock precision row, fresh or not.
+	if fk, fg := fraction(sk), fraction(sg); fk > fg && tk.Truncate(time.Microsecond).Equal(tg) && fractionStyle(sk, k)|fractionStyle(sg, g) != styleGrouped|styleTrimmed {
+		return false, true, fmt.Sprintf("%s: %d vs %d fraction digits", NotePrecisionNearNow, fk, fg)
+	}
 	if tk.Before(n.Fresh) || tg.Before(n.Fresh) {
 		return false, true, ""
 	}
