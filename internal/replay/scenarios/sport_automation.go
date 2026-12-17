@@ -45,9 +45,29 @@ func sportComparePushes(s *replay.S, name string, mark int64, since time.Time) {
 	devicesComparePushes(s, name, mark, n)
 }
 
+// sportAlignPasses puts Kotlin's alternation of the minute pass in step with Go's. Kotlin flips a per-process flag
+// after each successful pass and starts with the free queue; Go serves the free queue in even minutes. A failed pass
+// flips nothing, so the limits fail from before a restart until the second half of an odd minute: the first
+// successful pass on both sides is then the free one of the next even minute, and the two alternate together.
+func sportAlignPasses(s *replay.S) {
+	s.Stub(fake.Stub{Host: "my.itmo.ru", Method: "GET", Path: "/api/sport/sign/schedule/limits", Status: 500,
+		Header: map[string]string{"Content-Type": "application/json"}, Body: `{"error":"replay"}`})
+	s.RestartBackends()
+	for {
+		t := time.Now().In(fake.SportMSK)
+		if t.Minute()%2 == 1 && t.Second() >= 35 && t.Second() < 55 {
+			break
+		}
+		time.Sleep(time.Second)
+	}
+	s.Stub(fake.Stub{Host: "my.itmo.ru", Method: "GET", Path: "/api/sport/sign/schedule/limits", Status: 200,
+		Header: map[string]string{"Content-Type": "application/json"}, Body: fake.SportLimitsBody(nil)})
+}
+
 func sportAutomation(s *replay.S) {
 	sportEnsureCatalog(s)
 	defer s.ClearStubs()
+	sportAlignPasses(s)
 	leo, mia, ned := s.User(isuSportAutoLeo), s.User(isuSportAutoMia), s.User(isuSportAutoNed)
 	oli, pia, qin := s.User(isuSportAutoOli), s.User(isuSportAutoPia), s.User(isuSportAutoQin)
 	for _, u := range []*replay.Actor{leo, mia, ned, oli, pia, qin} {
@@ -175,6 +195,8 @@ func sportAutomation(s *replay.S) {
 		q := `SELECT count(*) FROM sport_auto_sign_entries WHERE prototype_lesson_id = $1 AND real_lesson_id IS NOT NULL`
 		return sportBoth(s, "3", q, fake.SportLessonSwim)
 	})
+	// The forecast pass moved qin to the free queue; the next free pass gives him an attempt.
+	sportWaitAttempts(s, "qin's free attempt", isuSportAutoQin, "FREE", "1", 4*time.Minute)
 	sportQuiet(25 * time.Second)
 	s.Step("pia's entries", replay.Req{Method: "GET", Path: "/api/sport/auto-sign/entry/my", Auth: pia.Bearer(), Want: 200})
 	s.Step("oli's entries", replay.Req{Method: "GET", Path: "/api/sport/auto-sign/entry/my", Auth: agent, Want: 200})
