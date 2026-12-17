@@ -3,6 +3,7 @@ package replay
 import (
 	"fmt"
 	"net/http"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -41,15 +42,52 @@ type Diff struct {
 // comparer compares the JSON bodies of one step.
 type comparer struct {
 	norm  *Norm
+	op    string
 	diffs []Diff
 }
 
 // CompareJSON compares two bodies: types strict, null and absent different, arrays in order, numbers by their
 // literal text. UUIDs compare by label, opaque values by rule, date-times of the stand's life by tolerance.
-func CompareJSON(norm *Norm, k, g *jsontree.Node) []Diff {
-	c := &comparer{norm: norm}
+func CompareJSON(norm *Norm, k, g *jsontree.Node) []Diff { return CompareJSONOp(norm, "", k, g) }
+
+// CompareJSONOp is CompareJSON for an answer of op: the fraction style of a date-time is remembered per operation
+// and JSON path over the run, so a field Kotlin writes as an Instant and Go as an OffsetDateTime (or the other way
+// round) is reported once both sides have shown a value that only one style can write.
+func CompareJSONOp(norm *Norm, op string, k, g *jsontree.Node) []Diff {
+	c := &comparer{norm: norm, op: op}
 	c.value("", k, g)
 	return c.diffs
+}
+
+var indexRe = regexp.MustCompile(`(^|\.)\d+(\.|$)`)
+
+// styleKey is op and path with array indices as '*'.
+func styleKey(op, path string) string {
+	for {
+		p := indexRe.ReplaceAllString(path, "$1*$2")
+		if p == path {
+			return op + " " + p
+		}
+		path = p
+	}
+}
+
+// timeStyles records the fraction style of both values at path and reports a grouping that differs between the
+// sides for that field.
+// A value that already shows the grouping itself (the same instant) is the report; the field is then not reported
+// again.
+func (c *comparer) timeStyles(path, k, g string, shown bool) {
+	_, sk, ok1 := timeShape(k)
+	_, sg, ok2 := timeShape(g)
+	if !ok1 || !ok2 {
+		return
+	}
+	key := styleKey(c.op, path)
+	c.norm.observeStyle(key, Kotlin, fractionStyle(sk, k))
+	if conflict, st := c.norm.observeStyle(key, Go, fractionStyle(sg, g)); conflict && !shown {
+		c.add(ClassBody, path, k+" ("+styleName(st[Kotlin])+")", g+" ("+styleName(st[Go])+")",
+			"date-time fraction grouping differs for this field (Instant against OffsetDateTime)")
+	}
 }
 
 func (c *comparer) add(class, where, k, g, note string) {
@@ -160,6 +198,7 @@ func (c *comparer) str(path, k, g string) {
 		return
 	}
 	if equal, isTime, note := c.norm.sameTime(k, g); isTime {
+		c.timeStyles(path, k, g, strings.Contains(note, "grouping"))
 		if !equal {
 			c.add(ClassBody, path, k, g, note)
 		}

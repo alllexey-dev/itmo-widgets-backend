@@ -205,7 +205,11 @@ func (d decoder) value(raw json.RawMessage, v reflect.Value, path string) error 
 		v.SetBool(b)
 		return nil
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		n, err := scalarInt(raw, t.Bits())
+		bits := t.Bits()
+		if v.Kind() == reflect.Int {
+			bits = 32 // a Go int is a Kotlin Int; a Kotlin Long is int64
+		}
+		n, err := scalarInt(raw, bits)
 		if err != nil {
 			return fail(path, err.Error())
 		}

@@ -86,7 +86,7 @@ func (s *S) Await(name string, req Req, timeout time.Duration, done func(*Resp) 
 	}
 	rec.Diffs = slices.DeleteFunc(rec.Diffs, func(d Diff) bool { return d.Class == ClassOutbound })
 	if out := compareOutbound(rec); out != nil {
-		r.accept(rec.Scenario, rec.Op, out)
+		r.accept(rec.Scenario, rec.Name, rec.Op, out)
 		rec.Diffs = append(rec.Diffs, *out)
 	}
 	return res

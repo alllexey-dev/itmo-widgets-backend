@@ -69,13 +69,15 @@ func (w *world) options(cfg *config.Config, opt Options) Options {
 	return opt
 }
 
-// build is an App that is never run.
+// build is an App that is never run. Its chain serves as after the bootstrap (the schema gate open): the test
+// databases are migrated.
 func build(t *testing.T, cfg *config.Config, opt Options) *App {
 	t.Helper()
 	a, err := New(context.Background(), cfg, opt)
 	if err != nil {
 		t.Fatal(err)
 	}
+	a.schemaReady.Store(true)
 	t.Cleanup(a.Close)
 	return a
 }

@@ -2,12 +2,14 @@ package httpx
 
 import (
 	"bufio"
+	"encoding/json"
 	"errors"
 	"io"
 	"mime"
 	"net/http"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -54,6 +56,7 @@ func Raw(w http.ResponseWriter, v any) error {
 //     "Request could not be handled", whatever the method and whether or not there is a body;
 //   - an empty or unreadable body, bad JSON, a wrong type, an unknown enum value, a missing or null required field, a
 //     body over the size limit: 400 invalid_request "Invalid request body";
+//   - a UTF-8 byte order mark before the value is skipped; bytes that are not UTF-8 in the value are 400 as above;
 //   - an *apierr.Error raised by a type's own reader (a documented rule of that body) is answered as it is.
 func ReadJSON(r *http.Request, v any) error {
 	if !isJSON(r.Header.Get("Content-Type")) {
@@ -67,7 +70,16 @@ func ReadJSON(r *http.Request, v any) error {
 	if _, err := body.Peek(1); err != nil {
 		return apierr.InvalidBody()
 	}
-	if err := jsonx.Decode(body, v); err != nil {
+	// Jackson skips a UTF-8 byte order mark (a .NET or PowerShell client writes one) and refuses bytes that are not
+	// UTF-8; encoding/json would refuse the first and turn the second into U+FFFD.
+	if bom, _ := body.Peek(3); string(bom) == "\xef\xbb\xbf" {
+		_, _ = body.Discard(3)
+	}
+	var raw json.RawMessage
+	if err := json.NewDecoder(body).Decode(&raw); err != nil || !utf8.Valid(raw) {
+		return apierr.InvalidBody()
+	}
+	if err := jsonx.Unmarshal(raw, v); err != nil {
 		var own *apierr.Error
 		if errors.As(err, &own) {
 			return own

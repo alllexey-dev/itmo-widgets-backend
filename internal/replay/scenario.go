@@ -57,6 +57,8 @@ type Req struct {
 	// ContentType defaults to application/json when there is a body; NoContentType sends none.
 	ContentType   string
 	NoContentType bool
+	// Chunked sends the body with Transfer-Encoding: chunked instead of a Content-Length.
+	Chunked bool
 	// Want, when not 0, is the status the scenario expects; both sides answering otherwise is a scenario failure
 	// (the step did not test what it meant to).
 	Want int

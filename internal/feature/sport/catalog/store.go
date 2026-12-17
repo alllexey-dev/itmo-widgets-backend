@@ -8,7 +8,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/clock"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/db"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/ports"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/wire"
@@ -25,8 +24,10 @@ const lessonSelect = `SELECT l.id, l.section_id, l.section_name, l.section_level
 	LEFT JOIN sport_time_slots ts ON ts.id = l.time_slot_id
 	LEFT JOIN sport_teachers t ON t.isu = l.teacher_isu`
 
-// lessons runs lessonSelect with the clause where. Times come back on the Moscow wall clock, as the Kotlin entities
-// read them, so the wire keeps the +03:00 offset.
+// lessons runs lessonSelect with the clause where. Times come back in UTC, as Hibernate reads the Kotlin entity's
+// OffsetDateTime (jdbc.time_zone=UTC), so lesson start and end are written with Z on the wire, not with the +03:00
+// the upstream sent; the replay stand confirmed it. The location is set here, not left to pgx and the TZ of the
+// process.
 func (s store) lessons(ctx context.Context, where string, args ...any) ([]ports.SportLesson, error) {
 	rows, err := s.db.Q(ctx).Query(ctx, lessonSelect+" "+where, args...)
 	if err != nil {
@@ -43,7 +44,7 @@ func (s store) lessons(ctx context.Context, where string, args ...any) ([]ports.
 			return nil, err
 		}
 		x.TimeSlotStart, x.TimeSlotEnd, x.TeacherName = deref(slotStart), deref(slotEnd), deref(teacher)
-		x.Start, x.End, x.LastSeenAt = x.Start.In(clock.Moscow), x.End.In(clock.Moscow), x.LastSeenAt.In(clock.Moscow)
+		x.Start, x.End, x.LastSeenAt = x.Start.UTC(), x.End.UTC(), x.LastSeenAt.UTC()
 		out = append(out, x)
 	}
 	return out, rows.Err()
