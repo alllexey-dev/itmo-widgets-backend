@@ -163,14 +163,24 @@ accepted but is not in `platform.md` stays new until `platform.md` lists it.
 Open differences: none of the generic edges today. The unusual paths, an
 `Accept` without JSON, the empty `Accept-Patch` of OPTIONS and the clock
 precision are rows of `platform.md` ("Go differences") and accepted in
-`scenarios/known.go`. The precision row is accepted only for two near-now
-values with the same offset whose fraction lengths differ, Go's at most 6
-digits, when neither value shows a grouping the other's cannot write; a different grouping of the fraction of one
+`scenarios/known.go`. The precision row is accepted for two values with the
+same offset that are equal once Kotlin's is truncated to microseconds, and for
+two near-now values whose fraction lengths differ, Go's at most 6 digits, when
+neither value shows a grouping the other's cannot write; a real difference above
+a microsecond of a stored value still shows, and a different grouping of the fraction of one
 field (`.120Z` against `.12Z`, an Instant against an OffsetDateTime) or a
 different offset for the same instant stays a hard difference. The grouping is
 remembered per operation and JSON path over the run, so a field is reported as
 soon as each side has shown a value only one style can write (a fraction of 3,
 6 or 9 digits ending in 0 is grouped, one of any other length trimmed).
+
+Left open: the `http` and `http_ms` rows of `stats_daily`. A request answered
+differently by decision (`platform.md`, row "HTTP counters of requests that
+differ by decision") is counted in another group or status class, but the
+database comparison sees one row per day, group and class with the total of the
+whole run, not the delta of one step, so no `Known` entry can accept just those
+requests: any entry on these rows would also hide a real miscount. They show as
+pairs of rows only on one side whose values differ by a few.
 
 Coverage maps every request to its operation of `docs/openapi.json` and lists
 the operations no step touched, and, apart, those no step got a 2xx for on both

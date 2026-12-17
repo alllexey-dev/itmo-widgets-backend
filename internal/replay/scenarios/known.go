@@ -85,8 +85,6 @@ func init() {
 			Reason: sportIdle},
 		replay.Known{ID: "my-itmo-credential-error-kotlin", Class: replay.ClassDB, Where: "service_credentials",
 			Kotlin: `*"MY_ITMO_REFRESH_TOKEN"*"AUTH sport"*`, Reason: sportIdle},
-		replay.Known{ID: "myitmo-auth-counter", Class: replay.ClassDB, Where: "stats_daily", Kotlin: `*"dim2":"AUTH"*"metric":"myitmo"*`,
-			Go: "0 such rows", Reason: sportIdle},
 		replay.Known{ID: "my-itmo-credential-error-go", Class: replay.ClassDB, Where: "service_credentials",
 			Kotlin: "0 such rows", Go: `*"MY_ITMO_REFRESH_TOKEN"*"last_error":null*`, Reason: sportIdle},
 	)

@@ -144,3 +144,27 @@ func TestModerationSettingsReading(t *testing.T) {
 		}
 	}
 }
+
+// The policy numbers and the restriction days are Kotlin Ints: a number outside 32 bits is an invalid body, as Jackson
+// refuses it, not a value the store would write.
+func TestModerationIntsAreThirtyTwoBits(t *testing.T) {
+	for _, body := range []string{
+		`{"policies":{"TEACHER_REVIEW":{"reportThreshold":2147483648}}}`,
+		`{"policies":{"TEACHER_REVIEW":{"dailyReportLimit":-2147483649}}}`,
+	} {
+		if err := jsonx.Unmarshal([]byte(body), &wire.ModerationSettings{}); err == nil {
+			t.Errorf("%s was read", body)
+		}
+	}
+	var settings wire.ModerationSettings
+	if err := jsonx.Unmarshal([]byte(`{"policies":{"TEACHER_REVIEW":{"voteThreshold":-2147483648}}}`), &settings); err != nil {
+		t.Errorf("the smallest Int was refused: %v", err)
+	}
+	var decision wire.ModerationDecisionRequest
+	if err := jsonx.Unmarshal([]byte(`{"action":"RESTRICT_USER","restriction":{"capability":"VOTE","days":2147483648}}`), &decision); err == nil {
+		t.Error("restriction days over 32 bits were read")
+	}
+	if err := jsonx.Unmarshal([]byte(`{"action":"RESTRICT_USER","restriction":{"capability":"VOTE","days":2147483647}}`), &decision); err != nil {
+		t.Errorf("the largest Int was refused: %v", err)
+	}
+}
