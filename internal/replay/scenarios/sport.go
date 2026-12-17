@@ -135,6 +135,9 @@ func sportBookings(s *replay.S) {
 	s.Step("sync: a null element", replay.Req{Method: "POST", Path: sync, Auth: bb, Body: `[32040101,null]`})
 	s.Step("sync: a fraction", replay.Req{Method: "POST", Path: sync, Auth: bb, Body: `[32040101.5]`})
 	s.Step("sync: null", replay.Req{Method: "POST", Path: sync, Auth: bb, Body: `null`})
+	// Kotlin booked the lesson of the null-element body again (an ignored duplicate that still took an id), Go
+	// refused the body: later bookings get the same ids on both sides again.
+	s.SeedSQL(`SELECT setval(pg_get_serial_sequence('sport_bookings', 'id'), 2000)`)
 	many := make([]int64, 501)
 	for i := range many {
 		many[i] = 32050000 + int64(i)
