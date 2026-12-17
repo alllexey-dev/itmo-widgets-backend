@@ -70,11 +70,13 @@ services:
           - www.googleapis.com
           - generativelanguage.googleapis.com
 
+  # The Kotlin side: the jar of the last Kotlin release on the base that image had, built for this machine so
+  # the JVM runs without emulation. stand.sh copies the jar out of the published image and writes the Dockerfile
+  # next to it.
   kotlin:
     image: ${REPLAY_PROJECT}-kotlin:latest
     build:
-      context: ..
-      dockerfile: Dockerfile
+      context: ${REPLAY_STATE:?}/kotlin
     profiles: [backends]
     environment:
       <<: *backend-env

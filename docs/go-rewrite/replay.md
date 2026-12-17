@@ -20,10 +20,10 @@ rollback rehearsal of [Cut-over and rollback](README.md#cut-over-and-rollback).
 ## Running it
 
 Needs Docker (colima works: the script sets `DOCKER_HOST` to its socket when
-unset), Go and JDK 21 (`JAVA_HOME`, else macOS's `java_home -v 21`).
+unset) and Go. The Kotlin side comes from the registry, not from this tree.
 
 ```bash
-deploy/replay/stand.sh up                     # build the jar and three images, create the databases, wait (3-5 min)
+deploy/replay/stand.sh up                     # take the Kotlin jar, build three images, create the databases, wait (3-5 min)
 deploy/replay/stand.sh run                    # fresh databases, every scenario, the report (about 30 s)
 deploy/replay/stand.sh run -only '^users/'    # some scenarios; the flags after run go to the driver
 deploy/replay/stand.sh run --no-reset -only examples -skip-db   # quickest loop while writing a scenario
@@ -32,6 +32,14 @@ deploy/replay/stand.sh rehearse               # the rollback rehearsal
 deploy/replay/stand.sh down                   # containers, network, volume and images gone
 ```
 
+- The Kotlin side is release `v1.23.1`, the last one in Kotlin. `up` pulls
+  `ghcr.io/alllexey-dev/itmo-widgets-backend:v1.23.1` (public, `linux/amd64`,
+  about 240 MB), copies `/app/app.jar` out of it and builds an image for this
+  machine around that jar on the base the release had
+  (`eclipse-temurin:21-jre`), so the JVM runs without emulation on arm64. The
+  jar stays in the state directory and is taken again only for another image:
+  `REPLAY_KOTLIN_IMAGE=<image> deploy/replay/stand.sh up` compares against
+  that one.
 - `up --snapshot PATH` starts from a dump instead of an empty database: a
   custom-format dump (`pg_dump -Fc`), a plain SQL file or a `.sql.gz`. It is
   restored once into the `snapshot` database as the application role, and
@@ -65,7 +73,7 @@ deploy/replay/stand.sh down                   # containers, network, volume and 
   (default derived from the project name; `up --port-base N` picks them).
   `stand.sh env` prints them.
 - The state of a stand is `.replay/<project>/` in the checkout (git ignores it):
-  `stand.env`, the stand CA, the realm key, the JVM trust store and
+  `stand.env`, the stand CA, the realm key, the JVM trust store, the Kotlin jar and
   `reports/<time>/` with `reports/latest` pointing at the last one.
 - `run` resets first (both backends stopped, both databases copied fresh, both
   started, waited for). `--no-reset` runs against what is there; the in-memory
@@ -87,14 +95,15 @@ deploy/replay/stand.sh down                   # containers, network, volume and 
 host:  driver (go run ./cmd/replay) --> 127.0.0.1:<base+0..4>
                                             |
        network "outer" ............ fwd (forwarder)
-       network "inner", internal ..... |-- kotlin  (deploy/Dockerfile, jar of this checkout)
+       network "inner", internal ..... |-- kotlin  (the jar of release v1.23.1)
          (no gateway: no route out)    |-- go      (deploy/go/Dockerfile)
                                        |-- db      (postgres:17: kotlin, go, snapshot, rehearsal)
                                        |-- fake    (id.itmo.ru, my.itmo.ru, isu.ifmo.ru, ... resolve here)
                                        `-- rehearsal (only during the rehearsal)
 ```
 
-- Both backends run their production images with production variables only:
+- Both backends run what production ran (Go its image, Kotlin the released
+  jar on the release's base image) with production variables only:
   `DB_URL`, `DB_USER`, `DB_PASSWORD` and `CONNECTIONS_IDENTITY_KEY` (one stand
   key for both, so identity tokens and pairings work); Go also `NODE_NAME`.
   Nothing tells them they are on a stand.

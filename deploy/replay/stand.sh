@@ -3,6 +3,7 @@
 # snapshot, compared request by request. docs/go-rewrite/replay.md has the details.
 #
 #   deploy/replay/stand.sh up [--snapshot empty|PATH] [--port-base N]   build both images, create the databases, wait
+#                                                                      (REPLAY_KOTLIN_IMAGE names another Kotlin release)
 #   deploy/replay/stand.sh run [--no-reset] [driver flags]             fresh databases, then every scenario
 #   deploy/replay/stand.sh reset                                       fresh copies of the snapshot, backends restarted
 #   deploy/replay/stand.sh bench [driver flags]                        latency of the main routes on both sides
@@ -22,12 +23,14 @@ compose_file="$root/deploy/replay/compose.yaml"
 export DOCKER_HOST=${DOCKER_HOST:-unix://$HOME/.colima/default/docker.sock}
 
 cmd=${1:-}
-[ -n "$cmd" ] || { sed -n '2,17p' "$0" >&2; exit 2; }
+[ -n "$cmd" ] || { sed -n '2,18p' "$0" >&2; exit 2; }
 shift
 
 project=${REPLAY_PROJECT:-iwb-replay-$(basename "$root" | tr -c 'a-zA-Z0-9\n' '-' | tr 'A-Z' 'a-z')}
 snapshot=empty
 port_base=${REPLAY_PORT_BASE:-}
+# The Kotlin release the Go backend is compared with; the last one before the rewrite.
+kotlin_image=${REPLAY_KOTLIN_IMAGE:-ghcr.io/alllexey-dev/itmo-widgets-backend:v1.23.1}
 keep_images=false
 no_reset=false
 rest=()
@@ -102,21 +105,34 @@ REPLAY_PORT_REHEARSAL=$((port_base + 4))
 REPLAY_DB_ADMIN_PASSWORD=replay
 REPLAY_DB_PASSWORD=replay
 REPLAY_IDENTITY_KEY=$key
+REPLAY_KOTLIN_IMAGE=$kotlin_image
 EOF
 }
 
-build_jar() {
-  log "building the Kotlin jar (./gradlew bootJar)"
-  # Gradle needs JDK 21: JAVA_HOME as it is, else macOS's java_home.
-  local jh=${JAVA_HOME:-}
-  [ -n "$jh" ] || jh=$(/usr/libexec/java_home -v 21 2>/dev/null || true)
-  (cd "$root" && JAVA_HOME=$jh ./gradlew bootJar -q)
-  local jar
-  # build/libs keeps the jars of earlier versions: the newest one is the one Gradle has just built or checked.
-  jar=$(ls -t "$root"/build/libs/*.jar 2>/dev/null | grep -v -- '-plain\.jar$' | head -n 1)
-  [ -n "$jar" ] || die "no jar in build/libs"
-  log "the Kotlin jar is $(basename "$jar")"
-  cp "$jar" "$root/deploy/itmo-widgets-backend.jar"
+# The Kotlin side is the last Kotlin release: its sources left the repository with the Go rewrite. The jar is copied
+# out of the published image (amd64 only; a jar runs anywhere) and kept in the state of the stand.
+kotlin_jar() {
+  local image=$1 dir="$state/kotlin"
+  mkdir -p "$dir"
+  # The image the release had (its deploy/Dockerfile). A file, not an inline one: the legacy builder reads only files.
+  cat > "$dir/Dockerfile" <<'DOCKERFILE'
+FROM eclipse-temurin:21-jre
+WORKDIR /app
+COPY --chown=10001:10001 app.jar app.jar
+USER 10001:10001
+EXPOSE 8080
+ENTRYPOINT ["java", "-jar", "/app/app.jar"]
+DOCKERFILE
+  if [ -f "$dir/app.jar" ] && [ "$(cat "$dir/image" 2>/dev/null)" = "$image" ]; then
+    return 0
+  fi
+  log "taking the Kotlin jar out of $image"
+  docker pull -q --platform linux/amd64 "$image" >/dev/null || die "cannot pull $image"
+  local id
+  id=$(docker create --platform linux/amd64 "$image")
+  docker cp "$id:/app/app.jar" "$dir/app.jar" >/dev/null || { docker rm "$id" >/dev/null; die "no /app/app.jar in $image"; }
+  docker rm "$id" >/dev/null
+  printf '%s\n' "$image" > "$dir/image"
 }
 
 trust_store() {
@@ -182,7 +198,7 @@ up() {
   done
   (cd "$root" && go run ./cmd/replay keys -dir "$state")
   trust_store
-  build_jar
+  kotlin_jar "$kotlin_image"
   log "building the images (tool, kotlin, go)"
   dc --profile backends build fake kotlin go
   dc up -d --wait db
@@ -201,7 +217,6 @@ down() {
   if [ "$keep_images" = false ]; then
     docker image rm -f "$project-tool:latest" "$project-kotlin:latest" "$project-go:latest" >/dev/null 2>&1 || true
   fi
-  rm -f "$root/deploy/itmo-widgets-backend.jar"
   log "stand $project is down (state and reports kept in $state)"
 }
 
