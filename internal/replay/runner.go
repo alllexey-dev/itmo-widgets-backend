@@ -50,6 +50,8 @@ type Runner struct {
 	report  *Report
 	// load are the requests the driver sent outside the compared steps, taken out of stats_daily before comparing.
 	load driverLoad
+	// async are the calls of each side to an AsyncHosts host during the running scenario, compared at its end.
+	async [2][]string
 	// snapshot are the ISU numbers of the users the snapshot brought, read before the first scenario.
 	snapshot []int
 }
@@ -108,10 +110,24 @@ func (r *Runner) Run(ctx context.Context) error {
 	}
 	r.report.Coverage = r.cov.Summary()
 	if !r.opt.SkipDB {
+		settled := r.opt.Settle > time.Minute
 		if r.opt.Settle > 0 {
 			time.Sleep(r.opt.Settle)
 		}
-		diffs, notes, err := CompareDatabases(ctx, r.opt.Stand, r.norm, r.opt.Settle > time.Minute, &r.load)
+		if settled {
+			// The daily counters reach stats_daily once a minute, each side on its own phase, so the last minute of
+			// counts (a job's pass during the settle) may be written on one side only when the tables are read. A
+			// graceful stop writes every pending count on both; the backends are started again after the reading.
+			if err := r.stopBackends(); err != nil {
+				return fmt.Errorf("stopping the backends before the database comparison: %w", err)
+			}
+		}
+		diffs, notes, err := CompareDatabases(ctx, r.opt.Stand, r.norm, settled, &r.load)
+		if settled {
+			if serr := r.startBackends(); serr != nil && err == nil {
+				err = fmt.Errorf("starting the backends after the database comparison: %w", serr)
+			}
+		}
 		if err != nil {
 			return fmt.Errorf("database comparison: %w", err)
 		}
@@ -140,6 +156,7 @@ func (r *Runner) Run(ctx context.Context) error {
 
 func (r *Runner) runScenario(sc Scenario) {
 	s := &S{r: r, name: sc.Name, jobs: r.fakeSeq}
+	r.async = [2][]string{}
 	for _, side := range Sides {
 		s.vars[side] = map[string]string{}
 	}
@@ -152,6 +169,7 @@ func (r *Runner) runScenario(sc Scenario) {
 		}()
 		sc.Run(s)
 	}()
+	r.compareAsync(s)
 }
 
 func (r *Runner) scenarioFailure(scenario, msg string) {
@@ -352,6 +370,17 @@ func (r *Runner) outbound(rec *StepRecord) {
 		r.fakeSeq = max(r.fakeSeq, c.Seq)
 		line := fmt.Sprintf("%s https://%s%s -> %d %s", c.Method, c.Host, c.Path, c.Status, c.Answer)
 		side, ok := map[string]Side{"kotlin": Kotlin, "go": Go}[c.Side]
+		if ok && AsyncHosts[c.Host] {
+			// Sent after the commit on its own thread by both sides: it lands in or after a step's window by
+			// chance, so it is compared per scenario (compareAsync), not per step.
+			r.async[side] = append(r.async[side], line)
+			step := BackgroundStep
+			if rec.Side[side].during(c.Time) {
+				step = rec.Scenario + " #" + fmt.Sprint(rec.N)
+			}
+			r.report.Outbound = append(r.report.Outbound, OutboundRecord{Step: step, Call: c})
+			continue
+		}
 		// A call outside the side's request is a background job's (the jobs run on their own clocks on both
 		// sides), so it is kept in the report but not held against the step that happened to be running.
 		if !ok || !rec.Side[side].during(c.Time) {
@@ -365,6 +394,41 @@ func (r *Runner) outbound(rec *StepRecord) {
 		}
 		rec.Side[side].Outbound = append(rec.Side[side].Outbound, line)
 	}
+}
+
+// AsyncHosts are the outside hosts both backends call after the commit, on a thread of their own: FCM pushes.
+var AsyncHosts = map[string]bool{"fcm.googleapis.com": true}
+
+// asyncSettle is how long the end of a scenario waits for the two sides' AsyncHosts calls to come to the same number.
+const asyncSettle = 3 * time.Second
+
+// compareAsync compares the AsyncHosts calls of the scenario that just ended, as a multiset per side: when each
+// side sent them is its thread's timing, whether and how often it sent them is behavior. A late call is waited for
+// (asyncSettle); a call only one side makes still shows, as a step "async calls of the scenario".
+func (r *Runner) compareAsync(s *S) {
+	deadline := time.Now().Add(asyncSettle)
+	rec := &StepRecord{Scenario: s.name, Name: "async calls of the scenario", Method: "OUTSIDE", Auth: "-"}
+	for {
+		r.outbound(rec)
+		if len(r.async[Kotlin]) == len(r.async[Go]) || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	for _, side := range Sides {
+		rec.Side[side].Outbound = append(rec.Side[side].Outbound, r.async[side]...)
+	}
+	r.async = [2][]string{}
+	out := compareOutbound(rec)
+	if out == nil {
+		return
+	}
+	s.steps++
+	rec.N = s.steps
+	out.Note = "calls sent after the commit, compared per scenario"
+	r.accept(rec.Scenario, rec.Name, rec.Op, out)
+	rec.Diffs = append(rec.Diffs, *out)
+	r.report.Steps = append(r.report.Steps, rec)
 }
 
 func compareOutbound(rec *StepRecord) *Diff {
