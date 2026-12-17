@@ -47,6 +47,18 @@ deploy/replay/stand.sh down                   # containers, network, volume and 
   the ones with path parameters filled from earlier answers; it sends no
   writes and does nothing on `empty`. Scenarios that make up users refuse an
   ISU number the snapshot already has.
+- The `sport/` scenarios need the empty snapshot: they load a made-up catalog
+  and move the id sequence of `sport_update_logs` to 1000, and a dump of a real
+  database already has a catalog and a longer log, so the catalog load fails
+  on both sides (a unique violation) and every wait for it runs to its
+  timeout. On a dump, run the rest:
+  `run -settle 65s -only '^(admin|app|auth|clients|connections|crawl|credentials|devices|examples|links|moderation|platform|reviews|schedule|sheets|social|users)/'`.
+  Such a run leaves differences that come from the data of the dump and not
+  from the code: the order of the current auto queues (platform.md, "Current
+  auto and free queues"), the My ITMO counters and the moment of the token
+  refresh while the stored credential is refused by the fake and after a
+  scenario removes it (platform.md, "Sport catalog without a My ITMO
+  credential"), and the duration of a failed catalog run.
 - Several stands run at once: the Compose project is `iwb-replay-<directory of
   the checkout>` unless `--project NAME` (or `REPLAY_PROJECT`) says otherwise,
   and the five published ports are `REPLAY_PORT_BASE` + 0..4 on 127.0.0.1
