@@ -2,7 +2,9 @@
 
 Snapshot: branch `go-rewrite-prep` with `dev` merged at `a94f74c` (2026-12-13, backend PRs #89-#91). Paths are relative to
 `src/main/kotlin/dev/alllexey/itmowidgets/backend` unless they start with `src/`,
-`docs/` or `internal/` (Go). Numbers come from the sources, not from the docs:
+`docs/` or `internal/` (Go). The Kotlin paths are paths of the tag `v1.23.1`, the last Kotlin release: the tree
+holds no Kotlin since the port, and the Gradle suites named below went with it. Numbers come from the sources, not
+from the docs:
 
 - main: 28,319 Kotlin lines (features 26,428, platform 1,853, `Application.kt` 38), 130 routes
   (`docs/openapi.json`), 51 JPA entities over 66 tables, 246 `@Query` (70 native, 23 `SELECT new`),
@@ -186,7 +188,7 @@ JSON conventions (wave 0 implements them once in `internal/platform/jsonx`):
 
 ### Today
 
-- Files `src/main/resources/db/migration/V<n>__<description>.sql`; `V1`..`V44`, `V23` absent, no repeatable or undo scripts, no callbacks, no `${` placeholders, no `CONCURRENTLY`, no explicit `BEGIN`/`COMMIT`; `V21` and `V39` contain non-ASCII (UTF-8) text.
+- Files `migrations/V<n>__<description>.sql`; `V1`..`V44`, `V23` absent, no repeatable or undo scripts, no callbacks, no `${` placeholders, no `CONCURRENTLY`, no explicit `BEGIN`/`COMMIT`; `V21` and `V39` contain non-ASCII (UTF-8) text.
 - Settings (`application.properties`): `validate-on-migrate=true`, `validate-migration-naming=true`, `baseline-on-migrate=false`, `clean-disabled=true`, no `outOfOrder`; Spring's default `ignoreMigrationPatterns=*:future`, so an image runs against a database migrated by a newer one (image-only rollback, `docs/ops/database.md`).
 - `flyway_schema_history` (public): `installed_rank int PK`, `version varchar(50)`, `description varchar(200)`, `type varchar(20)` (`SQL`), `script varchar(1000)` (file name), `checksum int`, `installed_by varchar(100)` (`current_user`), `installed_on timestamp default now()`, `execution_time int` (ms), `success boolean`; index `flyway_schema_history_s_idx` on `success`. `description` is the part after `__` with `_` -> space.
 - Checksum (verified with `flyway-core-12.4.0` `ChecksumCalculator` against a Python port for all 42 files): CRC32 over the UTF-8 bytes of each line without its terminator, lines split on `\n`, `\r\n` or `\r` (Java `BufferedReader.readLine`), BOM removed from the first line, stored as signed int32. Not Python `splitlines()` (it also splits on `\x0b`, `\x0c`, `\u2028`).
@@ -221,10 +223,9 @@ V42 636955585    V43 -739277631   V44 747923740
 
 Recommendation: A. It keeps one history, keeps every rule in `docs/ops/database.md`
 as written, and keeps image-only rollback between Kotlin and Go in both
-directions during the switch. Embed the files from their current place: put
-`go.mod` at the repository root and a root package file `migrations.go` with
-`//go:embed src/main/resources/db/migration/*.sql` (embed cannot reach parent
-directories). Runner rules: reject a file containing `${` or `CONCURRENTLY`
+directions during the switch. Embed the files where they are: `go.mod` at
+the repository root and a Go file next to the scripts, `migrations/migrations.go`,
+with `//go:embed *.sql` (embed cannot reach parent directories). Runner rules: reject a file containing `${` or `CONCURRENTLY`
 (Flyway would treat them differently); keep `installed_by = current_user`.
 Checks: unit test against the golden list; in wave 2 migrate an empty database
 with the Go runner and run Kotlin's `Flyway.validate()` against it once (and the
@@ -261,11 +262,11 @@ test users, connections, keys).
 
 Language-neutral assets and how Go uses them (`internal/testkit/contract`, wave 0):
 
-- `src/test/resources/contract/http/**`, `fcm/*`, `errors/*`, `index.json` (137 + 6 + 4 files): (1) round-trip test per fixture: decode into the Go wire type with unknown fields disallowed, re-encode, compare semantically (rules in `src/test/resources/contract/README.md`: key order ignored, ISO instants equal by instant and offset, `08:20` = `08:20:00`); proves field names, nullability and enums without any service. (2) golden handler test: the route with fake ports returning the sample data of `src/test/.../contract/ContractSamples.kt` (973 lines) and `AdminWebContractSamples.kt` (673 lines), ported per feature, compared with the fixture. Index coverage test like `ContractIndexTest`: every non-admin route has a fixture, every fixture's `method`+`path` exists in the router.
-- `src/test/resources/contract/requests/*.json` (22): decode with the Go request decoder; must succeed and populate the fields (Gson output: declaration order, nulls omitted, `LocalTime` `08:20`).
+- `contract/http/**`, `fcm/*`, `errors/*`, `index.json` (137 + 6 + 4 files): (1) round-trip test per fixture: decode into the Go wire type with unknown fields disallowed, re-encode, compare semantically (rules in `contract/README.md`: key order ignored, ISO instants equal by instant and offset, `08:20` = `08:20:00`); proves field names, nullability and enums without any service. (2) golden handler test: the route with fake ports returning the sample data of `src/test/.../contract/ContractSamples.kt` (973 lines) and `AdminWebContractSamples.kt` (673 lines), ported per feature, compared with the fixture. Index coverage test like `ContractIndexTest`: every non-admin route has a fixture, every fixture's `method`+`path` exists in the router.
+- `contract/requests/*.json` (22): decode with the Go request decoder; must succeed and populate the fields (Gson output: declaration order, nulls omitted, `LocalTime` `08:20`).
 - `docs/openapi.json`: route-set equality (method + path template; Spring `{id}` = Go 1.22 `ServeMux` syntax) and tag -> feature package ownership; optional response schema validation with kin-openapi.
 - SQL: the migrations (runner tests), `docs/ops/account-deletion.sql` (runbook test like `AccountDeletionRunbookTest`), native SQL strings copied from Kotlin.
-- Not reusable as code: MockMvc security tests (15 `*SecurityTest.kt`; port as table tests: method, path, credential kind -> status and `error.code`), JPA/PG tests (port the scenarios), migration tests (the schema is already applied; Go only tests the runner), compat suites (keep running in Gradle while fixtures can change).
+- Not reusable as code: MockMvc security tests (15 `*SecurityTest.kt`; port as table tests: method, path, credential kind -> status and `error.code`), JPA/PG tests (port the scenarios), migration tests (the schema is already applied; Go only tests the runner), compat suites (went with the Kotlin code).
 - Go PG harness: testcontainers-go `postgres:17-alpine`, one container per `go test` process, migrate once into a template database, `CREATE DATABASE t_<n> TEMPLATE ...` per test. The container stops and removes itself ten seconds after its test process is gone, however it ended, so nothing is left behind with Ryuk switched off.
 
 ## 6. Slicing for parallel agents
@@ -273,7 +274,8 @@ Language-neutral assets and how Go uses them (`internal/testkit/contract`, wave 
 ### Go layout (fixed by wave 0)
 
 ```text
-go.mod, migrations.go                  repo root (embeds src/main/resources/db/migration)
+go.mod                                 repo root
+migrations/migrations.go               embeds the V*.sql scripts next to it
 cmd/backend/main.go                    wave 0
 internal/app/app.go, modules.go        composition root: modules, HTTP chain, lease, migrations, shutdown
 internal/app/wire_<module>.go          one per module (19); only that module's unit edits it
@@ -317,7 +319,7 @@ Done: it compiles, and `go build`, `go vet` and `go test ./...` pass (PostgreSQL
   green over a list of pending operations during waves 0 and 1 (130 entries after wave 0, 42 after wave 1); wave 2
   registered the rest and removed the list, so the test is strict with no switch. `TestContractIndex`
   (`internal/app/contract_index_test.go`, the port of `ContractIndexTest`) also checks that every registered route
-  has an http fixture in `src/test/resources/contract/index.json` and that the index names exactly the fixture
+  has an http fixture in `contract/index.json` and that the index names exactly the fixture
   files present.
 
 ### Wave 1: features (10 agents in parallel)

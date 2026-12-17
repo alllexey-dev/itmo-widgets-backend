@@ -1,7 +1,5 @@
-# Every push to `dev`: test the Go backend, publish its image, deploy it to development and,
-# once development is healthy, move `master` to the same commit. The Kotlin reference in src/
-# is checked only by the `build` job of ci.yml on pull requests: a red reference test must not
-# hold back a Go deploy.
+# Every push to `dev`: test the backend, publish its image, deploy it to development and,
+# once development is healthy, move `master` to the same commit.
 name: deliver
 
 on:
@@ -61,7 +59,7 @@ jobs:
       - name: gofmt
         if: steps.existing.outputs.found != 'true'
         run: |
-          unformatted=$(gofmt -l cmd internal migrations.go)
+          unformatted=$(gofmt -l cmd internal migrations)
           if [ -n "$unformatted" ]; then
             echo "::error::gofmt would reformat these files; run gofmt -w on them:"
             echo "$unformatted"

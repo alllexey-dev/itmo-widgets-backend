@@ -16,14 +16,13 @@ WORKDIR /src
 ENV CGO_ENABLED=0 GOFLAGS=-trimpath
 COPY go.mod go.sum ./
 RUN go mod download
-COPY migrations.go ./
 COPY cmd ./cmd
 COPY internal ./internal
-COPY src/main/resources/db/migration ./src/main/resources/db/migration
+COPY migrations ./migrations
 RUN go build -ldflags='-s -w -buildid=' -o /out/backend ./cmd/backend
 
 FROM alpine:${ALPINE_VERSION}
-# The same numeric user as the Kotlin image: the read-only Firebase key and the sheet-analyzer socket group
+# The numeric user the Kotlin image ran as: the read-only Firebase key and the sheet-analyzer socket group
 # (group_add) are set up on the host for 10001.
 COPY --from=build /out/backend /usr/local/bin/backend
 USER 10001:10001

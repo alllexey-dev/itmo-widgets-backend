@@ -17,14 +17,19 @@ This directory is the brief for the agents that do the port:
 | [image.md](image.md) | the Go image, the single-host stack with its variables file, and what changes in the deployment at the cut-over |
 | [baseline.md](baseline.md) | measured latencies of the Kotlin backend and between the future nodes, the reference for Go and for multi-node |
 
-The Kotlin source stays the authority: where these notes and the code disagree,
-the code wins and the note gets fixed.
+The port is done and the tree holds no Kotlin. The Kotlin code these notes
+cite is the tag `v1.23.1`, the last Kotlin release: paths under `src/` in
+[platform.md](platform.md), [jobs-and-integrations.md](jobs-and-integrations.md)
+and [features.md](features.md) are paths in that tag
+(`git show v1.23.1:<path>`). The migrations and the golden fixtures moved to
+`migrations/` and `contract/`. Where these notes and that code disagree, the
+code wins and the note gets fixed.
 
 ## Goals
 
 1. Same wire behavior for every released client: routes, status codes, JSON
    shapes, error codes, FCM payloads ([wire compatibility](../contracts/compatibility.md)).
-   The golden fixtures in `src/test/resources/contract/` are the reference.
+   The golden fixtures in `contract/` are the reference.
 2. Same behavior of background work: schedules, what each job does, and side
    effects in the real world (sport sign-ups, pushes) never happen twice.
 3. Same database: the Go version runs on the existing schema plus one
@@ -50,7 +55,7 @@ Decided before the night so parallel agents do not each pick their own.
 | Topic | Decision |
 |---|---|
 | Language | Go 1.26 (the server's console already uses it) |
-| Layout | `go.mod` at the repository root next to the Kotlin build (so `//go:embed` reaches `src/main/resources/db/migration`); `cmd/backend`, `internal/app`, `internal/platform/...`, `internal/wire`, `internal/ports`, `internal/feature/<name>/...`, `internal/testkit`; details and rules in [features.md](features.md#go-layout-fixed-by-wave-0) |
+| Layout | `go.mod` at the repository root; `migrations/` holds the scripts and the Go package that embeds them; `cmd/backend`, `internal/app`, `internal/platform/...`, `internal/wire`, `internal/ports`, `internal/feature/<name>/...`, `internal/testkit`; details and rules in [features.md](features.md#go-layout-fixed-by-wave-0) |
 | HTTP | standard `net/http` with `ServeMux` method patterns; middleware as plain `func(http.Handler) http.Handler` |
 | Database | `pgx/v5` with `pgxpool`; hand-written SQL in each feature's store package; no ORM, no code generation |
 | Migrations | a Flyway-compatible runner in Go (option A in [features.md](features.md#4-migrations)): the same `V*.sql` files, the same `flyway_schema_history` table and checksums, applied future versions ignored. Kotlin and Go then validate each other's history, so rollback stays image-only in both directions. Only the active instance migrates, on taking the leader lease ([multi-node.md](multi-node.md#migrations)) |
@@ -59,7 +64,7 @@ Decided before the night so parallel agents do not each pick their own.
 | Push | `firebase.google.com/go/v4/messaging` |
 | Logging | `log/slog`, JSON to stdout; no tokens or user data (same rule as now) |
 | Config | environment variables with the same names and defaults as `application.properties`; only `DB_URL`, `DB_USER` and `DB_PASSWORD` are required (as in Kotlin today, where the other 39 have defaults), files such as the Firebase key are optional, the startup log lists which modules are on and which are off. Go adds `NODE_NAME`, `TRUSTED_PROXIES`, `DB_MAX_CONNS`, `SERVER_PORT` and `FEATURE_<NAME>_ENABLED`, all with defaults ([multi-node.md](multi-node.md#configuration)) |
-| Tests | `go test`; PostgreSQL tests with `testcontainers-go`; fixture tests read `src/test/resources/contract/` directly |
+| Tests | `go test`; PostgreSQL tests with `testcontainers-go`; fixture tests read `contract/` directly |
 | Image | static binary on a distroless or Alpine base; same port 8080 and the same container contract as `stacks/itmowidgets/compose.yaml` |
 
 ## Rules for the port
@@ -245,7 +250,7 @@ its consumers, admin last). Each has its own `internal/app/wire_<name>.go`.
 ## Checking parity
 
 1. Unit and PostgreSQL tests per module, written from the Kotlin tests.
-2. Fixture tests: every JSON file under `src/test/resources/contract/` is
+2. Fixture tests: every JSON file under `contract/` is
    produced by the Go wire types from the same sample values.
 3. Replay on a local stand: both backends against copies of the same database,
    the same requests, responses compared after normalizing volatile fields.

@@ -5,7 +5,8 @@ active backend at a time, a warm standby that may take over at any moment, Postg
 failover, features switchable on and off, swappable providers.
 
 Path prefix `K/` = `src/main/kotlin/dev/alllexey/itmowidgets/backend/`. `props:N` = line N of
-`src/main/resources/application.properties`. Line numbers point at the annotation or declaration.
+`src/main/resources/application.properties`. Line numbers point at the annotation or declaration. Both are paths
+of the tag `v1.23.1`, the last Kotlin release: the tree holds no Kotlin since the port.
 
 Facts that apply to everything below:
 

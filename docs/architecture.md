@@ -6,12 +6,11 @@ feature stays inside its directory; code that every feature uses lives in
 modules are in [the Go rewrite](go-rewrite/README.md#modules); the layout was
 fixed in [features](go-rewrite/features.md#go-layout-fixed-by-wave-0).
 
-`src/` holds the Kotlin/Spring Boot implementation Backend was ported from, as
-a frozen reference until production has run Go for a while: fixes go to Go,
-and Kotlin changes only where the reference itself was wrong. Its
-`src/main/resources/db/migration/` (the migrations, embedded by
-`migrations.go`) and `src/test/resources/contract/` (the golden fixtures) are
-shared by both and stay the source of truth.
+The Kotlin/Spring Boot implementation Backend was ported from is the tag
+`v1.23.1`, its last release; the tree holds no Kotlin. `migrations/` (the
+migration scripts, embedded by the Go package of the same name) and
+`contract/` (the golden fixtures) came from it unchanged and stay the source
+of truth.
 
 ## Package map
 
@@ -64,7 +63,7 @@ shared by both and stay the source of truth.
 `internal/archtest` checks the import rules by parsing the imports of every
 non-test file, so it needs no build: a feature imports only `internal/ports`,
 `internal/wire`, `internal/platform/...` and its own packages; `platform`
-imports nothing else of the module but the root package; `wire` imports only
+imports nothing else of the module but `migrations`; `wire` imports only
 `platform`; `ports` only `wire` and `platform`; only the test kit and tests
 import the test kit. It runs with `go test ./...`.
 
@@ -73,12 +72,12 @@ import the test kit. It runs with `go test ./...`.
 | Adding | Goes to |
 |---|---|
 | a route | the module's `Routes` in `internal/feature/<module>`; every route needs a credential unless `internal/platform/auth` lists it as anonymous; an allowed and a denied test (the module's `security_test.go` or handler tests over `internal/testkit/apitest`); the operation in `docs/openapi.json`, which the route-set test (`internal/app/routes_test.go`) compares with the registered routes |
-| a response or request type | `internal/wire`, following [Wire compatibility](contracts/compatibility.md); a route used by released apps also gets a golden fixture in `src/test/resources/contract/` and a golden test in its module |
-| an FCM payload | `internal/wire/fcm.go` or the sending feature's file in `internal/wire`, with a fixture in `src/test/resources/contract/fcm/` |
+| a response or request type | `internal/wire`, following [Wire compatibility](contracts/compatibility.md); a route used by released apps also gets a golden fixture in `contract/` and a golden test in its module |
+| an FCM payload | `internal/wire/fcm.go` or the sending feature's file in `internal/wire`, with a fixture in `contract/fcm/` |
 | a call into another feature | a method on the provider's interface in `internal/ports`, implemented by the provider and bound in its `internal/app/wire_<module>.go` |
 | SQL | the store of the module that owns the table; a statement names its columns |
 | a statistics figure | the SQL in the store of the module that owns the counted tables, offered through `internal/ports`; a feature-use row is registered by that module; `admin/stats` only authorizes, resolves the period, zero-fills, composes and maps ([admin](contracts/admin.md#statistics)) |
 | a background job | the module's `Jobs`, named `<module>.<job>`; Leader scope unless it only touches this process |
-| a migration | `src/main/resources/db/migration/V<n>__*.sql`, the next free number; see [Database](ops/database.md#migrations) |
+| a migration | `migrations/V<n>__*.sql`, the next free number; see [Database](ops/database.md#migrations) |
 | a configuration variable | `internal/platform/config`, with a default, documented in the feature's page under `docs/ops` or `docs/contracts` and in `deploy/go/.env.example` |
 | a test | next to the code (`*_test.go`); PostgreSQL through `internal/testkit/pgtest`, never a stand-in for the database |

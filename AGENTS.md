@@ -1,20 +1,18 @@
 # ITMO.Widgets Backend
 
-Go (`cmd/`, `internal/`), PostgreSQL 17 through pgx, migrations by a
-Flyway-compatible runner. `src/` is the Kotlin/Spring Boot implementation it was
-ported from, kept as a frozen reference until production has run Go for a
-while: fixes go to Go, Kotlin changes only if the reference itself was wrong.
-How to work on it is in [CONTRIBUTING.md](CONTRIBUTING.md), local setup in
+Go (`cmd/`, `internal/`), PostgreSQL 17 through pgx, migrations
+(`migrations/`) by a Flyway-compatible runner. The Kotlin/Spring Boot
+implementation it was ported from is the tag `v1.23.1`, the last Kotlin
+release; the tree holds no Kotlin. How to work on it is in [CONTRIBUTING.md](CONTRIBUTING.md), local setup in
 [docs/development.md](docs/development.md), everything else in
 [docs/README.md](docs/README.md).
 
 ## Build and test
 
 ```bash
-gofmt -l cmd internal migrations.go      # must print nothing
+gofmt -l cmd internal migrations         # must print nothing
 go vet ./... && go test ./...            # every test, the package rules included
 go test ./internal/feature/<f>/ -run '<pattern>'
-./gradlew build                          # the Kotlin reference, as CI builds it (JDK 21)
 ```
 
 The PostgreSQL tests need Docker (testcontainers-go); with colima set

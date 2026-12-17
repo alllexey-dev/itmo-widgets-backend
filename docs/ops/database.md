@@ -2,10 +2,11 @@
 
 Backend runs on PostgreSQL 17. Its migration runner (`internal/platform/migrate`)
 creates and evolves the schema with the scripts of
-`src/main/resources/db/migration/`, the only source of DDL, which the binary
-embeds (`migrations.go`). The runner is Flyway-compatible: it keeps Flyway's
-`flyway_schema_history` table, rows and checksums, so the Kotlin reference image
-(Flyway 12) and the Go image validate each other's history.
+`migrations/`, the only source of DDL, which the binary
+embeds (the Go package in that directory). The runner is Flyway-compatible: it
+keeps Flyway's `flyway_schema_history` table, rows and checksums, so a Kotlin
+image (Flyway 12, releases up to `v1.23.1`) and the Go image validate each
+other's history.
 
 ## Schema contract
 
@@ -13,7 +14,7 @@ embeds (`migrations.go`). The runner is Flyway-compatible: it keeps Flyway's
   is corrected by a later migration. Never repair a checksum in place; the
   runner has no baseline or clean, and refuses a baseline row.
 - Which migration created a table is the file in
-  `src/main/resources/db/migration/` (each starts with a comment saying what it
+  `migrations/` (each starts with a comment saying what it
   adds) and the feature document that owns the table; the rules for adding one
   are in [Migrations](#migrations).
 - The role initializer (`deploy/postgres/001-app-role.sh`) creates only the
@@ -42,9 +43,9 @@ Rules for every new `V<n>__*.sql`:
   include comments too.
 - Expand only: no rename or drop of a column or table the previous release image
   still reads, so a rollback to that image stays image-only (no image reads
-  a column it does not know; the Kotlin reference's Hibernate `validate`
-  ignores extra columns). Until the Kotlin sources are deleted, the previous
-  image can be the Kotlin one ([cut-over](go-cutover.md#rollback)). A drop
+  a column it does not know; Hibernate `validate` of a Kotlin image
+  ignores extra columns). Right after the cut-over the previous image is a
+  Kotlin one ([cut-over](go-cutover.md#rollback)). A drop
   waits for the release after the one that stopped reading it. The one exception so far is
   `V26__drop_alpha_clients.sql`, which drops the alpha's agent, pairing and web
   session tables in the same release as their replacement (no users had them):
@@ -68,8 +69,6 @@ Rules for every new `V<n>__*.sql`:
   with every script (`internal/testkit/pgtest`). The runner's own tests
   (`internal/platform/migrate`) pin the checksums of the scripts and the
   newest version: a new script updates `TestEmbeddedScriptsReproduceTheGoldenChecksums`.
-  Until the Kotlin sources are deleted, the Gradle build of the reference
-  also applies the script with Flyway (`build` job of `ci.yml`).
 
 ## Tables
 
@@ -117,13 +116,12 @@ target at or before V34.
 
 | File | Purpose |
 |---|---|
-| `src/main/resources/db/migration/V<n>__*.sql` | the schema, one immutable file per version; see [Migrations](#migrations) |
+| `migrations/V<n>__*.sql` | the schema, one immutable file per version; see [Migrations](#migrations) |
 | `deploy/compose.yaml` | server stack: `backend` (the Go image), `database` and `gemini-proxy`; only `backend` joins the external `web` network and the internal `gemini` network of the proxy |
 | `deploy/gemini-proxy/config.example.json` | the shape of the `gemini-proxy` config with placeholders; the real `config.json` is ignored by git |
 | `deploy/compose.local.yaml` | isolated local PostgreSQL on loopback port 55432 |
 | `deploy/go/Dockerfile` | the image: the static Go binary on Alpine, UID/GID 10001, built from the repository root ([image](../go-rewrite/image.md)) |
 | `deploy/go/compose.yaml`, `deploy/go/.env.example` | Backend with its own PostgreSQL on one host, every variable with its default |
-| `deploy/Dockerfile` | the image of the frozen Kotlin reference (Java 21, copies `itmo-widgets-backend.jar`); nothing deploys it any more, it goes with the Kotlin sources |
 | `deploy/postgres/001-app-role.sh` | application role initializer |
 | `deploy/.env.example` | non-secret template; copy to an ignored `.env` |
 
@@ -143,7 +141,8 @@ database like Flyway, check that the Go runner writes the rows Flyway writes
 and accepts a history Flyway wrote, and refuse a changed checksum, a failed
 row and a baseline. The credentials store tests check that a seed is written
 only into a row without a value. The Kotlin migration suites, one class per
-script (`src/test/.../platform/migration/`), stay with the frozen reference.
+script, went with the Kotlin code (tag `v1.23.1`,
+`src/test/.../platform/migration/`).
 
 How to run them is in [development](../development.md#build-and-tests).
 

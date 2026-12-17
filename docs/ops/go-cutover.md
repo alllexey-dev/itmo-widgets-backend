@@ -31,8 +31,7 @@ All of these hold before the change is merged into `dev`.
 1. **Replay clean.** The replay stand of wave 3 (`deploy/replay/`,
    `docs/go-rewrite/replay.md`) shows no difference between Kotlin and Go
    that `docs/go-rewrite/platform.md` does not list as intended.
-2. **CI green on the pull request**: the `go` job and the `build` job (the
-   Kotlin reference) of `ci.yml`.
+2. **CI green on the pull request**: the `go` job of `ci.yml`.
 3. **The image starts against a copy of the development database, and the
    Kotlin image starts on that copy afterwards** (the rollback rehearsal).
    Done on 2026-12-17 on a laptop, with a dump of development and the image
@@ -213,7 +212,7 @@ with
   # The Go image (deploy/go/Dockerfile of itmo-widgets-backend). One replica: jobs run only in the
   # instance that holds the leader lease in the database, so a second replica would only be a warm
   # standby. `platform rollback` may still start a Kotlin image with this file: nothing below may
-  # be Go-only until the Kotlin sources are deleted.
+  # be Go-only while a Kotlin image is a rollback target.
 ```
 
 After `DB_PASSWORD: ${DB_PASSWORD:?Set the application database password}`
@@ -276,7 +275,7 @@ previous Kotlin image with the edited file:
 - `NODE_NAME`: an unknown variable to Spring; ignored.
 - `JAVA_TOOL_OPTIONS`, `MALLOC_ARENA_MAX`: kept, so the JVM keeps its memory
   limits. Removing them now would let a rolled-back Kotlin image grow to about
-  1 GB; they go only when the Kotlin sources do.
+  1 GB; they go when no Kotlin image is a rollback target ([After](#after)).
 - `cap_drop: [ALL]`, `no-new-privileges`: the JVM runs as uid 10001 on port
   8080 and needs no capability; the rehearsal above runs it with both.
 - `stop_grace_period: 60s`: Kotlin stops in a few seconds; it only waits longer
@@ -288,7 +287,8 @@ previous Kotlin image with the edited file:
   would be the better check for Go (200 only once the instance holds the lease
   and has migrated, while `version-info` answers as soon as the process
   listens), but the Kotlin image answers it 401, so a rollback to Kotlin would
-  fail its own smoke test. Switch it when Kotlin is deleted; until then the
+  fail its own smoke test. Switch it when no Kotlin image is a rollback
+  target; until then the
   owner checks `/api/health` after every deploy (below).
 - No compose `healthcheck` and no `read_only: true`: the Kotlin image has no
   `backend` binary and writes to `/tmp`. The Go image brings its own
@@ -296,7 +296,7 @@ previous Kotlin image with the edited file:
   Go's health without one.
 - `build:`, the stack's `Dockerfile` and `.dockerignore`: they build the Kotlin
   image from a jar and are used only by the manual fallback, never by
-  `platform deploy` (`up --no-build`). They go when Kotlin is deleted; the Go
+  `platform deploy` (`up --no-build`). They go at the same time; the Go
   manual fallback is in [deployment](deployment.md#manual-release-procedure).
 - `group_add`, the analyzer socket mount and the Firebase key mount: the Go
   image runs as the same uid 10001 and reads `SHEET_ANALYZER_SOCKET` and
@@ -482,25 +482,15 @@ the go-ahead.
 
 ## After
 
-When production has run Go for a while without a rollback, a separate change
-deletes the reference. Not part of the cut-over:
+The Kotlin sources, the Gradle build, the `build` job of `ci.yml` and the
+Kotlin image's `deploy/Dockerfile` left the tree with the port: the Kotlin
+implementation is the tag `v1.23.1` and its image
+([development](../development.md#the-kotlin-implementation)). What is kept for
+a rollback to that image goes in a separate change, when production has run
+Go for a while without one. Not part of the cut-over:
 
-- the Kotlin sources and tests: `src/main/kotlin`, `src/test/kotlin`,
-  `src/architectureTest`, `src/compatCore120Test`, `src/compatCore170Test`,
-  `build.gradle.kts`, `settings.gradle.kts`, `gradle/`, `gradlew`,
-  `gradlew.bat`, `gradle.properties`, `src/main/resources/application.properties`
-  and the other Spring resources; the migrations, the golden fixtures and the
-  AI prompts move to their Go-era places (the migrations need `migrations.go`
-  and the root `.dockerignore` changed with them);
-- the `build` job of `ci.yml` and its released-dependency guard; whether
-  released Core still decodes the fixtures (`compatCore*Test`) needs another
-  home or is dropped;
-- the generation of `docs/openapi.json` from the Kotlin controllers
-  (`OpenApiSnapshotTest`): Go then owns the document;
-- `deploy/Dockerfile` and `deploy/.dockerignore` (the Kotlin image), and
-  `deploy/go/` moves up into `deploy/` next to `compose.yaml`;
 - on the server: `JAVA_TOOL_OPTIONS` and `MALLOC_ARENA_MAX`, the `build:`
   block, the stack's `Dockerfile` and `.dockerignore`; then `read_only: true`,
   a compose healthcheck and `SMOKE_URLS` with `/api/health` become possible;
-- the statements in the docs that describe the Kotlin reference as still in
-  the tree.
+- the same allowances and their comment in `deploy/compose.yaml`;
+- `deploy/go/` moves up into `deploy/` next to `compose.yaml`.

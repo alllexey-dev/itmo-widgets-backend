@@ -1,53 +1,17 @@
-HELP.md
-.gradle
-build/
-!gradle/wrapper/gradle-wrapper.jar
-!**/src/main/**/build/
-!**/src/test/**/build/
 serviceAccountKey.json
 properties.env
 
-### STS ###
-.apt_generated
-.classpath
-.factorypath
-.project
-.settings
-.springBeans
-.sts4-cache
-bin/
-!**/src/main/**/bin/
-!**/src/test/**/bin/
-
-### IntelliJ IDEA ###
+### Editors ###
 .idea
-*.iws
 *.iml
-*.ipr
-out/
-!**/src/main/**/out/
-!**/src/test/**/out/
-
-### NetBeans ###
-/nbproject/private/
-/nbbuild/
-/dist/
-/nbdist/
-/.nb-gradle/
-
-### VS Code ###
 .vscode/
 
-### Kotlin ###
-.kotlin
-
-# Deployment secrets, staged artifacts, and database backups
+# Deployment secrets and database backups
 .env
 .env.*
 !.env.example
 *.dump
 *.sql.gz
-deploy/*.jar
 deploy/gemini-proxy/config.json
 
 ### Go ###
@@ -56,3 +20,11 @@ deploy/gemini-proxy/config.json
 
 ### Replay stand state and reports (docs/go-rewrite/replay.md) ###
 /.replay/
+
+### Left in old checkouts by the Kotlin build, removed with the Go rewrite ###
+.gradle
+.kotlin
+/build/
+
+# macOS
+.DS_Store

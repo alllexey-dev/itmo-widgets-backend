@@ -16,8 +16,16 @@
   instance that holds the `job_leader` lease, and the start log is JSON with
   one line per module. The server's stack files need the same edits before
   the deploy, as listed in the [cut-over runbook](docs/ops/go-cutover.md),
-  which also has the checks, the rollback and what is deleted later. `src/`
-  stays as a frozen reference, built on pull requests only.
+  which also has the checks and the rollback.
+- The Kotlin sources, the Gradle build, its CI job and the Kotlin image's
+  `deploy/Dockerfile` are removed: the Kotlin implementation is the tag
+  `v1.23.1`, its last release. The migrations moved to `migrations/` and the
+  golden fixtures to `contract/`, contents unchanged; consumers that read
+  `src/test/resources/contract` or the version line of `build.gradle.kts`
+  from a Backend commit need the new paths. `docs/openapi.json` and the
+  fixtures are no longer generated or recorded: they are checked-in files the
+  tests pin (route set, JSON of the wire types), edited by hand. The suites in
+  which released Core 1.2.0 and 1.7.0 decoded the fixtures went with Kotlin.
 - `V44__job_leader.sql` adds the `job_leader` row and the nullable
   `lease_holder` and `lease_expires_at` columns of the three job state tables
   for the Go rewrite ([database](docs/ops/database.md#tables)). Expand-only:

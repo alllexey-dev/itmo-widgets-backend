@@ -32,6 +32,8 @@ const (
 	appDir      = "internal/app"
 	testkitDir  = "internal/testkit"
 	cmdDir      = "cmd"
+	// migrationsDir is the package that embeds the migration scripts: no Go of its own but the embed.
+	migrationsDir = "migrations"
 )
 
 // pkg is one directory with non-test Go files and the module-local packages they import.
@@ -182,8 +184,8 @@ func violations(pkgs []pkg) []string {
 					}
 				}
 			case under(p.dir, platformDir):
-				if imp != "" && !under(imp, platformDir) {
-					bad(p, "imports %s; platform imports only the standard library, third-party modules, the module root and %s/...", imp, platformDir)
+				if imp != migrationsDir && !under(imp, platformDir) {
+					bad(p, "imports %s; platform imports only the standard library, third-party modules, %s and %s/...", show(imp), migrationsDir, platformDir)
 				}
 			case under(p.dir, wireDir):
 				if !under(imp, platformDir) && !under(imp, wireDir) {
@@ -236,7 +238,7 @@ func TestRulesCatchViolations(t *testing.T) {
 		{dir: "internal/feature/sport/queue", imports: []string{"internal/feature/sport/catalog"}},
 		{dir: "internal/feature/sport", imports: nil},
 		{dir: "internal/feature/links", imports: []string{"internal/app"}},
-		{dir: "internal/platform/db", imports: []string{"", "internal/platform/clock"}},
+		{dir: "internal/platform/db", imports: []string{migrationsDir, "internal/platform/clock"}},
 		{dir: "internal/platform/auth", imports: []string{"internal/ports"}},
 		{dir: "internal/wire", imports: []string{"internal/platform/jsonx", "internal/ports"}},
 		{dir: "internal/ports", imports: []string{"internal/wire", "internal/platform/auth", "internal/feature/users"}},

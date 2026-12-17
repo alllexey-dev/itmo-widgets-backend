@@ -1,4 +1,4 @@
-// Package contract reads the golden fixtures of src/test/resources/contract and compares JSON the way their README
+// Package contract reads the golden fixtures of contract and compares JSON the way their README
 // defines: object key order is ignored, two ISO date-times are equal when their instant and offset are, everything
 // else is exact, including integral against floating numbers.
 package contract
@@ -20,7 +20,7 @@ import (
 )
 
 // Dir is the fixture directory relative to the repository root.
-const Dir = "src/test/resources/contract"
+const Dir = "contract"
 
 var (
 	rootOnce sync.Once

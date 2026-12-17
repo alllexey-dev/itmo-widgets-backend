@@ -40,8 +40,8 @@ services:
   # leader lease in the database, so a second replica on the same database would only be a warm
   # standby, and container_name allows one container anyway. Several hosts are future work
   # (docs/go-rewrite/multi-node.md). The server pulls BACKEND_IMAGE; build is for local builds only.
-  # Nothing here is Go-only on purpose: `platform rollback` may start a Kotlin image of the
-  # frozen reference with this file, so no compose healthcheck (the Go image brings its own),
+  # Nothing here is Go-only on purpose: `platform rollback` may start a Kotlin image (release
+  # v1.23.1 or older) with this file, so no compose healthcheck (the Go image brings its own),
   # and no read-only root (the JVM writes to /tmp).
   backend:
     build:

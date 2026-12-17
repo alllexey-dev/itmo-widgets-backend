@@ -36,16 +36,14 @@
 
 Backend owns the wire types (`internal/wire`, see
 [Architecture](architecture.md)); the golden fixtures in
-`src/test/resources/contract/` pin their JSON, the Go golden tests reproduce
-them, and released Core 1.2.0 and 1.7.0 decode them in the `compatCore120Test`
-and `compatCore170Test` suites of the Kotlin reference.
+[`contract/`](../contract/README.md) pin their JSON and the golden tests
+reproduce them.
 
 [`openapi.json`](openapi.json) is the OpenAPI 3.1 catalog of every route,
-tagged by feature, generated from the Kotlin reference;
-`./gradlew test --rerun --tests '*OpenApiSnapshotTest' -Popenapi.record=true`
-regenerates it, the reference build fails when it is stale, and the Go
-route-set test fails when the registered routes differ from it
-([wire compatibility](contracts/compatibility.md#generated-openapi-document)).
+tagged by feature. It is a checked-in file, edited by hand with the route or
+wire type it describes; the route-set test fails when the registered routes
+differ from it
+([wire compatibility](contracts/compatibility.md#openapi-document)).
 
 ## Operations
 
@@ -78,8 +76,8 @@ route-set test fails when the registered routes differ from it
   `/app/` route.
 - [Go cut-over](ops/go-cutover.md) - the runbook that switches development and
   production from the Kotlin image to the Go one: checks before, the server's
-  stack edits, what to watch, the pass over the clients, rollback, and what is
-  deleted later.
+  stack edits, what to watch, the pass over the clients, rollback, and what
+  goes once no Kotlin image is a rollback target.
 
 ## Decisions
 
@@ -91,7 +89,7 @@ route-set test fails when the registered routes differ from it
 ## Code
 
 - [Development](development.md) — local setup, running Backend, build and
-  tests, the Kotlin reference.
+  tests, where the Kotlin implementation went.
 - [Architecture](architecture.md) — modules and platform packages, the package
   rules and their test, where a route, wire type, SQL, job, migration and test
   go.

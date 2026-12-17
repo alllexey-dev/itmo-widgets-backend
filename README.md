@@ -101,8 +101,8 @@ DB_PASSWORD="$(sed -n 's/^DB_PASSWORD=//p' deploy/.env)" go run ./cmd/backend
 
 Go, стандартный `net/http`, PostgreSQL 17 через pgx, Firebase Admin SDK. Фоновые задачи выполняет
 только экземпляр, который держит lease в базе, поэтому второй экземпляр на той же базе остаётся резервным.
-Сервер переписан с Kotlin и Spring Boot без изменений API; исходники на Kotlin пока лежат в `src/`
-как замороженный эталон ([Go rewrite](docs/go-rewrite/README.md)).
+Сервер переписан с Kotlin и Spring Boot без изменений API; последняя версия на Kotlin - релиз `v1.23.1`
+([Go rewrite](docs/go-rewrite/README.md)).
 
 Типы API принадлежат серверу: контракты лежат в [docs/contracts](docs/contracts), а
 [правило совместимости](docs/contracts/compatibility.md) описывает, что можно менять, пока у

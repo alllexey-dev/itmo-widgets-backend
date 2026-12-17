@@ -62,7 +62,7 @@ func TestContractIndex(t *testing.T) {
 	}
 
 	var present []string
-	root := filepath.Join(contract.Root(), "src", "test", "resources", "contract")
+	root := filepath.Join(contract.Root(), contract.Dir)
 	for _, dir := range []string{"http", "requests", "fcm", "errors"} {
 		err := filepath.WalkDir(filepath.Join(root, dir), func(path string, d fs.DirEntry, err error) error {
 			if err != nil || d.IsDir() || !strings.HasSuffix(path, ".json") {

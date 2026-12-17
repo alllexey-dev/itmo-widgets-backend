@@ -1,8 +1,6 @@
 # Development
 
 Backend is the Go program under `cmd/` and `internal/` ([architecture](architecture.md)).
-`src/` is the frozen Kotlin reference it was ported from; its build is at the
-end of this page.
 
 ## Prerequisites
 
@@ -20,7 +18,7 @@ end of this page.
 ## Build and tests
 
 ```bash
-gofmt -l cmd internal migrations.go   # must print nothing
+gofmt -l cmd internal migrations   # must print nothing
 go build ./...
 go vet ./...
 go test ./...
@@ -37,9 +35,10 @@ never skipped. CI runs the same four commands (job `go` of `ci.yml`, and
 
 One package or test: `go test ./internal/feature/push/ -run '<pattern>'`.
 
-The golden fixtures in `src/test/resources/contract/` and `docs/openapi.json`
-are checked, not generated, by the Go tests; they change only with an intended
-wire change ([wire compatibility](contracts/compatibility.md)).
+The golden fixtures in `contract/` and `docs/openapi.json` are checked, not
+generated, by the tests; they change only with an intended wire change, by
+hand and in the same pull request
+([wire compatibility](contracts/compatibility.md)).
 
 ## Running locally
 
@@ -92,20 +91,22 @@ HTTP keeps working in every case. The seeds and how they are stored are in
 [service credentials](ops/service-credentials.md). Use a technical account,
 never your own token.
 
-## The Kotlin reference
+## The Kotlin implementation
 
-Until it is deleted, the `build` job of `ci.yml` builds `src/` on every pull
-request: it still generates `docs/openapi.json` from the Kotlin controllers
-and records the golden fixtures, so both implementations are checked against
-the same files. It needs JDK 21 (on macOS:
-`export JAVA_HOME=$(/usr/libexec/java_home -v 21)`) and Docker:
+Backend was a Kotlin/Spring Boot application until it was ported to Go. Its
+last release is the tag `v1.23.1`: the sources are in the git history
+(`git show v1.23.1:src/main/kotlin/...`), the image is
+`ghcr.io/alllexey-dev/itmo-widgets-backend:v1.23.1`. The tree holds no Kotlin
+and no Gradle build since. The [replay stand](go-rewrite/replay.md) still runs
+that image next to the Go one and compares their answers.
 
-```bash
-./gradlew build                                                                       # compile, every suite, ktlint
-./gradlew test --rerun --tests '*OpenApiSnapshotTest' -Popenapi.record=true            # docs/openapi.json
-./gradlew test --tests 'dev.alllexey.itmowidgets.backend.contract.*' -Pcontract.record=true  # golden fixtures
-```
+What its tests did and nothing here does any more:
 
-`compatCore120Test` and `compatCore170Test` check that released Core versions
-decode the golden fixtures, as installed apps do. Every dependency of the
-reference is a release from Maven Central.
+- `docs/openapi.json` was generated from the Kotlin controllers and the golden
+  fixtures were recorded from them. Both are now edited by hand; the tests pin
+  the route set and the JSON of the wire types, not the schemas of the
+  document.
+- `compatCore120Test` and `compatCore170Test` checked that released Core 1.2.0
+  and 1.7.0 decode the golden fixtures, as installed apps do. The fixtures
+  those suites read are unchanged; a change of an existing fixture is the
+  thing to review by hand ([wire compatibility](contracts/compatibility.md)).

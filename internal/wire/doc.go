@@ -2,7 +2,7 @@
 // one file per Kotlin feature the type comes from (docs/go-rewrite/features.md, "Shared wire types"). Feature
 // packages import wire and ports, never each other; after wave 0 only the origin feature's unit edits its file.
 //
-// The types are copies of the Kotlin `web` models, and the golden fixtures of src/test/resources/contract prove
+// The types are copies of the Kotlin `web` models, and the golden fixtures of contract prove
 // them: every fixture is read into its type with unknown keys refused, written again and compared.
 //
 // Conventions (the codec is internal/platform/jsonx; nothing here encodes JSON on its own):

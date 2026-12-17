@@ -10,13 +10,13 @@ import (
 	"testing/fstest"
 	"time"
 
-	backend "github.com/alllexey-dev/itmo-widgets-backend"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/db"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/httpx"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/migrate"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/module"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/sched"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/testkit/pgtest"
+	"github.com/alllexey-dev/itmo-widgets-backend/migrations"
 )
 
 // openDB is a pool of the test's own on the database at url, to look at what the apps did.
@@ -195,12 +195,12 @@ func TestBootstrapOnAnEmptyDatabase(t *testing.T) {
 func withExtraScript(t *testing.T, file, sql string) *migrate.Runner {
 	t.Helper()
 	files := fstest.MapFS{}
-	entries, err := fs.ReadDir(backend.Migrations, backend.MigrationsDir)
+	entries, err := fs.ReadDir(migrations.FS, migrations.Dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, e := range entries {
-		b, err := fs.ReadFile(backend.Migrations, backend.MigrationsDir+"/"+e.Name())
+		b, err := fs.ReadFile(migrations.FS, e.Name())
 		if err != nil {
 			t.Fatal(err)
 		}

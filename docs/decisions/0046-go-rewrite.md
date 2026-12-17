@@ -1,4 +1,4 @@
-# 0046 Backend is rewritten in Go; the Kotlin code stays as a frozen reference
+# 0046 Backend is rewritten in Go
 
 **Decision (2026-12-17).** Backend runs as a Go program (`cmd/backend`,
 `internal/`) instead of the Kotlin/Spring Boot application. The port changes
@@ -27,16 +27,22 @@ Rollback either way stays `platform rollback`, by the image.
 `sha-<12 hex>` and `v<version>`, so `platform deploy`, `platform history` and
 `platform rollback` treat both images alike.
 
-**The Kotlin code stays for now.** `src/` remains in the tree as a frozen
-reference until production has run Go for a while: fixes go to Go, Kotlin
-changes only where the reference itself was wrong. Its build keeps running on
-pull requests (job `build` of `ci.yml`), since it generates `docs/openapi.json`
-and checks the golden fixtures both implementations follow, but `deliver.yml`
-no longer runs it: a red reference test does not hold back a Go deploy.
+**The Kotlin code leaves the tree with the port.** One repository holds one
+implementation. The last Kotlin release is the tag `v1.23.1`: its sources stay
+in the git history and its image in the registry, which is what a rollback and
+the [replay stand](../go-rewrite/replay.md) use. The migrations moved to
+`migrations/` and the golden fixtures to `contract/`, unchanged.
 
-**Consequence.** While Kotlin is a rollback target, nothing in the server's
-stack files may be Go-only (no compose healthcheck through the Go binary, no
-read-only root, smoke URL `version-info` rather than `/api/health`), and the
-JVM memory settings stay there. Deleting the reference, the Gradle job,
-`deploy/Dockerfile` and those leftovers is a later change listed in the
-runbook.
+**The contract files are checked in, not generated.** `docs/openapi.json` was
+generated and the golden fixtures were recorded by the Kotlin tests. The Go
+tests pin the route set against the document and the JSON of the wire types
+against the fixtures; both files are edited by hand with the code. Two checks
+went with Kotlin and have no replacement here: released Core 1.2.0 and 1.7.0
+decoding the fixtures (`compatCore120Test`, `compatCore170Test`), and the
+schemas of the document following the types by construction.
+
+**Consequence.** While a Kotlin image is a rollback target, nothing in the
+server's stack files may be Go-only (no compose healthcheck through the Go
+binary, no read-only root, smoke URL `version-info` rather than
+`/api/health`), and the JVM memory settings stay there. Removing those
+leftovers is a later change listed in the runbook.

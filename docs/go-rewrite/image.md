@@ -4,8 +4,7 @@ What wave 2 built for running the Go Backend: the image, a stack for one host
 with its own PostgreSQL, the variables file, and what has to change in the
 running deployment at the cut-over. Since the cut-over change,
 `deploy/compose.yaml`, `deliver.yml` and [deployment](../ops/deployment.md)
-describe the Go image; `deploy/Dockerfile` is the image of the frozen Kotlin
-reference, which nothing deploys. The switch itself is the
+describe the Go image. The switch itself is the
 [cut-over runbook](../ops/go-cutover.md).
 
 | File | What it is |
@@ -34,9 +33,8 @@ docker build -f deploy/go/Dockerfile -t itmo-widgets-backend:go .
   become `gcr.io/distroless/static`, or `scratch` with the CA bundle copied
   in; only the compose healthcheck, which chains two probes through a shell,
   would change with it.
-- The build context is the repository root, because `go.mod`,
-  `migrations.go` and the embedded `src/main/resources/db/migration` live
-  there. The root `.dockerignore` lets through only those and `cmd/`,
+- The build context is the repository root, because `go.mod` and the
+  embedded `migrations/` live there. The root `.dockerignore` lets through only those and `cmd/`,
   `internal/`, so `properties.env` and `serviceAccountKey.json` never reach
   the builder. It is a root file and not `Dockerfile.dockerignore` because
   the legacy builder reads only the root one. The Kotlin image keeps `deploy/`
@@ -128,8 +126,7 @@ corrections (the server's edits are in the
   `/api/health` after a deploy instead.
 - `cap_drop: [ALL]` and `no-new-privileges` were added; the Kotlin image runs
   with them as well. `NODE_NAME` is required (`home-dev`, `home`).
-- `deliver.yml` does not run `./gradlew build`: the Kotlin reference is checked
-  on pull requests only.
+- `deliver.yml` runs no Gradle step: the Kotlin code left the tree.
 
 The plan for `deploy/compose.yaml` (and the server's copies in
 `itmowidgets-dev` and `itmowidgets`):
@@ -154,8 +151,7 @@ The plan for `deploy/compose.yaml` (and the server's copies in
 - Replace the Java setup, `./gradlew build` and "Stage the jar" with
   `actions/setup-go` (`go-version-file: go.mod`), `go vet ./...` and
   `go test ./...` (the PostgreSQL tests need Docker, which `ubuntu-latest`
-  has). Whether `./gradlew build` keeps running as a check of the Kotlin
-  reference until it is deleted is the owner's call.
+  has). `./gradlew build` went with the Kotlin code.
 - The build step uses `context: .` and `file: deploy/go/Dockerfile`. The
   image name and the `sha-<12 hex>` tag stay, so `platform deploy`,
   `platform history` and `platform rollback` treat Kotlin and Go images alike.

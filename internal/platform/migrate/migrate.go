@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"hash/crc32"
 	"io/fs"
+	"path"
 	"regexp"
 	"sort"
 	"strconv"
@@ -28,7 +29,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	backend "github.com/alllexey-dev/itmo-widgets-backend"
+	"github.com/alllexey-dev/itmo-widgets-backend/migrations"
 )
 
 // Script is one V<version>__<description>.sql file.
@@ -51,8 +52,8 @@ type Runner struct {
 // New is a runner over the *.sql files of dir in fsys.
 func New(fsys fs.FS, dir string) *Runner { return &Runner{fsys: fsys, dir: dir} }
 
-// Embedded is the runner over the scripts built into the binary, the ones of src/main/resources/db/migration.
-func Embedded() *Runner { return New(backend.Migrations, backend.MigrationsDir) }
+// Embedded is the runner over the scripts built into the binary, the ones of the migrations directory.
+func Embedded() *Runner { return New(migrations.FS, migrations.Dir) }
 
 var (
 	fileName  = regexp.MustCompile(`^V(\d+(?:\.\d+)*)__(.+)\.sql$`)
@@ -77,7 +78,7 @@ func (r *Runner) Scripts() ([]Script, error) {
 		if m == nil {
 			return nil, fmt.Errorf("migrate: %s is not named V<version>__<description>.sql", name)
 		}
-		content, err := fs.ReadFile(r.fsys, r.dir+"/"+name)
+		content, err := fs.ReadFile(r.fsys, path.Join(r.dir, name))
 		if err != nil {
 			return nil, fmt.Errorf("migrate: read %s: %w", name, err)
 		}

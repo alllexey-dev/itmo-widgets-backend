@@ -50,7 +50,7 @@ func (c call) do(h http.Handler) *httptest.ResponseRecorder {
 	return rec
 }
 
-// The four golden error bodies of src/test/resources/contract/errors come out of the composed chain.
+// The four golden error bodies of contract/errors come out of the composed chain.
 func TestGoldenErrorsThroughTheChain(t *testing.T) {
 	h, w := chain(t)
 	cases := []struct {

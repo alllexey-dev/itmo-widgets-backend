@@ -2,11 +2,12 @@
 
 What every Go module must reproduce regardless of feature. Source paths are relative to
 `src/main/kotlin/dev/alllexey/itmowidgets/backend/` (`P/` = `platform/`, `F/` = `feature/`); test paths to
-`src/test/kotlin/dev/alllexey/itmowidgets/backend/`. "Live" marks behavior confirmed against production
+`src/test/kotlin/dev/alllexey/itmowidgets/backend/`. Both are paths of the tag `v1.23.1`, the last Kotlin release:
+the tree holds no Kotlin since the port. "Live" marks behavior confirmed against production
 (`https://widgets.alllexey.dev`, 2026-12-09) with anonymous read-only requests. "Unpinned" marks a Jackson or library
 default that no test in this repo pins: verify before relying on it.
 
-Golden fixtures (`src/test/resources/contract/`) are the acceptance test. Their comparison is semantic
+Golden fixtures (`contract/`) are the acceptance test. Their comparison is semantic
 (`contract/README.md`, "Comparison"): key order ignored, ISO date-times equal by instant and offset, everything else
 exact (integral vs floating numbers, `08:20` vs `08:20:00`).
 
@@ -139,7 +140,7 @@ null message (never happens: the constructors take non-null).
 | Declared `Content-Length` > 2 MiB (any path, before auth) | 413 | `invalid_request` | Request body too large | - | `P/http/RequestBodyLimitFilter.kt:31-36` |
 | Chunked body read past 2 MiB | 400 | `invalid_request` | Invalid request body (via JSON read failure) | - | `RequestBodyLimitFilter.kt:61-64`; `BackendStartupTest.kt:264-286` |
 
-### Golden error bodies (`src/test/resources/contract/errors/`, recorded by `contract/ErrorContractTest.kt`)
+### Golden error bodies (`contract/errors/`, recorded by `contract/ErrorContractTest.kt`)
 
 `unauthorized.json` (401):
 

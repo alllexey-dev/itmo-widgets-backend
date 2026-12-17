@@ -42,7 +42,7 @@ unknown events.
 
 The Go Firebase Admin SDK (`firebase.google.com/go/v4/messaging`) sends with
 its own transport (`internal/feature/push/sender.go`); the gzip workaround of
-the Kotlin reference's JDK transport is not needed.
+the Kotlin implementation's JDK transport is not needed.
 
 ## Android delivery options
 

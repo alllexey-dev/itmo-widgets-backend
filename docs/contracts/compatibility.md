@@ -13,30 +13,27 @@ field that the deployed Backend does not serve yet, and a Backend change is safe
 for every client in the field the day it lands: it never relies on a client
 update.
 
-## Generated OpenAPI document
+## OpenAPI document
 
 [`docs/openapi.json`](../openapi.json) describes every route and its
-`ApiResponse` payload, tagged by feature. It is generated from the frozen
-Kotlin reference (`src/main/kotlin`): springdoc, on the test classpath only,
-reads the Kotlin controllers in `OpenApiSnapshotTest`, which still runs in CI on
-pull requests and fails when the file differs from that code. The Go route-set
-test (`TestRouteSet`, `internal/app/routes_test.go`) fails when a route the Go
+`ApiResponse` payload, tagged by feature. Up to release `v1.23.1` it was
+generated from the Kotlin controllers (springdoc in `OpenApiSnapshotTest`);
+since the Kotlin code left the tree it is a checked-in file, edited by hand in
+the same pull request as the route or wire type it describes. The route-set
+test (`TestRouteSet`, `internal/app/routes_test.go`) fails when a route the
 modules register is not an operation of the file, or an operation is not
-registered. Regenerate it with
-`./gradlew test --rerun --tests '*OpenApiSnapshotTest' -Popenapi.record=true` after a route or wire-type change and after every
-rebase; never edit or merge it by hand. A changed file is a contract change:
-the pull request says `Contract change: openapi`, and the change follows the
-rules below.
+registered. Nothing compares the schemas of the file with `internal/wire`: a
+wire-type change updates them by hand, and the golden fixtures are what pins
+the JSON. A changed file is a contract change: the pull request says
+`Contract change: openapi`, and the change follows the rules below.
 
-The document describes the wire, not only the Kotlin types:
+The document describes the wire:
 
 - The sealed types are `oneOf` with a discriminator and its mapping:
   `SportQueueEntry` and `SportQueue` on `type` (`free`, `auto`),
   `ModerationCaseTarget` on `targetType` (`SUBJECT_RESOURCE`, `TEACHER_REVIEW`).
-  Each subtype lists every property itself, the discriminator included. Main
-  code of the Kotlin reference carries only `@Schema` annotations for this, compiled against
-  `swagger-annotations-jakarta` and absent at runtime; the sport types keep
-  `type` as a plain property, without `@JsonTypeInfo`.
+  Each subtype lists every property itself, the discriminator included; on
+  the wire `type` and `targetType` are plain properties.
 - A schema reached from a response lists every property in `required`:
   Backend writes nulls, so a nullable property is `required` with `null` among
   its types. A schema only sent also requires every constructor parameter

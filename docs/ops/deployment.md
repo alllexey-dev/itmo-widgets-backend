@@ -13,8 +13,7 @@ Development is deployed by CI; production only after a separate approval.
    `gofmt`, `go vet ./...` and `go test ./...`, the image
    `ghcr.io/alllexey-dev/itmo-widgets-backend:sha-<12 hex>` is built from
    `deploy/go/Dockerfile` and published, and the server runs
-   `platform deploy itmowidgets-dev <tag>`. The Kotlin reference in `src/` is
-   built only by the `build` job of `ci.yml` on pull requests.
+   `platform deploy itmowidgets-dev <tag>`.
 2. `platform deploy` takes a `pg_dump` (checked with `pg_restore --list`, kept in
    `/mnt/raid/backups/deploys/<stack>/`), sets `BACKEND_IMAGE` in `.env`, recreates
    `backend` and waits until `/api/app/version-info` answers 200. If that does not
@@ -220,7 +219,7 @@ the backup restores into a separate cluster.
 
 The usual rollback is by the image: `ssh alllexey.dev platform rollback <stack>`,
 or set `BACKEND_IMAGE` to the previous tag and recreate `backend`. Then check
-the logs for `instance is active` (a Kotlin image of the reference, the
+the logs for `instance is active` (a Kotlin image, the
 rollback target right after the [cut-over](go-cutover.md#rollback), logs
 `Schema ... is up to date` instead) and no `ERROR`, and the smoke endpoints. Keep applied migrations and their data; the next deployment of the
 newer release uses them as they are.
