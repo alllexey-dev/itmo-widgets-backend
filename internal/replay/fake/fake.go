@@ -299,10 +299,11 @@ func (s *sides) of(remote string) string {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if name, ok := s.byIP[ip]; ok && time.Since(s.fetched) < time.Minute {
+	// A restart of both backends (RestartBackends, the stop before the database comparison) may swap their
+	// addresses, so a mapping is trusted only briefly: a stop and a start take seconds, the lookup a millisecond.
+	if name, ok := s.byIP[ip]; ok && time.Since(s.fetched) < time.Second {
 		return name
 	}
-	// A container that restarted may have a new address: look again.
 	s.byIP = map[string]string{}
 	for _, n := range Names {
 		addrs, _ := net.LookupHost(n)
