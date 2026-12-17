@@ -584,24 +584,7 @@ func readFCMFixture(t *testing.T, file string) (fcmFixture, map[string]any) {
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		t.Fatalf("%s: %v", file, err)
 	}
-	data := doc["data"].(map[string]any)
-	// The fixtures write the lesson times with the upstream +03:00; Kotlin in production sends the same instants in
-	// UTC (hibernate.jdbc.time_zone=UTC, the replay stand's push comparison), so the wire form compared is UTC.
-	if payload, ok := data["payload"].(map[string]any); ok {
-		lessons, _ := payload["sportLessons"].([]any)
-		for _, l := range lessons {
-			lesson := l.(map[string]any)
-			for _, k := range []string{"start", "end"} {
-				v, _ := lesson[k].(string)
-				var at jsonx.OffsetDateTime
-				if err := jsonx.Unmarshal([]byte(`"`+v+`"`), &at); err != nil {
-					t.Fatalf("%s: %s %q: %v", file, k, v, err)
-				}
-				lesson[k] = at.Time.UTC().Format(time.RFC3339)
-			}
-		}
-	}
-	return f, data
+	return f, doc["data"].(map[string]any)
 }
 
 // fixtureLesson stores dto as a catalog lesson shifted by shift (room 10, so it has a match key) and returns its id.

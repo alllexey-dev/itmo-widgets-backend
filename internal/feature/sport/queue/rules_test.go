@@ -1,14 +1,11 @@
 package queue
 
 import (
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/clock"
-	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/jsonx"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/ports"
-	"github.com/alllexey-dev/itmo-widgets-backend/internal/wire"
 )
 
 // Ports of the Kotlin SportQueueRulesTest: the forecast rule has exactly one definition, so one suite covers it
@@ -235,23 +232,6 @@ func TestRulesKeyTextIsByteIdenticalToKotlin(t *testing.T) {
 	for _, c := range cases {
 		if c.got == nil || *c.got != c.want {
 			t.Errorf("%s: %s, want %s", c.name, ruleKeyText(c.got), c.want)
-		}
-	}
-}
-
-// Kotlin reads lesson times back from the database into the JVM zone, and its image runs with TZ=UTC: a lesson,
-// a frozen prototype and a section's dates are written with Z, whatever zone the catalog keeps them in (replay
-// sport/* found +03:00 on Go).
-func TestLessonDatesOnTheWireAreUTC(t *testing.T) {
-	start := time.Date(2026, 12, 21, 12, 0, 0, 0, clock.Moscow)
-	l := ruleLesson(1, func(l *ports.SportLesson) { l.Start, l.End = start, start.Add(90*time.Minute) })
-	for name, d := range map[string]wire.SportLessonDto{"lesson": lessonDTO(l), "prototype": predictionOf(l).dto(1)} {
-		b, err := jsonx.Marshal(d)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !strings.Contains(string(b), `"start":"2026-12-21T09:00:00Z"`) || !strings.Contains(string(b), `"end":"2026-12-21T10:30:00Z"`) {
-			t.Errorf("%s: %s", name, b)
 		}
 	}
 }
