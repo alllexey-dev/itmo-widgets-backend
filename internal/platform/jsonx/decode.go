@@ -81,6 +81,17 @@ var (
 	uuidType            = reflect.TypeFor[uuid.UUID]()
 )
 
+// nullablePrimitive tells whether t is a numeric or boolean kind without its own reader: a null field of it reads
+// as zero, as Jackson reads null for a Kotlin primitive.
+func nullablePrimitive(t reflect.Type) bool {
+	switch t.Kind() {
+	case reflect.Bool, reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Float32, reflect.Float64:
+		return !reflect.PointerTo(t).Implements(unmarshalerType)
+	}
+	return false
+}
+
 func fail(path, msg string) error { return &Error{Path: path, Msg: msg} }
 
 func (d decoder) value(raw json.RawMessage, v reflect.Value, path string) error {
@@ -95,12 +106,10 @@ func (d decoder) value(raw json.RawMessage, v reflect.Value, path string) error 
 		case reflect.Pointer, reflect.Interface:
 			v.SetZero()
 			return nil
-		case reflect.Bool, reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
-			reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Float32, reflect.Float64:
-			if !reflect.PointerTo(t).Implements(unmarshalerType) {
-				v.SetZero()
-				return nil
-			}
+		}
+		if nullablePrimitive(t) {
+			v.SetZero()
+			return nil
 		}
 		return fail(path, "null for a non-null field")
 	}
@@ -171,6 +180,11 @@ func (d decoder) value(raw json.RawMessage, v reflect.Value, path string) error 
 		}
 		out := reflect.MakeSlice(t, len(items), len(items))
 		for i, item := range items {
+			// A null element is a body error, not a zero: Kotlin kept the null in a List<Long> and failed later with
+			// a 500 (an accident, platform.md), while a primitive field reads null as zero.
+			if nullablePrimitive(t.Elem()) && bytes.Equal(bytes.TrimSpace(item), []byte("null")) {
+				return fail(path+"["+strconv.Itoa(i)+"]", "null element in a list")
+			}
 			if err := d.value(item, out.Index(i), path+"["+strconv.Itoa(i)+"]"); err != nil {
 				return err
 			}

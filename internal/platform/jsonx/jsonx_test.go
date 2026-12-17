@@ -169,6 +169,19 @@ func TestDecodeNullForAPrimitiveIsZeroNotTheDefault(t *testing.T) {
 	}
 }
 
+func TestDecodeNullElementOfANumberListIsAnError(t *testing.T) {
+	var ids []int64
+	err := Unmarshal([]byte(`[null]`), &ids)
+	var je *Error
+	if !errors.As(err, &je) || je.Path != "[0]" {
+		t.Fatalf("got %v", err)
+	}
+	var refs []*int64
+	if err := Unmarshal([]byte(`[null,2]`), &refs); err != nil || refs[0] != nil || *refs[1] != 2 {
+		t.Fatalf("pointer list: %v %v", err, refs)
+	}
+}
+
 func TestDecodeRejects(t *testing.T) {
 	cases := map[string]string{
 		"missing required":    `{}`,
@@ -185,6 +198,7 @@ func TestDecodeRejects(t *testing.T) {
 		"malformed":           `{"name":`,
 		"not an object":       `[1]`,
 		"int overflow":        `{"name":"a","items":[1e40]}`,
+		"null list element":   `{"name":"a","items":[1,null]}`,
 	}
 	for name, body := range cases {
 		var r request
