@@ -58,9 +58,12 @@ deploy/replay/stand.sh down                   # containers, network, volume and 
 - `run` resets first (both backends stopped, both databases copied fresh, both
   started, waited for). `--no-reset` runs against what is there; the in-memory
   state of the backends (rate-limit windows, key cache) then carries over.
-- `run -settle 65s` waits before reading the databases, so the daily counters
-  (`stats_daily`, flushed once a minute) are compared too; without it that
-  table is skipped with a note.
+- `run -settle 65s` waits before reading the databases, then stops both
+  backends gracefully (each writes its pending daily counters on shutdown),
+  reads, and starts them again, so the daily counters (`stats_daily`, written
+  once a minute on each side's own phase) are compared too and the last
+  minute of counts is on both sides; without it that table is skipped with a
+  note.
 - The driver needs no rebuild of anything: it runs on the host with `go run`.
   A change of the fake (a new canned answer) needs `stand.sh rebuild-fake`, a
   change of the Go backend `stand.sh rebuild-go` (the next `run` resets the
@@ -154,6 +157,18 @@ Normalizing, before comparing, never by blanket rewriting of the raw bodies
 - An outside call counts against a step only when it came while that side's
   request was in flight; the calls of background jobs are listed apart as
   "between steps (background)".
+- Calls to `AsyncHosts` (FCM: both backends send a push after the commit, on a
+  thread of their own) are not compared per step: whether one lands inside a
+  step's window or just after it is the timing of that thread. They are
+  compared per scenario, in or between steps, as a multiset per side; the end
+  of a scenario waits up to 3 s for the two counts to meet, and a push only one
+  side sends shows as a step "async calls of the scenario" (class `outbound`).
+- `stats_daily` `http` and `http_ms` rows are compared without the driver's own
+  unrecorded requests: the polls of `Await` (each side is polled until its job
+  got there, so the number of polls is the speed of its job). The runner counts
+  them per side, day, route group and class and takes them out of that side's
+  rows; the report's note line lists them. A poll count above a row is a `db`
+  difference (the backend counted fewer answers than it gave).
 
 Known differences (`replay.Accept`, today `internal/replay/scenarios/known.go`)
 are the ones `platform.md` lists and a scenario actually hit; each names its
@@ -174,13 +189,38 @@ remembered per operation and JSON path over the run, so a field is reported as
 soon as each side has shown a value only one style can write (a fraction of 3,
 6 or 9 digits ending in 0 is grouped, one of any other length trimmed).
 
-Left open: the `http` and `http_ms` rows of `stats_daily`. A request answered
-differently by decision (`platform.md`, row "HTTP counters of requests that
-differ by decision") is counted in another group or status class, but the
-database comparison sees one row per day, group and class with the total of the
-whole run, not the delta of one step, so no `Known` entry can accept just those
-requests: any entry on these rows would also hide a real miscount. They show as
-pairs of rows only on one side whose values differ by a few.
+Left open by design: a few `http` and `http_ms` rows of `stats_daily`. A
+request answered differently by decision (`platform.md`, row "HTTP counters of
+requests that differ by decision") is counted in another group or status class,
+or not at all, but the database comparison sees one row per day, group and
+class with the total of the whole run, so no `Known` entry can accept just those
+requests: any entry on these rows would also hide a real miscount. Instead the
+steps that move a count are listed here; in a full run on the empty snapshot
+the differing rows are exactly their sum (checked per scenario with
+`-only` runs and per request with a stop of both backends around one request):
+
+| Step | Kotlin counts | Go counts |
+|---|---|---|
+| app/version #17 health, #18 ready | `other` 4xx each (401) | nothing (the probes run before the counter) |
+| auth/edges #11 `/api/users/me/data;x=1` | `users` 4xx | `other` 4xx |
+| auth/edges #14 `/api/users/me%2Fdata` | nothing (Tomcat) | `users` 4xx |
+| auth/edges #38 `Accept: application/xml`, platform/http #41 `Accept: text/html` | `users` 4xx each (406) | `users` 2xx each |
+| platform/http #23 TRACE | nothing (Tomcat) | `other` 4xx |
+| platform/http #45 header of 9 KiB, #47 URL of 9 KiB | nothing (Tomcat 400) | `app` 2xx each |
+| platform/http #48 bearer of 9 KiB | nothing (Tomcat 400) | `users` 4xx |
+| platform/bodies #22 deep nesting, #28 unknown charset | `users` 4xx each | `users` 2xx each |
+| platform/bodies #25 null in a list body | `sport` 5xx | `sport` 4xx |
+| schedule/privacy #56 a Russian date | `schedule` 2xx | `schedule` 4xx |
+| social/edges #7, #8 an ISU with a space | `users` 2xx each | `users` 4xx each |
+| sport/bookings #16 sync with a null element | `sport` 2xx | `sport` 4xx |
+
+Kotlin minus Go: `app` 2xx -2, `users` 2xx -2, `users` 4xx +1, `schedule` 2xx
++1 and 4xx -1, `sport` 2xx +1, 4xx -2, 5xx +1; `other` nets to 0 (+2 -1 -1).
+In `http_ms` (summed over buckets): `app` -2, `users` -1. Anything else in
+these rows is new. Requests both sides count the same way are not listed
+(the unusual paths `//`, `./`, `..`, `%3B`, `%25` are `other` 4xx on both; an
+unusual or lower-case method `other` 4xx on both, 400 against 405; a header
+over 64 KiB counted by neither).
 
 Coverage maps every request to its operation of `docs/openapi.json` and lists
 the operations no step touched, and, apart, those no step got a 2xx for on both
