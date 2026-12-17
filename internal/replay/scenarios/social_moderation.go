@@ -35,8 +35,10 @@ func socialModerationNotices(s *replay.S) {
 
 	s.Step("author writes a review", replay.Req{Method: "PUT", Path: reviews + "/mine", Auth: author.Bearer(), Want: 200,
 		JSON: map[string]any{"subjectTitle": "Математический анализ", "text": reviewText, "anonymous": false}})
-	s.Step("the open cases", replay.Req{Method: "GET", Path: "/api/moderation/cases", Auth: mod.Bearer(), Want: 200}).
-		Capture("case1", "data.0.id")
+	// The queue also holds the open cases other scenarios left (they run before this one on the same database), so
+	// the case is picked by the review's text, not by its place in the list.
+	cases := s.Step("the open cases", replay.Req{Method: "GET", Path: "/api/moderation/cases", Auth: mod.Bearer(), Want: 200})
+	reviewsPick(s, cases, "data", "target.revision.text", reviewText, "id", "case1")
 	s.Step("the moderator approves", replay.Req{Method: "POST", Path: "/api/moderation/cases/{{case1}}/decisions", Auth: mod.Bearer(),
 		Want: 200, JSON: map[string]any{"action": "APPROVE", "note": "ok"}})
 	s.Step("the notice is not due yet", replay.Req{Method: "GET", Path: "/api/users/me/moderation-notices", Auth: author.Bearer(), Want: 200})
@@ -44,8 +46,8 @@ func socialModerationNotices(s *replay.S) {
 
 	s.Step("author edits the review", replay.Req{Method: "PUT", Path: reviews + "/mine", Auth: author.Bearer(), Want: 200,
 		JSON: map[string]any{"subjectTitle": "Математический анализ", "text": reviewText + " Строгий на экзамене.", "anonymous": false}})
-	s.Step("the open cases again", replay.Req{Method: "GET", Path: "/api/moderation/cases", Auth: mod.Bearer(), Want: 200}).
-		Capture("case2", "data.0.id")
+	cases = s.Step("the open cases again", replay.Req{Method: "GET", Path: "/api/moderation/cases", Auth: mod.Bearer(), Want: 200})
+	reviewsPick(s, cases, "data", "target.revision.text", reviewText+" \u0421\u0442\u0440\u043e\u0433\u0438\u0439 \u043d\u0430 \u044d\u043a\u0437\u0430\u043c\u0435\u043d\u0435.", "id", "case2")
 	s.Step("the moderator restricts the author", replay.Req{Method: "POST", Path: "/api/moderation/cases/{{case2}}/decisions", Auth: mod.Bearer(),
 		Want: 200, JSON: map[string]any{"action": "RESTRICT_USER", "note": "spam", "restriction": map[string]any{"capability": "VOTE", "days": 3}}})
 	s.Step("the moderator rejects the edit", replay.Req{Method: "POST", Path: "/api/moderation/cases/{{case2}}/decisions", Auth: mod.Bearer(),

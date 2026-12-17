@@ -53,7 +53,9 @@ func (s *S) Await(name string, req Req, timeout time.Duration, done func(*Resp) 
 	for _, side := range Sides {
 		for {
 			var rec SideRecord
-			if resp := r.send(s, side, req, &rec); done(resp) {
+			resp := r.send(s, side, req, &rec)
+			r.load.add(side, r.cov, req.Method, s.Subst(side, req.Path), resp.Status, rec.start)
+			if done(resp) {
 				break
 			}
 			if time.Now().After(deadline) {

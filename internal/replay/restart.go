@@ -16,29 +16,42 @@ import (
 // migrations, so only the one answered probe is counted), Go on /api/health (never counted), then Go gets one
 // /api/app/version-info too, so the counters of the two stay equal.
 func (s *S) RestartBackends() {
-	r := s.r
-	ctx := context.Background()
-	if _, err := dockerCompose(ctx, r.opt.Stand, "--profile", "backends", "stop", "kotlin", "go"); err != nil {
+	if err := s.r.stopBackends(); err != nil {
 		s.failf("restart: %v", err)
 		return
 	}
+	if err := s.r.startBackends(); err != nil {
+		s.failf("restart: %v", err)
+	}
+}
+
+// stopBackends stops both backends gracefully: each writes its pending daily counters on the way down.
+func (r *Runner) stopBackends() error {
+	if _, err := dockerCompose(context.Background(), r.opt.Stand, "--profile", "backends", "stop", "kotlin", "go"); err != nil {
+		return err
+	}
 	r.client.CloseIdleConnections()
+	return nil
+}
+
+// startBackends starts both backends again, Kotlin first, and waits for each with the probes of RestartBackends.
+func (r *Runner) startBackends() error {
+	ctx := context.Background()
 	for _, b := range []struct{ service, probe string }{
 		{"kotlin", r.base[Kotlin] + "/api/app/version-info"},
 		{"go", r.base[Go] + "/api/health"},
 	} {
 		if _, err := dockerCompose(ctx, r.opt.Stand, "--profile", "backends", "start", b.service); err != nil {
-			s.failf("restart: %v", err)
-			return
+			return err
 		}
 		if err := r.waitOK(b.probe, 4*time.Minute); err != nil {
-			s.failf("restart: %s: %v", b.service, err)
-			return
+			return fmt.Errorf("%s: %w", b.service, err)
 		}
 	}
 	if err := r.waitOK(r.base[Go]+"/api/app/version-info", 10*time.Second); err != nil {
-		s.failf("restart: go: %v", err)
+		return fmt.Errorf("go: %w", err)
 	}
+	return nil
 }
 
 // waitOK polls url until it answers 200; refused connections and other answers are retried every second.

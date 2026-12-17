@@ -387,3 +387,24 @@ func TestLocalDateAndTimeJacksonForms(t *testing.T) {
 		}
 	}
 }
+
+type testLevel string
+
+func (testLevel) EnumValues() []string { return []string{"LOW", "HIGH", "ALL"} }
+
+func TestMarshalEnumKeyedMapInEnumOrder(t *testing.T) {
+	got, err := Marshal(map[testLevel]int{"ALL": 1, "HIGH": 2, "LOW": 3, "ZED": 4, "EXTRA": 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"LOW":3,"HIGH":2,"ALL":1,"EXTRA":5,"ZED":4}`; string(got) != want {
+		t.Fatalf("got  %s\nwant %s", got, want)
+	}
+	got, err = Marshal(map[string]int{"b": 1, "a": 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"a":2,"b":1}`; string(got) != want {
+		t.Fatalf("got  %s\nwant %s", got, want)
+	}
+}

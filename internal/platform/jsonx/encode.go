@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"unicode/utf8"
@@ -169,6 +170,18 @@ func (e *encoder) mapValue(v reflect.Value) error {
 	}
 	keys := v.MapKeys()
 	sort.Slice(keys, func(i, j int) bool { return keys[i].String() < keys[j].String() })
+	if v.Type().Key().Implements(enumType) {
+		// Kotlin builds an enum-keyed map as Enum.entries.associateWith (a LinkedHashMap), so Jackson writes it in
+		// declaration order; keys outside the enum follow in name order.
+		order := reflect.Zero(v.Type().Key()).Interface().(Enum).EnumValues()
+		rank := func(k reflect.Value) int {
+			if i := slices.Index(order, k.String()); i >= 0 {
+				return i
+			}
+			return len(order)
+		}
+		sort.SliceStable(keys, func(i, j int) bool { return rank(keys[i]) < rank(keys[j]) })
+	}
 	e.buf.WriteByte('{')
 	first := true
 	for _, k := range keys {

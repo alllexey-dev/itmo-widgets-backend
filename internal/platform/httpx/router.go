@@ -165,9 +165,18 @@ func (r *Router) Routes() []Route { return slices.Clone(r.c.routes) }
 
 // Match is the pattern of the route that would serve req, or "" when there is none (an unknown path or a method the
 // path does not have). The HTTP counter groups requests by it, also the ones the security chain answers.
+//
+// A CORS preflight (OPTIONS with Origin and Access-Control-Request-Method) is matched with the method it asks for, as
+// Spring's handler mapping does: Kotlin counts it in the group of that route; a plain OPTIONS has no route.
 func (r *Router) Match(req *http.Request) string {
 	if !clean(req.URL.Path) {
 		return ""
+	}
+	if want := req.Header.Get("Access-Control-Request-Method"); req.Method == http.MethodOptions && want != "" && req.Header.Get("Origin") != "" {
+		probe := new(http.Request)
+		*probe = *req
+		probe.Method = want
+		req = probe
 	}
 	_, pattern := r.c.handler(req)
 	return pattern

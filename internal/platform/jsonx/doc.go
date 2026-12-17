@@ -6,6 +6,8 @@
 //   - a nil pointer or interface is null and is always written; a nil slice is [] and a nil map is {}, never null
 //     (a nullable list is a pointer to a slice);
 //   - compact output, raw UTF-8, no HTML escaping, no trailing newline;
+//   - map keys in name order, except a key type that implements [Enum]: its keys in EnumValues order (Kotlin's
+//     enum-keyed maps are built over Enum.entries), unknown keys after them in name order;
 //   - struct fields in declaration order, named by the `json` tag; `jsonx:"omitnull"` drops a nil field (Jackson
 //     NON_NULL on one property);
 //   - [MarshalOmitNull] drops every null object member and map value (the FCM and client-event mapper);

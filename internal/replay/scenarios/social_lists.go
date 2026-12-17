@@ -130,6 +130,10 @@ func socialAdminViews(s *replay.S) {
 	admin.Enroll()
 	admin.GrantRole("ADMIN")
 	b := admin.Bearer()
+	// The feature and audience figures come from stats_daily (the pairing funnel), which each side writes once a
+	// minute on its own phase: without the restart the last minute of pairings of the scenarios before shows on one
+	// side only. A restart writes every pending count on both (as admin/stats does).
+	s.RestartBackends()
 	s.Step("friends graph", replay.Req{Method: "GET", Path: "/api/admin/friends/graph", Auth: b, Want: 200})
 	s.Step("feature use today", replay.Req{Method: "GET", Path: "/api/admin/stats/features", Auth: b, Want: 200})
 	s.Step("audience today", replay.Req{Method: "GET", Path: "/api/admin/stats/audience", Auth: b, Want: 200})

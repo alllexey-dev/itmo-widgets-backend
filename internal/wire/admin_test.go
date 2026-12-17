@@ -307,3 +307,40 @@ func TestServiceCredentialRequestHidesItsValue(t *testing.T) {
 		}
 	}
 }
+
+// TestEnumKeyedCountsInKotlinOrder pins the key order of the admin count maps: Kotlin fills them with
+// Enum.entries.associateWith, so Jackson writes them in declaration order (the orders below are Kotlin's).
+func TestEnumKeyedCountsInKotlinOrder(t *testing.T) {
+	cases := []struct {
+		name string
+		v    any
+		want string
+	}{
+		{"dashboard links", map[wire.SubjectLinkStatus]int64{"HIDDEN": 1, "PENDING": 1, "PRIVATE": 1, "PUBLISHED": 1, "REJECTED": 1},
+			`{"PRIVATE":1,"PENDING":1,"PUBLISHED":1,"REJECTED":1,"HIDDEN":1}`},
+		{"connections per client", map[wire.ClientType]int64{"agent": 0, "app": 0, "mcp": 0, "web": 0},
+			`{"agent":0,"mcp":0,"web":0,"app":0}`},
+		{"sport update outcomes", map[wire.SportUpdateOutcome]int64{"FAILED": 0, "PARTIAL": 0, "SUCCESS": 0},
+			`{"SUCCESS":0,"PARTIAL":0,"FAILED":0}`},
+		{"sport update errors", map[wire.SportUpdateErrorCategory]int64{"AUTH": 0, "HTTP": 0, "INTERNAL": 0, "MAPPING": 0, "NETWORK": 0, "PERSISTENCE": 0},
+			`{"AUTH":0,"NETWORK":0,"HTTP":0,"MAPPING":0,"PERSISTENCE":0,"INTERNAL":0}`},
+		{"sheet rule statuses", map[wire.SheetRuleStatus]int64{"FAILED": 0, "INSUFFICIENT": 0, "PENDING": 0, "READY": 0, "RUNNING": 0},
+			`{"PENDING":0,"RUNNING":0,"READY":0,"INSUFFICIENT":0,"FAILED":0}`},
+		{"My ITMO failures", map[wire.MyItmoFailureKind]int64{"AUTH": 0, "HTTP": 0, "MAPPING": 0, "NETWORK": 0},
+			`{"AUTH":0,"HTTP":0,"NETWORK":0,"MAPPING":0}`},
+		{"sport entry outcomes", map[wire.SportEntryOutcome]int64{"CANCELLED": 0, "EXPIRED": 0, "GAVE_UP_NOTIFYING": 0, "NOTIFIED": 0, "SATISFIED": 0, "WAITING": 0},
+			`{"WAITING":0,"NOTIFIED":0,"SATISFIED":0,"EXPIRED":0,"GAVE_UP_NOTIFYING":0,"CANCELLED":0}`},
+		{"section stop reasons", map[wire.SportSectionStopReason]int64{"EXPIRED": 0, "USER": 0}, `{"USER":0,"EXPIRED":0}`},
+		{"section occurrences", map[wire.SportSectionOccurrenceState]int64{"LIMIT": 0, "QUEUED": 0, "SKIPPED": 0},
+			`{"QUEUED":0,"LIMIT":0,"SKIPPED":0}`},
+	}
+	for _, c := range cases {
+		got, err := jsonx.Marshal(c.v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != c.want {
+			t.Errorf("%s: got %s, want %s", c.name, got, c.want)
+		}
+	}
+}

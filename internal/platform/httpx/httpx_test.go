@@ -358,6 +358,32 @@ func TestMatchNamesTheRoutePattern(t *testing.T) {
 	}
 }
 
+func TestMatchTakesThePreflightMethod(t *testing.T) {
+	r := router()
+	preflight := func(origin, method string) *http.Request {
+		req := httptest.NewRequest(http.MethodOptions, "/api/users/7", nil)
+		if origin != "" {
+			req.Header.Set("Origin", origin)
+		}
+		if method != "" {
+			req.Header.Set("Access-Control-Request-Method", method)
+		}
+		return req
+	}
+	for _, c := range []struct {
+		origin, method, want string
+	}{
+		{"https://example.invalid", "GET", "GET /api/users/{isu}"},
+		{"https://example.invalid", "DELETE", ""},
+		{"", "GET", ""},
+		{"https://example.invalid", "", ""},
+	} {
+		if got := r.Match(preflight(c.origin, c.method)); got != c.want {
+			t.Errorf("Origin %q, method %q: %q, want %q", c.origin, c.method, got, c.want)
+		}
+	}
+}
+
 func TestRegistrationRejectsWhatSpringWouldNotRoute(t *testing.T) {
 	for _, pattern := range []string{"/api/x", "GET api/x", "GET /api/x/", "GET /api/{rest...}", "GET /api/{$}", " /api/x", "GET /api/x y"} {
 		func() {

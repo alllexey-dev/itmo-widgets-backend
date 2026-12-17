@@ -22,13 +22,18 @@ var Databases = [2]string{"kotlin", "go"}
 // IgnoredColumns may differ between the sides by design: hashes of random tokens and secrets. Keyed by column name
 // (any table) or "table.column".
 var IgnoredColumns = map[string]bool{
-	"token_hash":                           true,
-	"claim_secret_hash":                    true,
-	"poll_secret_hash":                     true,
-	"refresh_hash":                         true,
-	"previous_refresh_hash":                true,
-	"connection_pair_challenges.code":      true,
-	"sport_update_logs.duration_millis":    true, // how long a refused refresh took is the speed of the side
+	"token_hash":                        true,
+	"claim_secret_hash":                 true,
+	"poll_secret_hash":                  true,
+	"refresh_hash":                      true,
+	"previous_refresh_hash":             true,
+	"connection_pair_challenges.code":   true,
+	"sport_update_logs.duration_millis": true, // how long a refused refresh took is the speed of the side
+	// One sync books its lessons with the same INSERT ... SELECT FROM sport_lessons on both sides, without an ORDER
+	// BY: the ids follow the physical order of the catalog rows, which each side's write history of the catalog
+	// (the places-limit updates) decides (platform.md, row "Booking ids of one sync"). Rows still compare by user,
+	// lesson and time.
+	"sport_bookings.id":                    true,
 	"flyway_schema_history.installed_on":   true,
 	"flyway_schema_history.execution_time": true,
 }
@@ -56,7 +61,7 @@ type tableRows struct {
 // after normalizing: users' ids become "user <isu>", other UUIDs their label from the responses (or the raw value
 // when the other database has it too, as rows of the snapshot do), date-times of the stand's life a placeholder of
 // their format, ignored columns are dropped.
-func CompareDatabases(ctx context.Context, st *stand.Stand, norm *Norm, settled bool) ([]Diff, []string, error) {
+func CompareDatabases(ctx context.Context, st *stand.Stand, norm *Norm, settled bool, load *driverLoad) ([]Diff, []string, error) {
 	var data [2]map[string]*tableRows
 	for _, side := range Sides {
 		conn, err := pgx.Connect(ctx, st.DSN(Databases[side]))
@@ -119,6 +124,23 @@ func CompareDatabases(ctx context.Context, st *stand.Stand, norm *Norm, settled 
 		kr, gr := k.rows, g.rows
 		if t == "stats_daily" {
 			kr, gr = foldLatency(kr), foldLatency(gr)
+			if load != nil {
+				var missed [2][]string
+				kr, missed[Kotlin] = subtractDriverLoad(kr, load[Kotlin])
+				gr, missed[Go] = subtractDriverLoad(gr, load[Go])
+				for _, side := range Sides {
+					for _, m := range missed[side] {
+						d := Diff{Class: ClassDB, Where: t, Note: "the driver's polls exceed the count of " + side.String()}
+						if side == Kotlin {
+							d.Kotlin = m
+						} else {
+							d.Go = m
+						}
+						diffs = append(diffs, d)
+					}
+				}
+				notes = append(notes, load.summary())
+			}
 		}
 		diffs = append(diffs, compareTable(norm, t, kr, gr, all)...)
 	}
