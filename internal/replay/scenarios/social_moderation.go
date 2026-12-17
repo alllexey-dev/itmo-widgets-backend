@@ -47,7 +47,7 @@ func socialModerationNotices(s *replay.S) {
 	s.Step("author edits the review", replay.Req{Method: "PUT", Path: reviews + "/mine", Auth: author.Bearer(), Want: 200,
 		JSON: map[string]any{"subjectTitle": "Математический анализ", "text": reviewText + " Строгий на экзамене.", "anonymous": false}})
 	cases = s.Step("the open cases again", replay.Req{Method: "GET", Path: "/api/moderation/cases", Auth: mod.Bearer(), Want: 200})
-	reviewsPick(s, cases, "data", "target.revision.text", reviewText+" Строгий на экзамене.", "id", "case2")
+	reviewsPick(s, cases, "data", "target.revision.text", reviewText+" \u0421\u0442\u0440\u043e\u0433\u0438\u0439 \u043d\u0430 \u044d\u043a\u0437\u0430\u043c\u0435\u043d\u0435.", "id", "case2")
 	s.Step("the moderator restricts the author", replay.Req{Method: "POST", Path: "/api/moderation/cases/{{case2}}/decisions", Auth: mod.Bearer(),
 		Want: 200, JSON: map[string]any{"action": "RESTRICT_USER", "note": "spam", "restriction": map[string]any{"capability": "VOTE", "days": 3}}})
 	s.Step("the moderator rejects the edit", replay.Req{Method: "POST", Path: "/api/moderation/cases/{{case2}}/decisions", Auth: mod.Bearer(),
