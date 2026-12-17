@@ -22,13 +22,18 @@ var Databases = [2]string{"kotlin", "go"}
 // IgnoredColumns may differ between the sides by design: hashes of random tokens and secrets. Keyed by column name
 // (any table) or "table.column".
 var IgnoredColumns = map[string]bool{
-	"token_hash":                           true,
-	"claim_secret_hash":                    true,
-	"poll_secret_hash":                     true,
-	"refresh_hash":                         true,
-	"previous_refresh_hash":                true,
-	"connection_pair_challenges.code":      true,
-	"sport_update_logs.duration_millis":    true, // how long a refused refresh took is the speed of the side
+	"token_hash":                        true,
+	"claim_secret_hash":                 true,
+	"poll_secret_hash":                  true,
+	"refresh_hash":                      true,
+	"previous_refresh_hash":             true,
+	"connection_pair_challenges.code":   true,
+	"sport_update_logs.duration_millis": true, // how long a refused refresh took is the speed of the side
+	// One sync books its lessons with the same INSERT ... SELECT FROM sport_lessons on both sides, without an ORDER
+	// BY: the ids follow the physical order of the catalog rows, which each side's write history of the catalog
+	// (the places-limit updates) decides (platform.md, row "Booking ids of one sync"). Rows still compare by user,
+	// lesson and time.
+	"sport_bookings.id":                    true,
 	"flyway_schema_history.installed_on":   true,
 	"flyway_schema_history.execution_time": true,
 }
