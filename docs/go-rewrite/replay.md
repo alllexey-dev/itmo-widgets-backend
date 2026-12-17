@@ -98,7 +98,8 @@ host:  driver (go run ./cmd/replay) --> 127.0.0.1:<base+0..4>
 - The fake answers the realm's key set, the canned answers in code and the
   stubs a scenario sets; every other call is refused (503) and logged at WARN.
   It records every call with the side that made it (it resolves the service
-  names); each step lists the calls of both sides, and differing calls are the
+  names, trusting a mapping for a second only: a restart may swap the two
+  backends' addresses); each step lists the calls of both sides, and differing calls are the
   class `outbound`. Key set fetches are left out of that comparison.
 - The forwarder publishes the two backends, the database (superuser
   `postgres`/`replay`), the fake's control API and the rehearsal backend on
