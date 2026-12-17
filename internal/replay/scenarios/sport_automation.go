@@ -56,7 +56,7 @@ func sportAutomation(s *replay.S) {
 	for _, u := range []*replay.Actor{leo, mia, oli, pia, qin} {
 		sportDevice(s, u)
 	}
-	agent := oli.ConnectAgent("sportAgent", []string{"sport", "sport:queue"})
+	agent := oli.ConnectAgent("sportAgent", []string{"sport"})
 	free := fake.SportLessonTomorrow
 	limits := func(avail map[int64]int) {
 		s.Stub(fake.Stub{Host: "my.itmo.ru", Method: "GET", Path: "/api/sport/sign/schedule/limits", Status: 200,
@@ -165,7 +165,9 @@ func sportAutomation(s *replay.S) {
 	s.Step("oli's agent polls: a heartbeat with ITMO ok", replay.Req{Method: "GET", Path: "/api/client/events?after=0&itmo=ok", Auth: agent, Want: 200})
 	s.Step("pia queues the morning lesson", replay.Req{Method: "POST", Path: "/api/sport/auto-sign/entry/create", Auth: pia.Bearer(), Want: 200,
 		JSON: map[string]any{"prototypeLessonId": fake.SportLessonSwim}}).Capture("piaAuto", "data.id")
-	s.Step("oli's agent queues the morning lesson", replay.Req{Method: "POST", Path: "/api/sport/auto-sign/entry/create", Auth: agent, Want: 200,
+	s.Step("the agent may not queue (sport:queue is the MCP's)", replay.Req{Method: "POST", Path: "/api/sport/auto-sign/entry/create", Auth: agent, Want: 403,
+		JSON: map[string]any{"prototypeLessonId": fake.SportLessonSwim}})
+	s.Step("oli queues the morning lesson on his phone", replay.Req{Method: "POST", Path: "/api/sport/auto-sign/entry/create", Auth: oli.Bearer(), Want: 200,
 		JSON: map[string]any{"prototypeLessonId": fake.SportLessonSwim}}).Capture("oliAuto", "data.id")
 	s.Step("qin queues the morning lesson", replay.Req{Method: "POST", Path: "/api/sport/auto-sign/entry/create", Auth: qin.Bearer(), Want: 200,
 		JSON: map[string]any{"prototypeLessonId": fake.SportLessonSwim}}).Capture("qinAuto", "data.id")

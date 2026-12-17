@@ -508,7 +508,7 @@ func (s *service) sectionModel(ctx context.Context, sub *subscription) (wire.MyS
 	dates := make([]wire.SportSectionDate, 0, shownOccurrences)
 	for i := range shownOccurrences {
 		start := first.Add(time.Duration(i) * predictionPeriod)
-		d := wire.SportSectionDate{Start: offsetTime(start), End: offsetTime(start.Add(duration))}
+		d := wire.SportSectionDate{Start: instantODT(start), End: instantODT(start.Add(duration))}
 		if o, ok := handled[start.UnixNano()]; ok {
 			state := o.State
 			d.State = &state

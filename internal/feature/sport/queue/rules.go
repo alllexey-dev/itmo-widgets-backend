@@ -167,7 +167,8 @@ func (p prediction) matches(target ports.SportLesson) bool {
 	return key != nil && *key == *p.MatchKey
 }
 
-// dto is the prototype as the entry shows it: the frozen labels and the prototype's own dates.
+// dto is the prototype as the entry shows it: the frozen labels and the prototype's own dates. Dates are in UTC,
+// as Kotlin prints them in production: Hibernate reads timestamptz into the JVM zone, and the image runs with TZ=UTC.
 func (p prediction) dto(prototypeLessonID int64) wire.SportLessonDto {
 	return wire.SportLessonDto{
 		ID:           prototypeLessonID,
@@ -178,15 +179,15 @@ func (p prediction) dto(prototypeLessonID int64) wire.SportLessonDto {
 		TypeID:       p.TypeID,
 		BuildingID:   p.BuildingID,
 		RoomName:     p.RoomName,
-		Start:        offsetTime(p.Start),
-		End:          offsetTime(p.End),
+		Start:        instantODT(p.Start),
+		End:          instantODT(p.End),
 		TimeSlotID:   p.TimeSlotID,
 		TeacherISU:   p.TeacherISU,
 		TeacherFio:   p.TeacherName,
 	}
 }
 
-// lessonDTO is a catalog lesson on the wire (Kotlin SportLesson.toDto).
+// lessonDTO is a catalog lesson on the wire (Kotlin SportLesson.toDto), its dates in UTC like dto's.
 func lessonDTO(l ports.SportLesson) wire.SportLessonDto {
 	return wire.SportLessonDto{
 		ID:           l.ID,
@@ -197,8 +198,8 @@ func lessonDTO(l ports.SportLesson) wire.SportLessonDto {
 		TypeID:       l.TypeID,
 		BuildingID:   l.BuildingID,
 		RoomName:     l.RoomName,
-		Start:        offsetTime(l.Start),
-		End:          offsetTime(l.End),
+		Start:        instantODT(l.Start),
+		End:          instantODT(l.End),
 		TimeSlotID:   l.TimeSlotID,
 		TeacherISU:   l.TeacherISU,
 		TeacherFio:   l.TeacherName,

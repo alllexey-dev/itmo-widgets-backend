@@ -2,7 +2,8 @@ package wire
 
 import "github.com/alllexey-dev/itmo-widgets-backend/internal/platform/jsonx"
 
-// SportLessonDto is a sport lesson as MyITMO publishes it. Start and End carry the upstream offset (+03:00), not Z.
+// SportLessonDto is a sport lesson as MyITMO publishes it. Start and End are UTC (Z): Kotlin reads them back
+// from the database into the JVM zone, UTC in production (TZ=UTC).
 type SportLessonDto struct {
 	ID          int64  `json:"id"`
 	SectionID   int64  `json:"sectionId"`
