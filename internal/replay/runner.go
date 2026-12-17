@@ -114,7 +114,7 @@ func (r *Runner) Run(ctx context.Context) error {
 			return fmt.Errorf("database comparison: %w", err)
 		}
 		for i := range diffs {
-			r.accept("", "", &diffs[i])
+			r.accept("", "", "", &diffs[i])
 		}
 		r.report.DB = diffs
 		r.report.DBNotes = notes
@@ -124,7 +124,7 @@ func (r *Runner) Run(ctx context.Context) error {
 				return fmt.Errorf("schema comparison: %w", err)
 			}
 			for i := range sd {
-				r.accept("", "", &sd[i])
+				r.accept("", "", "", &sd[i])
 			}
 			r.report.Schema = sd
 			if len(sd) == 0 {
@@ -202,7 +202,7 @@ func (s *S) record(rec *StepRecord, res *Result, req Req) *Result {
 			Note: fmt.Sprintf("the scenario expects %d", req.Want)})
 	}
 	for i := range rec.Diffs {
-		r.accept(rec.Scenario, rec.Op, &rec.Diffs[i])
+		r.accept(rec.Scenario, rec.Name, rec.Op, &rec.Diffs[i])
 	}
 	r.report.Steps = append(r.report.Steps, rec)
 	return res
@@ -229,6 +229,9 @@ func (r *Runner) send(s *S, side Side, req Req, out *SideRecord) *Resp {
 	if body == nil {
 		hreq.Body = http.NoBody
 		hreq.ContentLength = 0
+	} else if req.Chunked {
+		hreq.Body = io.NopCloser(bytes.NewReader(body))
+		hreq.ContentLength = -1
 	}
 	ct := req.ContentType
 	if ct == "" && (req.JSON != nil || req.Body != "") {
@@ -296,7 +299,7 @@ func (r *Runner) compare(res *Result) []Diff {
 	diffs = append(diffs, CompareHeaders(r.norm, k.Header, g.Header)...)
 	switch {
 	case k.JSON != nil && g.JSON != nil:
-		diffs = append(diffs, CompareJSON(r.norm, k.JSON, g.JSON)...)
+		diffs = append(diffs, CompareJSONOp(r.norm, res.Step.Op, k.JSON, g.JSON)...)
 	case k.JSON == nil && g.JSON == nil:
 		kt, gt := r.norm.Text(Kotlin, string(k.Body)), r.norm.Text(Go, string(g.Body))
 		if kt != gt {

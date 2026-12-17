@@ -5,10 +5,19 @@
 //
 // The chain, outermost first:
 //
-//	body read deadline -> node and health -> HTTP counter -> 2 MiB body limit -> security headers ->
+//	body read deadline -> node and health -> schema gate -> HTTP counter -> 2 MiB body limit -> security headers ->
 //	connection auth -> ITMO.ID auth -> authorization -> recording hooks -> router
 //
-// Roles. Every instance serves HTTP from the start; /api/ready answers as soon as its database pings. An instance is
+// Roles. Every instance serves HTTP from the start; /api/ready answers as soon as its database pings.
+//
+// The schema gate. Until the first lease step of this process succeeds, every request but the probes (/api/health,
+// /api/ready) answers 503 internal_server_error "The service is starting, try again shortly" in the envelope, with
+// Retry-After and the security headers, and reaches neither the counter nor a module. That step succeeds once the
+// job_leader table exists (V44 or later: the schema is one this binary may serve, before or after its own pending
+// migrations, as a rolling deploy needs) or the database is a replica (a standby never migrates, so there is nothing
+// to wait for). So a schema older than V44, an empty database included, is never queried by a request while the
+// bootstrap migration brings it to V44; and an instance whose database does not answer at start says so instead of
+// failing with 500. Once open, the gate never closes again. An instance is
 // active when it holds the leader lease next to a primary database AND has run the migrations in this term of the
 // lease. Only the active instance answers 200 on /api/health and fires Leader jobs; Local jobs (the counter flush,
 // the hourly azp log) run everywhere.
@@ -41,6 +50,7 @@ import (
 	"time"
 
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/feature/push"
+	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/apierr"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/auth"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/clock"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/config"
@@ -155,6 +165,8 @@ type App struct {
 	modules []ModuleState
 	hooks   []httpx.Hook
 
+	// schemaReady opens the schema gate: the first lease step succeeded (see the package doc).
+	schemaReady atomic.Bool
 	// activeToken is the fencing token of the lease term in which this process finished its migrations; 0 none.
 	activeToken atomic.Int64
 	shutting    atomic.Bool
@@ -258,6 +270,7 @@ func New(ctx context.Context, cfg *config.Config, opt Options) (*App, error) {
 	a.handler = httpx.Chain(a.router,
 		bodyDeadline(BodyReadTimeout),
 		health.Middleware(health.Options{Node: cfg.Node.Name, Active: a.Active, Ping: a.db.Ping}),
+		schemaGate(a.schemaReady.Load),
 		httpx.Count(recorder, a.router.Match, a.log),
 		httpx.BodyLimit(),
 		httpx.SecurityHeaders(),
@@ -535,6 +548,9 @@ func (a *App) bootstrap(ctx context.Context, fatal chan<- error) bool {
 	for {
 		err := a.lease.Step(ctx)
 		if err == nil {
+			if !a.schemaReady.Swap(true) {
+				a.log.Info("serving requests: the schema has the leader lease or the database is a replica", "node", a.cfg.Node.Name)
+			}
 			return true
 		}
 		if errors.Is(err, leader.ErrNoTable) {
@@ -606,6 +622,28 @@ func report(fatal chan<- error, err error) {
 	select {
 	case fatal <- err:
 	default:
+	}
+}
+
+// SchemaRetryAfter is the Retry-After of the schema gate's 503, in seconds.
+const SchemaRetryAfter = "5"
+
+// schemaGate answers 503 to every request that passes the probes until ready says the schema may be served (the
+// package doc, "The schema gate").
+func schemaGate(ready func() bool) httpx.Middleware {
+	starting := httpx.SecurityHeaders()(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Retry-After", SchemaRetryAfter)
+		apierr.WriteFilter(w, apierr.New(http.StatusServiceUnavailable, apierr.InternalServerError,
+			"The service is starting, try again shortly"))
+	}))
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !ready() {
+				starting.ServeHTTP(w, r)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
 	}
 }
 

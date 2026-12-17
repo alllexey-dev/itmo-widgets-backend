@@ -103,7 +103,7 @@ func (s *S) CompareOutside(name string, mark int64, o Outside) [2][]fake.Call {
 			Note: fmt.Sprintf("the scenario expects %d calls within %s", want, wait)})
 	}
 	for i := range rec.Diffs {
-		s.r.accept(rec.Scenario, rec.Op, &rec.Diffs[i])
+		s.r.accept(rec.Scenario, rec.Name, rec.Op, &rec.Diffs[i])
 	}
 	s.r.report.Steps = append(s.r.report.Steps, rec)
 	return got
