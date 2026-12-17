@@ -112,8 +112,10 @@ build_jar() {
   [ -n "$jh" ] || jh=$(/usr/libexec/java_home -v 21 2>/dev/null || true)
   (cd "$root" && JAVA_HOME=$jh ./gradlew bootJar -q)
   local jar
-  jar=$(find "$root/build/libs" -maxdepth 1 -name '*.jar' ! -name '*-plain.jar' -print | head -n 1)
+  # build/libs keeps the jars of earlier versions: the newest one is the one Gradle has just built or checked.
+  jar=$(ls -t "$root"/build/libs/*.jar 2>/dev/null | grep -v -- '-plain\.jar$' | head -n 1)
   [ -n "$jar" ] || die "no jar in build/libs"
+  log "the Kotlin jar is $(basename "$jar")"
   cp "$jar" "$root/deploy/itmo-widgets-backend.jar"
 }
 
