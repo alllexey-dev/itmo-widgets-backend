@@ -362,3 +362,46 @@ func TestFoldLatency(t *testing.T) {
 		t.Errorf("got\n%s\nwant\n%s", strings.Join(texts, "\n"), strings.Join(want, "\n"))
 	}
 }
+
+func TestSubtractDriverLoad(t *testing.T) {
+	row := func(s string) *jsontree.Node {
+		n, err := jsontree.Parse([]byte(s))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	var load driverLoad
+	at := time.Date(2026, 12, 17, 22, 30, 0, 0, time.UTC) // already the 18th in Moscow
+	cov, err := ParseCoverage([]byte(`{"paths":{"/api/admin/reviews/sync":{"get":{}},"/api/users/me":{"get":{}}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		load.add(Kotlin, cov, "GET", "/api/admin/reviews/sync?x=1", 200, at)
+	}
+	load.add(Kotlin, cov, "GET", "/api/users/me", 401, at)
+	got, notes := subtractDriverLoad([]*jsontree.Node{
+		row(`{"day":"2026-12-18","dim1":"admin","dim2":"2xx","value":5,"metric":"http"}`),
+		row(`{"day":"2026-12-18","dim1":"admin","dim2":"any latency","value":3,"metric":"http_ms"}`),
+		row(`{"day":"2026-12-18","dim1":"users","dim2":"2xx","value":7,"metric":"http"}`),
+	}, load[Kotlin])
+	var texts []string
+	for _, n := range got {
+		texts = append(texts, n.String())
+	}
+	want := []string{
+		`{"day":"2026-12-18","dim1":"admin","dim2":"2xx","value":2,"metric":"http"}`,
+		`{"day":"2026-12-18","dim1":"users","dim2":"2xx","value":7,"metric":"http"}`,
+	}
+	if strings.Join(texts, "\n") != strings.Join(want, "\n") {
+		t.Errorf("got\n%s\nwant\n%s", strings.Join(texts, "\n"), strings.Join(want, "\n"))
+	}
+	wantNotes := []string{
+		"2026-12-18 http users 4xx: 1 requests of the driver not counted",
+		"2026-12-18 http_ms users any latency: 1 requests of the driver not counted",
+	}
+	if strings.Join(notes, "\n") != strings.Join(wantNotes, "\n") {
+		t.Errorf("notes\n%s\nwant\n%s", strings.Join(notes, "\n"), strings.Join(wantNotes, "\n"))
+	}
+}

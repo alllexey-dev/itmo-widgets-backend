@@ -48,6 +48,8 @@ type Runner struct {
 
 	fakeSeq int64
 	report  *Report
+	// load are the requests the driver sent outside the compared steps, taken out of stats_daily before comparing.
+	load driverLoad
 	// snapshot are the ISU numbers of the users the snapshot brought, read before the first scenario.
 	snapshot []int
 }
@@ -109,7 +111,7 @@ func (r *Runner) Run(ctx context.Context) error {
 		if r.opt.Settle > 0 {
 			time.Sleep(r.opt.Settle)
 		}
-		diffs, notes, err := CompareDatabases(ctx, r.opt.Stand, r.norm, r.opt.Settle > time.Minute)
+		diffs, notes, err := CompareDatabases(ctx, r.opt.Stand, r.norm, r.opt.Settle > time.Minute, &r.load)
 		if err != nil {
 			return fmt.Errorf("database comparison: %w", err)
 		}
