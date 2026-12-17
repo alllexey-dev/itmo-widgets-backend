@@ -2,7 +2,7 @@
 
 A signed-in user deletes their account themselves with `DELETE /api/users/me`
 right after a fresh sign-in ([privacy](../contracts/privacy.md#account-deletion)):
-the route runs `AccountDeletionService` (see [the service](#the-service)).
+the route runs the account deletion of `internal/feature/users` (see [the service](#the-service)).
 A user who asks by e-mail or Telegram instead
 (`https://widgets.alllexey.dev/delete-account`) is deleted by the owner by hand
 with [`account-deletion.sql`](account-deletion.sql), as below. The deadline is
@@ -56,8 +56,8 @@ both target types and the user row (the services lock in the same order), then:
   `UNVERIFIED` (it needs the author's ISU) and its candidate flows go. The
   placeholder keeps only the schedule flows that label its `FLOW` links. Votes,
   reports and pins of others on this content stay.
-- **Unpublished content goes** the way `SubjectLinkService.delete` and
-  `TeacherReviewService.delete` remove it: private, hidden and never approved
+- **Unpublished content goes** the way the links and reviews modules remove a
+  deleted link or review: private, hidden and never approved
   links, hidden and never approved reviews, their revisions, votes, pins and
   flows; their open cases are withdrawn (cases stay as history), reports on
   their revisions are removed.
@@ -177,36 +177,39 @@ git, tickets or chat logs.
 
 ## The service
 
-`AccountDeletionService` (`feature/users/service`) is the same deletion in
-code: the script's statements in the script's order, as native SQL through
-`JdbcTemplate`, in one transaction with the same locks and `lock_timeout`. It
+The account deletion (`internal/feature/users/deletion.go`) is the same
+deletion in code: the script's statements in the script's order, as plain SQL
+that each feature runs on its own tables through its `ports.*AccountDeletion`
+(open moderation cases are withdrawn per target through the moderation port,
+the same rows), in one transaction with the same locks and `lock_timeout`. It
 adds one `admin_audit` row, `ACCOUNT_DELETED` with the placeholder as actor
 and `user:<placeholder ISU>` as target, and prints no report. `DELETE /api/users/me` calls
 it for the caller; a change to the script needs the same change there.
 
 The route deletes the account only. A 2.1 or 2.2 app that is still installed and
-signed in sends its next request with a valid token, and `JwtAuthFilter`
-registers the ISU again as an empty account; a 2.3 client signs out after the
+signed in sends its next request with a valid token, and the security chain
+(`internal/platform/auth`) registers the ISU again as an empty account; a 2.3 client signs out after the
 call, so nothing recreates it. A recreated account is deleted again into a new
 placeholder.
 
 ## Tests
 
-`AccountDeletionRunbookTest` runs this file with `psql` inside the test
-PostgreSQL against an account with every kind of row, two other accounts and
+`internal/app/account_deletion_test.go` runs this file the way `psql` does
+(on one connection of the test PostgreSQL, which has no `psql` of its own)
+against an account with every kind of row, two other accounts and
 their mutual data. It checks that the account's rows are gone, that published
-links and reviews are shown to another user through `SubjectLinkViews` and
-`TeacherReviewViews` under the placeholder (anonymous review, flow label kept),
+links and reviews are shown to another user through the app's routes
+under the placeholder (anonymous review, flow label kept),
 that drafts are withdrawn with their cases and unpublished content is deleted
 with its reports, that scores are recalculated, that moderation history and the
-audit name the placeholder, that `UserPrivacyService.userDataFor` gives the
-placeholder's name without audiences, that the placeholder's ISU and the audit
+audit name the placeholder, that the placeholder's profile has its name
+without audiences, that the placeholder's ISU and the audit
 do not contain the account's ISU, that the other accounts are unchanged, that a
 second run changes nothing, that a recreated account goes into a new
 placeholder and that a non-positive ISU is refused. It also pins every foreign
 key to `users`: a migration that adds one fails it until this script handles
 the new reference.
 
-`AccountDeletionServiceTest` runs the service and the script on the same world
+The same file runs the service and the script on the same world
 and compares every table, apart from the placeholder's id and ISU, the deletion
 time and the service's audit row; a second call of the service changes nothing.

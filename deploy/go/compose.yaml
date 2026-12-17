@@ -1,0 +1,92 @@
+# Backend on one host: the Go image built from this repository and its own PostgreSQL 17.
+#
+#   cd deploy/go
+#   cp .env.example .env     # then set DB_PASSWORD; everything else has a working default
+#   docker compose up -d --build
+#
+# Only DB_URL, DB_USER and DB_PASSWORD are required. Every other variable in .env is passed to Backend as it is
+# (env_file below), and a feature whose keys are missing is off and says so in the startup log.
+# A directory of its own, so its .env never mixes with deploy/.env, the variables of the server stacks' template
+# deploy/compose.yaml and of the local database (deploy/compose.local.yaml).
+# docs/go-rewrite/image.md describes the stack and how it differs from deploy/compose.yaml.
+name: ${COMPOSE_PROJECT_NAME:-itmowidgets}
+
+services:
+  database:
+    image: ${POSTGRES_IMAGE:-postgres:17}
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-itmowidgets}
+      POSTGRES_USER: postgres
+      # The superuser shares the application password so that no fourth variable is required; 002-local-superuser.sh
+      # then lets it log in only over the container's local socket (docker compose exec database psql -U postgres).
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in deploy/go/.env}
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+      DB_USER: ${DB_USER:?Set DB_USER in deploy/go/.env}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in deploy/go/.env}
+      TZ: UTC
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ../postgres/001-app-role.sh:/docker-entrypoint-initdb.d/001-app-role.sh:ro
+      - ../postgres/002-local-superuser.sh:/docker-entrypoint-initdb.d/002-local-superuser.sh:ro
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  # One replica: on one host the only process takes the leader lease and runs every job. More replicas on the same
+  # database would only be warm standbys.
+  backend:
+    build:
+      context: ../..
+      dockerfile: deploy/go/Dockerfile
+    image: ${BACKEND_IMAGE:-itmo-widgets-backend:go}
+    restart: unless-stopped
+    depends_on:
+      database:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: true
+    environment:
+      DB_URL: ${DB_URL:?Set DB_URL in deploy/go/.env}
+      DB_USER: ${DB_USER:?Set DB_USER in deploy/go/.env}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in deploy/go/.env}
+    ports:
+      - "${BACKEND_BIND:-127.0.0.1}:${BACKEND_HOST_PORT:-8080}:${SERVER_PORT:-8080}"
+    # Optional host files. The Firebase key (pushes are only logged without it):
+    #   - type: bind
+    #     source: /path/to/firebase-service-account.json
+    #     target: /run/secrets/firebase-service-account.json
+    #     read_only: true
+    #     bind:
+    #       create_host_path: false
+    # and FIREBASE_KEY_PATH=/run/secrets/firebase-service-account.json in .env. The sheet analyzer's socket directory
+    # needs the directory mounted at /run/sheet-analyzer and its group in group_add (docs/ops/sheet-rules.md).
+    # The files must be readable by uid 10001, the user of the image.
+    # volumes: []
+    # group_add: []
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - "no-new-privileges:true"
+    # The ordered shutdown takes up to about 45 s (jobs 10 s, lease 5 s, drain 20 s, final flush 5 s); Docker's
+    # default of 10 s would kill the process in the middle of the drain.
+    stop_grace_period: 60s
+    # Healthy means ready (the process is up and its database answers) and active (it holds the lease and has run the
+    # migrations). On one host the only instance is always active, so health and readiness agree; the image's own
+    # healthcheck uses /api/ready alone, which also fits a warm standby on a multi-node setup.
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - backend healthcheck && backend healthcheck -health
+      interval: 10s
+      timeout: 12s
+      retries: 3
+      start_period: 30s
+
+volumes:
+  postgres_data:

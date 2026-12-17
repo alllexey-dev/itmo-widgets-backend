@@ -1,0 +1,12 @@
+# The image is built from the repository root (deploy/go/Dockerfile). The root also holds secrets (properties.env,
+# serviceAccountKey.json), so everything is excluded except what the Go build reads. A file at the root rather than
+# Dockerfile.dockerignore: the legacy builder reads only this one.
+*
+!go.mod
+!go.sum
+!cmd/
+!internal/
+!migrations/
+**/*_test.go
+**/testdata/
+**/.DS_Store

@@ -1,5 +1,6 @@
-# Pull request CI: `./gradlew build` with no image, deploy or secrets. Pushes to dev are built and deployed by
-# deliver.yml; master only fast-forwards to commits deliver.yml has deployed (its `deploy-dev` check).
+# Pull request CI: gofmt, build, vet and tests of the backend (job `go`, the same checks deliver.yml runs before it
+# builds the image), with no image, deploy or secrets. Pushes to dev are built and deployed by deliver.yml; master
+# only fast-forwards to commits deliver.yml has deployed (its `deploy-dev` check).
 name: ci
 
 on:
@@ -14,40 +15,38 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build:
+  # The backend that deliver.yml ships. The tests also pin the wire contract: the route set against docs/openapi.json
+  # and the answers against the golden fixtures in contract/.
+  go:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      # Every dependency is a release from Maven Central: a -SNAPSHOT or Maven Local would build
-      # (and ship to dev) code that no one can fetch again. Released Core lives only in the compat suites.
-      - name: Released-dependency guard
+      # The toolchain follows the `go` line of go.mod, so CI and local builds agree on the language version.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      # gofmt exits 0 even when files need formatting; only its file list tells.
+      - name: gofmt
         run: |
-          if grep -n -e '-SNAPSHOT' -e 'mavenLocal()' build.gradle.kts settings.gradle.kts gradle/libs.versions.toml; then
-            echo "::error::The build names a -SNAPSHOT or mavenLocal(); use released artifacts from Maven Central"
+          unformatted=$(gofmt -l cmd internal migrations)
+          if [ -n "$unformatted" ]; then
+            echo "::error::gofmt would reformat these files; run gofmt -w on them:"
+            echo "$unformatted"
             exit 1
           fi
 
-      - uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
-        with:
-          distribution: temurin
-          java-version: '21'
-          cache: gradle
+      - name: Build
+        run: go build ./...
 
-      # Testcontainers uses the runner's Docker engine.
-      - name: Build and test
-        run: ./gradlew build
+      - name: Vet
+        run: go vet ./...
 
-      - name: Upload test reports
-        if: failure()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: build-reports
-          path: |
-            build/reports/
-            build/test-results/
-          if-no-files-found: ignore
-          retention-days: 14
+      # internal/testkit/pgtest starts postgres:17-alpine through testcontainers-go on the runner's Docker engine.
+      - name: Test
+        run: go test -count=1 ./...

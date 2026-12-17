@@ -1,26 +1,29 @@
 # ITMO.Widgets Backend
 
-Kotlin, Spring Boot 4, PostgreSQL 17 with Flyway, Java 21. How to work on it is
-in [CONTRIBUTING.md](CONTRIBUTING.md), local setup in
+Go (`cmd/`, `internal/`), PostgreSQL 17 through pgx, migrations
+(`migrations/`) by a Flyway-compatible runner. The Kotlin/Spring Boot
+implementation it was ported from is the tag `v1.23.1`, the last Kotlin
+release; the tree holds no Kotlin. How to work on it is in [CONTRIBUTING.md](CONTRIBUTING.md), local setup in
 [docs/development.md](docs/development.md), everything else in
 [docs/README.md](docs/README.md).
 
 ## Build and test
 
 ```bash
-./gradlew build                          # compile, every test suite, ktlint
-./gradlew test --tests '<pattern>'       # one class or pattern
+gofmt -l cmd internal migrations         # must print nothing
+go vet ./... && go test ./...            # every test, the package rules included
+go test ./internal/feature/<f>/ -run '<pattern>'
 ```
 
-The PostgreSQL tests need Docker (Testcontainers); with colima set
+The PostgreSQL tests need Docker (testcontainers-go); with colima set
 `DOCKER_HOST=unix://$HOME/.colima/default/docker.sock` and
 `TESTCONTAINERS_RYUK_DISABLED=true`. Do not skip them.
 
 ## Rules
 
-- Backend is the authority for authorization and privacy: Spring Security
-  denies by default, and every new route has a test for the allowed and the
-  denied path. It never trusts the client to enforce access.
+- Backend is the authority for authorization and privacy: every route needs
+  a credential unless `internal/platform/auth` lists it as anonymous, and
+  every new route has a test for the allowed and the denied path. It never trusts the client to enforce access.
 - Responses about other users carry viewer-scoped capabilities, never their
   raw privacy settings.
 - Requests are authenticated with the ITMO.ID access token or a connection
@@ -28,7 +31,7 @@ The PostgreSQL tests need Docker (Testcontainers); with colima set
   [connected clients](docs/contracts/connections.md)); the user's refresh token
   is never sent to or stored by Backend, nor any ITMO token of a connected
   client: only its session id.
-- Applied Flyway migrations are immutable, comments included; a change is a new
+- Applied migrations are immutable, comments included; a change is a new
   `V<n>__*.sql`. Rules: [docs/ops/database.md](docs/ops/database.md#migrations).
 - Never mutate production data for testing; logs carry no tokens or user data.
 - Never commit `.env`, Firebase keys, dumps or user data.

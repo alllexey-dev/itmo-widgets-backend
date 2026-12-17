@@ -1,4 +1,4 @@
-# Every push to `dev`: test, publish the image, deploy it to development and,
+# Every push to `dev`: test the backend, publish its image, deploy it to development and,
 # once development is healthy, move `master` to the same commit.
 name: deliver
 
@@ -19,7 +19,7 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
     permissions:
       contents: read
       packages: write
@@ -48,28 +48,38 @@ jobs:
             echo "::notice::$IMAGE:${{ steps.tag.outputs.tag }} already exists, skipping the build"
           fi
 
+      # The toolchain follows the `go` line of go.mod, as in the `go` job of ci.yml.
       - if: steps.existing.outputs.found != 'true'
-        uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          distribution: temurin
-          java-version: '21'
-          cache: gradle
+          go-version-file: go.mod
+          cache: true
 
-      - name: Build and test
-        if: steps.existing.outputs.found != 'true'
-        run: ./gradlew build
-
-      - name: Stage the jar
+      # gofmt exits 0 even when files need formatting; only its file list tells.
+      - name: gofmt
         if: steps.existing.outputs.found != 'true'
         run: |
-          jar=$(find build/libs -maxdepth 1 -name '*.jar' ! -name '*-plain.jar' -print -quit)
-          test -n "$jar"
-          cp "$jar" deploy/itmo-widgets-backend.jar
+          unformatted=$(gofmt -l cmd internal migrations)
+          if [ -n "$unformatted" ]; then
+            echo "::error::gofmt would reformat these files; run gofmt -w on them:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: Vet
+        if: steps.existing.outputs.found != 'true'
+        run: go vet ./...
+
+      # internal/testkit/pgtest starts postgres:17-alpine through testcontainers-go on the runner's Docker engine.
+      - name: Test
+        if: steps.existing.outputs.found != 'true'
+        run: go test -count=1 ./...
 
       - if: steps.existing.outputs.found != 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
-          context: deploy
+          context: .
+          file: deploy/go/Dockerfile
           push: true
           tags: ${{ env.IMAGE }}:${{ steps.tag.outputs.tag }}
           labels: |

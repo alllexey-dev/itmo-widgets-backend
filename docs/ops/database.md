@@ -1,20 +1,25 @@
 # Database
 
-Backend runs on PostgreSQL 17. Flyway creates and evolves the schema, Hibernate
-only validates (`ddl-auto=validate`), and `src/main/resources/db/migration/` is
-the only source of DDL.
+Backend runs on PostgreSQL 17. Its migration runner (`internal/platform/migrate`)
+creates and evolves the schema with the scripts of
+`migrations/`, the only source of DDL, which the binary
+embeds (the Go package in that directory). The runner is Flyway-compatible: it
+keeps Flyway's `flyway_schema_history` table, rows and checksums, so a Kotlin
+image (Flyway 12, releases up to `v1.23.1`) and the Go image validate each
+other's history.
 
 ## Schema contract
 
 - Applied migrations are immutable. A change is a new `V<n>__*.sql`; a mistake
-  is corrected by a later migration. Never repair a checksum in place, never
-  enable automatic baseline or clean, never use `ddl-auto=update`.
+  is corrected by a later migration. Never repair a checksum in place; the
+  runner has no baseline or clean, and refuses a baseline row.
 - Which migration created a table is the file in
-  `src/main/resources/db/migration/` (each starts with a comment saying what it
+  `migrations/` (each starts with a comment saying what it
   adds) and the feature document that owns the table; the rules for adding one
   are in [Migrations](#migrations).
 - The role initializer (`deploy/postgres/001-app-role.sh`) creates only the
-  non-superuser application role, which owns `public` so startup can migrate.
+  non-superuser application role, which owns `public` so the backend can
+  migrate.
   It runs only on an empty data directory; later credential changes are a
   coordinated rotation, not an `.env` edit.
 - Migrations must pass against real PostgreSQL; H2 is not a compatibility check.
@@ -25,17 +30,23 @@ the only source of DDL.
 
 Rules for every new `V<n>__*.sql`:
 
-- Flyway runs with `validate-on-migrate=true` and without `outOfOrder`, so a
-  lower version that reaches a database after a higher one fails validation.
-  Migrations merge and reach `dev` and production in ascending order.
+- The runner validates the history before it migrates and has no
+  out-of-order mode, so a lower version that reaches a database after a higher
+  one fails validation and stops the process. Applied versions newer than the
+  binary's scripts are ignored, so an older image starts on a newer schema.
+  Only the active instance migrates, when it takes the leader lease
+  ([multi-node](../go-rewrite/multi-node.md#migrations)). Migrations merge and
+  reach `dev` and production in ascending order.
 - Take the next free number after the highest `V<n>` on `dev`. If another
   branch takes it first, rename yours before merging.
-- A migration is never edited once it has reached `dev`: Flyway checksums
+- A migration is never edited once it has reached `dev`: the checksums
   include comments too.
 - Expand only: no rename or drop of a column or table the previous release image
-  still reads, so a rollback to that image stays image-only (Hibernate
-  `validate` ignores extra columns). A drop waits for the release after the one
-  that stopped reading it. The one exception so far is
+  still reads, so a rollback to that image stays image-only (no image reads
+  a column it does not know; Hibernate `validate` of a Kotlin image
+  ignores extra columns). Right after the cut-over the previous image is a
+  Kotlin one ([cut-over](go-cutover.md#rollback)). A drop
+  waits for the release after the one that stopped reading it. The one exception so far is
   `V26__drop_alpha_clients.sql`, which drops the alpha's agent, pairing and web
   session tables in the same release as their replacement (no users had them):
   an image before V25 no longer starts against that schema, so its rollback is
@@ -52,13 +63,12 @@ Rules for every new `V<n>__*.sql`:
   without a schema question.
 - Every migration bumps the "Covers the schema of V1–V<n>" line of
   [`account-deletion.sql`](account-deletion.sql); one that references `users`
-  also updates the script and `AccountDeletionRunbookTest`.
-- Every migration has its own test class against real PostgreSQL in
-  `src/test/.../platform/migration/` (`V<n><Name>Test`). No test pins the
-  number of migrations: `MigrationScripts` reads them from
-  `classpath:db/migration`, so a new script or a renumbering needs no test
-  edit. A check that a later script may invalidate (a table that is dropped
-  later) migrates to an explicit `target`.
+  also updates the script and its test (`internal/app/account_deletion_test.go`).
+- A migration's effect is tested against real PostgreSQL in the tests of the
+  feature that owns the table; every test database is migrated by the runner
+  with every script (`internal/testkit/pgtest`). The runner's own tests
+  (`internal/platform/migrate`) pin the checksums of the scripts and the
+  newest version: a new script updates `TestEmbeddedScriptsReproduceTheGoldenChecksums`.
 
 ## Tables
 
@@ -83,7 +93,7 @@ is. Names since `V34__table_names.sql`:
 | Service | `app_settings`, `service_credentials`, `admin_audit`, `job_leader` | a setting, a service credential, an admin action, the one leader lease of background work |
 
 `V44__job_leader.sql` is for the Go Backend
-([multi-node](https://github.com/alllexey-dev/itmo-widgets-backend/blob/go-rewrite-prep/docs/go-rewrite/multi-node.md)): the `job_leader` row (`holder`,
+([multi-node](../go-rewrite/multi-node.md)): the `job_leader` row (`holder`,
 `fencing_token`, `expires_at`; seeded empty and expired) and the nullable
 `lease_holder` and `lease_expires_at` of `external_review_sync_state`,
 `teacher_summary_state` and `sheet_rule_state`. The Kotlin image neither reads
@@ -106,11 +116,12 @@ target at or before V34.
 
 | File | Purpose |
 |---|---|
-| `src/main/resources/db/migration/V<n>__*.sql` | the schema, one immutable file per version; see [Migrations](#migrations) |
-| `deploy/compose.yaml` | server stack: `backend`, `database` and `gemini-proxy`; only `backend` joins the external `web` network and the internal `gemini` network of the proxy |
+| `migrations/V<n>__*.sql` | the schema, one immutable file per version; see [Migrations](#migrations) |
+| `deploy/compose.yaml` | server stack: `backend` (the Go image), `database` and `gemini-proxy`; only `backend` joins the external `web` network and the internal `gemini` network of the proxy |
 | `deploy/gemini-proxy/config.example.json` | the shape of the `gemini-proxy` config with placeholders; the real `config.json` is ignored by git |
 | `deploy/compose.local.yaml` | isolated local PostgreSQL on loopback port 55432 |
-| `deploy/Dockerfile` | Java 21 runtime, UID/GID 10001, copies exactly `itmo-widgets-backend.jar` |
+| `deploy/go/Dockerfile` | the image: the static Go binary on Alpine, UID/GID 10001, built from the repository root ([image](../go-rewrite/image.md)) |
+| `deploy/go/compose.yaml`, `deploy/go/.env.example` | Backend with its own PostgreSQL on one host, every variable with its default |
 | `deploy/postgres/001-app-role.sh` | application role initializer |
 | `deploy/.env.example` | non-secret template; copy to an ignored `.env` |
 
@@ -119,24 +130,26 @@ validate with `docker compose config --quiet`.
 
 ## Tests
 
-Repository, migration, startup and concurrency suites run a disposable
-PostgreSQL 17 through Testcontainers with synthetic data; they need Docker, not
-`.env`, credentials or a network. The startup suite runs the real listeners with
-fake MyITMO, ISU, Gemini and Firebase clients and verifies start, restart,
+Store, migration, startup and concurrency tests run a disposable PostgreSQL 17
+through testcontainers-go with synthetic data; they need Docker, not `.env`,
+credentials or a network. The startup tests (`internal/app`) run the real
+binary's wiring with fakes of My ITMO, ISU, Gemini, Firebase and the other
+outside systems and verify start, restart, the leader lease, shutdown,
 preserved tokens and settings, upstream failure and retry, and fatal schema
-drift. The migration suites, one class per script in `platform/migration`,
-check each script on its own schema: for example that V8 copies the My ITMO
-credential into `service_credentials` and keeps `my_itmo_storage`, that V12
-drops it, and that V10
-adds the `GEMINI_API_KEY` row and the summary tables with their checks; the
-store suite checks that a seed is written only into a row without a value.
+drift. The runner's tests (`internal/platform/migrate`) migrate an empty
+database like Flyway, check that the Go runner writes the rows Flyway writes
+and accepts a history Flyway wrote, and refuse a changed checksum, a failed
+row and a baseline. The credentials store tests check that a seed is written
+only into a row without a value. The Kotlin migration suites, one class per
+script, went with the Kotlin code (tag `v1.23.1`,
+`src/test/.../platform/migration/`).
 
 How to run them is in [development](../development.md#build-and-tests).
 
-One test JVM starts one container (`PostgreSqlTestDatabase`) and every suite
-uses its own schemas in it. With Ryuk off the JVM's shutdown hook removes the
-container on a normal exit; only a JVM killed without shutdown hooks leaves it
-running. Testcontainers 2 comes from Spring Boot's BOM.
+One `go test` process starts one container (`internal/testkit/pgtest`),
+migrates a template database once and gives every test its own copy. The
+container stops and removes itself ten seconds after its test process is gone,
+however it ended, so nothing is left behind with Ryuk off.
 
 ## Inspecting the migration history
 
@@ -150,21 +163,23 @@ docker compose --env-file deploy/.env -p itmowidgets-local -f deploy/compose.loc
 
 ## Service credentials
 
-`ServiceCredentialStore` keeps the technical My ITMO tokens and the ISU cookie
-in `service_credentials`, each call in its own short transaction; a rotated
-bundle is committed before the OAuth callback returns. `MY_ITMO_REFRESH_TOKEN`
-and `ISU_KEYCLOAK_IDENTITY` are seeds only: startup writes one only into a row
-without a value and never replaces a stored one, so a stale seed in `.env` is
-harmless but should be removed after the first successful use. Missing or
-invalid credentials degrade sport refresh (catalog retries every ten minutes,
-reference data hourly) and the ISU check without stopping HTTP; database,
-Flyway, validation and credential-store failures still stop startup. Statuses,
+The credentials store (`internal/feature/credentials`) keeps the technical My
+ITMO tokens and the ISU cookie in `service_credentials`, each call in its own
+short transaction; a rotated bundle is committed before the OAuth callback
+returns. `MY_ITMO_REFRESH_TOKEN` and `ISU_KEYCLOAK_IDENTITY` are seeds only:
+Backend writes one only into a row without a value and never replaces a stored
+one, so a stale seed in `.env` is harmless but should be removed after the
+first successful use. Missing or invalid credentials degrade sport refresh
+(catalog retries every ten minutes, reference data hourly) and the ISU check
+without stopping HTTP. An invalid configuration and a migration history that
+does not match the scripts stop the process; an unreachable database does
+not: `/api/ready` answers 503 and the instance retries. Statuses,
 rotation and replacement by an admin are in
 [service credentials](service-credentials.md).
 
 ## Refresh outcomes and retention
 
-`SportCatalogService` writes catalog rows and their `sport_update_logs` row in
+The sport catalog refresh (`internal/feature/sport/catalog`) writes catalog rows and their `sport_update_logs` row in
 one short transaction; HTTP, queue transitions and FCM stay outside it. A row
 holds a timestamp, `SUCCESS`/`PARTIAL`/`FAILED`, elapsed milliseconds, received,
 new, updated and skipped counts and an optional category (`AUTH`, `NETWORK`,
@@ -175,11 +190,11 @@ Daily cleanup at 04:15 Europe/Moscow removes logs older than the retention
 cutoff in batches, and at 04:25 the sport attempts reserved before theirs with
 their reports ([attempt reports](../contracts/sport-automation.md#attempt-reports)):
 
-| Property | Environment override | Default |
-|---|---|---|
-| `itmowidgets.retention.sport-update-log-days` | `SPORT_UPDATE_LOG_RETENTION_DAYS` | 90 |
-| `itmowidgets.retention.sport-attempt-days` | `SPORT_ATTEMPT_RETENTION_DAYS` | 30 |
-| `itmowidgets.retention.batch-size` | `TECHNICAL_LOG_RETENTION_BATCH_SIZE` | 1000 |
+| Environment variable | Default |
+|---|---|
+| `SPORT_UPDATE_LOG_RETENTION_DAYS` | 90 |
+| `SPORT_ATTEMPT_RETENTION_DAYS` | 30 |
+| `TECHNICAL_LOG_RETENTION_BATCH_SIZE` | 1000 |
 
 The tracked Compose file does not forward these optional variables; add them
 through a reviewed override. Cleanup never touches lessons, queues, bookings,

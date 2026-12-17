@@ -19,7 +19,7 @@ metric and two labels:
 
 Counts add up in memory and are added to their rows (`INSERT ... ON CONFLICT
 DO UPDATE SET value = value + excluded.value`) once a minute and on shutdown,
-on a thread of their own, so a request never waits for the write and a crash
+by a job of their own, so a request never waits for the write and a crash
 loses at most the last minute. A failed write keeps the counts for the next
 flush. Counts of the current minute appear after the next flush.
 
@@ -31,16 +31,16 @@ so an event just before midnight that commits after it counts on the next day.
 
 | `metric` | `dim1` | `dim2` | Counted in |
 |---|---|---|---|
-| `pairing` | `CREATED`, `OPENED`, `APPROVED`, `CLAIMED`, `EXPIRED` | client: `WEB`, `AGENT`, `MCP` | `PairingService` and its expiry job, `CONNECT` pairings only |
-| `push` | the FCM `type` | `SENT`, `FAILED`, `TOKEN_GONE`, `NO_DEVICE` | `DeviceService.sendDataMessageToUser` |
-| `myitmo` | the gateway operation: `sportTimeSlots`, `sportFilters`, `sportSchedule`, `sportSignLimits`, `personality` | `OK` or a failure kind: `AUTH`, `HTTP`, `NETWORK`, `MAPPING` | `MyItmoApiGateway` |
-| `friends` | `REQUESTED`, `ACCEPTED`, `REJECTED`, `CANCELLED`, `REMOVED` | empty | `FriendService` |
-| `sport_attempt` | queue: `AUTO`, `FREE` | executor: `PUSH`, `AGENT` | `SportAttemptService.recordReservation` |
-| `sport_attempt_report` | queue: `AUTO`, `FREE` | outcome: `BOOKED`, `REJECTED`, `FULL`, `FAILED`, `SKIPPED` | `SportAttemptService.report` |
-| `sport_attempt_reported` | queue: `AUTO`, `FREE` | empty | `SportAttemptService.report` |
-| `sport_attempt_priority` | sent priority (`originalPriority`): `HIGH`, `NORMAL`, `UNKNOWN` | arrived priority (`priority`): the same | `SportAttemptService.report` |
-| `http` | route group | status class: `2xx`, `3xx`, `4xx`, `5xx` | `HttpCounterFilter` |
-| `http_ms` | route group | latency bucket, the upper bound in ms: `10`, `25`, `50`, `100`, `250`, `500`, `1000`, `2500`, `5000`, `inf` | `HttpCounterFilter` |
+| `pairing` | `CREATED`, `OPENED`, `APPROVED`, `CLAIMED`, `EXPIRED` | client: `WEB`, `AGENT`, `MCP` | the connections pairing (`internal/feature/connections/pairing.go`) and its expiry job, `CONNECT` pairings only |
+| `push` | the FCM `type` | `SENT`, `FAILED`, `TOKEN_GONE`, `NO_DEVICE` | the push module's send (`internal/feature/push/service.go`) |
+| `myitmo` | the gateway operation: `sportTimeSlots`, `sportFilters`, `sportSchedule`, `sportSignLimits`, `personality` | `OK` or a failure kind: `AUTH`, `HTTP`, `NETWORK`, `MAPPING` | the My ITMO gateway (`internal/feature/credentials/gateway.go`) |
+| `friends` | `REQUESTED`, `ACCEPTED`, `REJECTED`, `CANCELLED`, `REMOVED` | empty | `internal/feature/social/service.go` |
+| `sport_attempt` | queue: `AUTO`, `FREE` | executor: `PUSH`, `AGENT` | `recordReservation` (`internal/feature/sport/queue/attempts.go`) |
+| `sport_attempt_report` | queue: `AUTO`, `FREE` | outcome: `BOOKED`, `REJECTED`, `FULL`, `FAILED`, `SKIPPED` | `report` (`internal/feature/sport/queue/attempts.go`) |
+| `sport_attempt_reported` | queue: `AUTO`, `FREE` | empty | `report` (`internal/feature/sport/queue/attempts.go`) |
+| `sport_attempt_priority` | sent priority (`originalPriority`): `HIGH`, `NORMAL`, `UNKNOWN` | arrived priority (`priority`): the same | `report` (`internal/feature/sport/queue/attempts.go`) |
+| `http` | route group | status class: `2xx`, `3xx`, `4xx`, `5xx` | `metrics.HTTPRecorder` through `httpx.Count` |
+| `http_ms` | route group | latency bucket, the upper bound in ms: `10`, `25`, `50`, `100`, `250`, `500`, `1000`, `2500`, `5000`, `inf` | `metrics.HTTPRecorder` through `httpx.Count` |
 
 - **`pairing`**: a step counts once per pairing: opening a code again, a
   repeated approval or a failed claim does not count. `EXPIRED` is a pending
@@ -68,9 +68,10 @@ so an event just before midnight that commits after it counts on the next day.
 - **`friends`**: only a change that happened: a repeated request or the removal
   of a friendship that is not there counts nothing. `ACCEPTED` includes a
   crossed request. Deleting an account removes its friendships without a count.
-- **`http`**: every answer under `/api/`, including the 401 and 403 of Spring
-  Security and the 413 of the body limit: the filter runs before every other
-  filter. An exception that leaves the filter chain counts as `5xx`. The agent
+- **`http`**: every answer under `/api/`, including the 401 and 403 of the
+  security chain and the 413 of the body limit: the counter runs before every
+  other middleware but the probes, whose `/api/health` and `/api/ready`
+  answers are not counted. A panic that leaves the chain counts as `5xx`. The agent
   long-poll (`/api/client/events`, the only asynchronous route) counts once,
   with the status of its answer.
 - **`http_ms`**: the same answers but the asynchronous ones: the long-poll
@@ -79,8 +80,8 @@ so an event just before midnight that commits after it counts on the next day.
 
 The **route group** is the first segment after `/api/` of the route pattern
 that matched (`/api/users/{isu}` is `users`), never of the raw path. A request
-the security chain answered before it reached a controller gets the route the
-dispatcher would have matched. No matching route, another method than the
+the security chain answered before it reached a handler gets the route the
+router would have matched. No matching route, another method than the
 route's, or a pattern whose first segment is not a literal is `other`.
 
 Median and p95 are read from the `http_ms` buckets the way Prometheus'
@@ -103,18 +104,18 @@ Kept indefinitely; it grows by a few hundred rows a day.
 
 ## Adding a counter
 
-The code that owns an event declares its metric once, as a `DailyMetric`
-constant next to the enum of its labels (`PairingStep.METRIC`,
-`PushOutcome.METRIC`, `MyItmoOperation.METRIC`, `FriendshipAction.METRIC`,
-`SportAttemptExecutor.METRIC`, `SportAttemptOutcome.METRIC` and `FIRST_METRIC`,
-`SportAttemptPriority.METRIC`,
-`HttpCounters.HTTP`), takes its `DailyCounter` from
-`DailyCounters.counter(metric)` when it is constructed and increments it where
-the event happens. A name is 1-32 characters of `[a-z0-9_]` starting with a
-letter; a second declaration of the same name fails startup, so two owners
-cannot share or collide on a name. Readers pass the same constant to
-`DailyCounterReader`. Platform code (`platform/metrics`) knows no feature. A
-new metric or label is documented here.
+The code that owns an event declares its metric once, as a package variable
+`metrics.MustDailyMetric("<name>")` next to its labels (the connections
+`pairingStepMetric`, push `Metric`, credentials `myItmoMetric`, social
+`Metric`, the sport queue `metricAttempt`, `metricReport`, `metricFirstReport`
+and `metricAttemptPriority`, `metrics.HTTP` and `metrics.HTTPMillis`), takes its
+`DailyCounter` from `DailyCounters.Counter(metric)` when it is constructed and
+increments it where the event happens. A name is 1-32 characters of
+`[a-z0-9_]` starting with a letter; a second declaration of the same name
+panics at startup, so two owners cannot share or collide on a name. Readers
+pass the same variable to `DailyCounterReader`. Platform code
+(`internal/platform/metrics`) knows no feature. A new metric or label is
+documented here.
 
 ## Admin
 
@@ -125,10 +126,10 @@ through its own statistics service, and show them in two routes
 
 | Counters | Read by | Shown in |
 |---|---|---|
-| `pairing` | `ConnectionStatistics` | `GET /api/admin/stats/features`, `pairing` |
-| `push` | `PushStatistics` | `GET /api/admin/stats/server`, `push` and `days[].push*` |
-| `myitmo` | `MyItmoStatistics` | `GET /api/admin/stats/server`, `myItmo` and `days[].myItmo*` |
-| `http`, `http_ms` | `HttpStatistics` (`platform/metrics`, with `LatencyPercentiles`) | `GET /api/admin/stats/server`, `routes` and `days[]` |
+| `pairing` | the connections `Stats` (`internal/feature/connections/stats.go`) | `GET /api/admin/stats/features`, `pairing` |
+| `push` | the push `Stats` (`internal/feature/push/admin.go`) | `GET /api/admin/stats/server`, `push` and `days[].push*` |
+| `myitmo` | the credentials `MyItmoStats` (`internal/feature/credentials`) | `GET /api/admin/stats/server`, `myItmo` and `days[].myItmo*` |
+| `http`, `http_ms` | `metrics.HTTPStatistics` (`internal/platform/metrics`, with `LatencyMillis`) | `GET /api/admin/stats/server`, `routes` and `days[]` |
 
 The first day with any counter is `collectedSince` of the server route. The
 `friends` and `sport_attempt*` counters are collected but not shown yet.

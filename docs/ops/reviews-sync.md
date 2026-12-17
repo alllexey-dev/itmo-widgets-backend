@@ -23,16 +23,19 @@ the person's profile in the app.
 ## Schedule and settings
 
 The sync runs daily at 05:00 Europe/Moscow and when an admin presses
-«Синхронизировать». Either way it runs on its own single-thread executor, so a
-long run never delays the sport jobs.
+«Синхронизировать». Either way it runs as its own job `reviews.sync` on
+the active instance, so a long run never delays the sport jobs.
 
-| Property | Environment override | Default |
+Read by `internal/platform/config`; a setting without an environment variable
+is a fixed value there.
+
+| Setting | Environment | Default |
 |---|---|---|
-| `itmowidgets.reviews-sync.enabled` | `REVIEWS_SYNC_ENABLED` | `false` |
-| `itmowidgets.reviews-sync.base-url` | `REVIEWS_SYNC_BASE_URL` | `https://reviews.work.gd` |
-| `itmowidgets.reviews-sync.request-delay` | `REVIEWS_SYNC_REQUEST_DELAY` | `1500ms` |
-| `itmowidgets.reviews-sync.connect-timeout` | — | `10s` |
-| `itmowidgets.reviews-sync.request-timeout` | — | `30s` |
+| switch | `REVIEWS_SYNC_ENABLED` | `false` |
+| base URL | `REVIEWS_SYNC_BASE_URL` | `https://reviews.work.gd` |
+| request delay | `REVIEWS_SYNC_REQUEST_DELAY` | `1500ms` |
+| connect timeout | - | `10s` |
+| request timeout | - | `30s` |
 
 The tracked Compose file forwards only `REVIEWS_SYNC_ENABLED`; it is turned on
 on development and, since 2026-10-03, on production. A disabled sync runs neither on schedule nor on request
@@ -42,7 +45,7 @@ on development and, since 2026-10-03, on production. A disabled sync runs neithe
 
 1. The registry with the stored ETag. On 304 the run is `UNCHANGED`: only the
    check time is written, the reviews and totals stay.
-2. On 200 every teacher is fetched in turn with `request-delay` between
+2. On 200 every teacher is fetched in turn with the request delay between
    requests; about 350 teachers take about 9 minutes. A teacher answering 404
    is left out of the snapshot.
 3. The complete snapshot is applied in one transaction: new reviews are added,
@@ -65,12 +68,14 @@ the full snapshot again. The run is `FAILED` with a short `last_error` such as
 
 ## Lease
 
-One run at a time: a run takes the `running_since` lease in the single
-`external_review_sync_state` row with a conditional update. A second start by
-the button is 409 `business_rule_violation`; the scheduled one is skipped with
-a log line. A lease older than 6 hours counts as stale, and startup clears any
-lease because Backend runs as one instance, so a restart frees a lease left by
-a crash.
+One run at a time: a run takes the lease (`running_since`, `lease_holder`,
+`lease_expires_at`) in the single `external_review_sync_state` row with a
+conditional update. A second start by the button is 409
+`business_rule_violation`; the scheduled one is skipped with a log line. A run
+renews the lease every 2 minutes; another instance takes it over only 10
+minutes after it lapsed, so a lease left by a crash frees itself (a lease the
+Kotlin image took, without a holder, after 6 hours). A start never clears a
+lease.
 
 ## Admin
 
@@ -90,12 +95,13 @@ UPDATE external_review_sync_state SET etag = NULL WHERE provider = 'REVIEWS_WORK
 
 ## Logs
 
-A finished run logs one line:
+A finished run logs one line (the message of the JSON log line and its
+attributes):
 
 ```text
-Reviews sync UPDATED teachers=… reviews=… added=… updated=… removed=… durationMs=…
+Reviews sync UPDATED  teachers=... reviews=... added=... updated=... removed=... durationMs=...
 ```
 
 `UNCHANGED` repeats the stored totals with zero changes; a failed run logs
-`Reviews sync FAILED <last_error> durationMs=…` at ERROR. Review texts and
+`Reviews sync FAILED <last_error>` with `durationMs` at ERROR. Review texts and
 response bodies never reach the logs or `last_error`.

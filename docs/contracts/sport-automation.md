@@ -98,14 +98,14 @@ original prototype dates; the predicted occurrence is exactly two weeks later.
 The two-week offset is applied exactly once, when the snapshot freezes:
 `predicted_starts_at`/`predicted_ends_at` hold the predicted occurrence and no
 reader re-derives them. Alongside them the snapshot freezes `match_key`, the
-canonical identity of the predicted lesson, produced by `SportQueueRules`. That
-object is the only definition of the rule: persistence compares keys and never
+canonical identity of the predicted lesson, produced by the queue rules
+(`internal/feature/sport/queue/rules.go`). That file is the only definition of the rule: persistence compares keys and never
 restates the predicate, so a rule change cannot leave a query behind. A forecast
 whose location proves nothing is stored with a NULL key, which SQL equality
 already refuses to match.
 
 Only a timetable lesson, My ITMO lesson type 2, is a prototype
-(`SportQueueRules.repeats`): auto creation and section creation from any other
+(`repeats` in the queue rules): auto creation and section creation from any other
 type are refused, and such a lesson has no match key and no slot. In the
 autumn 2026 catalog a type 2 lesson had its exact repeat two weeks later in
 97% of cases; the extra lessons of the term's first two weeks (type 5, 458 of
@@ -266,8 +266,9 @@ Preparation checks deadlines itself; correctness does not depend on hourly
 cleanup already having run.
 
 Catalog lessons refresh every ten minutes; dictionaries and expiry run hourly.
-Limits are checked every minute at second 30: each successful pass first revisits
-unresolved forecasts, then alternates bound-auto and free notifications. Debounce,
+Limits are checked every minute at second 30: each pass first revisits
+unresolved forecasts, then notifies the bound-auto queue on odd Moscow minutes
+and the free queue on even ones. Debounce,
 eligibility, failures, and available capacity may postpone any individual attempt.
 
 ## Sections
@@ -278,7 +279,7 @@ an ordinary auto entry. Limits, forecast matching, transfer to free queues,
 delivery, agents and booking sync then apply to that entry unchanged; a section
 never books or notifies by itself.
 
-- **Slot.** `SportQueueRules.slotKey` is the forecast match key with the dates
+- **Slot.** `slotKey` of the queue rules is the forecast match key with the dates
   reduced to the start's phase in the 14-day period and the duration. Two
   lessons share a slot exactly when one is the other's forecast prototype
   shifted by whole periods; Moscow has no DST, so the phase is a weekday, a time
@@ -313,19 +314,19 @@ never books or notifies by itself.
   their state and entry, the caller's `place` and the slot's `subscribers`.
   `SportSectionSlot` gives a lesson's subscriber count, the cap, `full` and the
   caller's own place. Responses never name or count anything per other user.
-- **Cap.** A slot admits `ceil(places x itmowidgets.sport.sections.cap-share)`
+- **Cap.** A slot admits `ceil(places x SPORT_SECTION_CAP_SHARE)`
   subscribers, at least one when the lesson has places
-  (`SPORT_SECTION_CAP_SHARE`, default `0.5`), where places is the lesson's total
+  (default `0.5`), where places is the lesson's total
   `limit` from the minute limits pass (`sport_lessons.places_limit`). Section
   subscribers are queued weeks before anyone else, so half the places stay for
   students who book or queue one date at a time. A full slot refuses new
   subscribers (`409`, `full = true`); there is no waitlist, a refused user can
   still queue single dates. The cap gates new subscriptions only; while the
   places are unknown there is no cap.
-- **Order against manual entries.** `SportAutoQueueOrder` orders one lesson's
+- **Order against manual entries.** The queue order (`internal/feature/sport/queue/order.go`) orders one lesson's
   auto queue for attempts, the transfer to the free queue and the positions
-  every route shows. The default (`itmowidgets.sport.sections.queue-order=
-  alternating`, `SPORT_SECTION_QUEUE_ORDER`) alternates 1:1: section entries
+  every route shows. The default (`SPORT_SECTION_QUEUE_ORDER=alternating`)
+  alternates 1:1: section entries
   and manual entries, each side in FIFO order, a section entry first; when one
   side runs out the other goes on. A manual user who joins late takes the next
   manual turn, so subscribers' positions can move back. `fifo` restores plain
@@ -357,7 +358,7 @@ push's FCM data key `attempt` and the agent event's `id`.
 **`POST /api/sport/attempts/report`.** The app's ITMO.ID bearer only (the
 `Authorization` header the app and the iOS notification service extension
 already send to `mark-satisfied`); every connection, the web included, gets 403
-`access_denied` (`ConnectionRoutePolicy`). One report per attempt per device:
+`access_denied` (the connection route policy, `internal/feature/connections/policy.go`). One report per attempt per device:
 
 | Field | Type | Rule |
 |---|---|---|
@@ -422,27 +423,26 @@ Answers:
   attempts minus first reports is the number of attempts no device reported.
 - **Retention.** Attempts are technical logs: a daily job at 04:25
   Europe/Moscow deletes those reserved more than
-  `itmowidgets.retention.sport-attempt-days` (`SPORT_ATTEMPT_RETENTION_DAYS`,
-  default 30) days ago with their reports, in batches of
-  `itmowidgets.retention.batch-size`. Account deletion deletes them
+  `SPORT_ATTEMPT_RETENTION_DAYS` (default 30) days ago with their reports, in
+  batches of `TECHNICAL_LOG_RETENTION_BATCH_SIZE` (default 1000). Account deletion deletes them
   ([account deletion](../ops/account-deletion.md)).
 - **Logs.** Nothing about a report is logged; the stored row holds no token,
   name or payload.
 
-## Single instance by design
+## One active instance
 
-The application is designed to run as exactly one replica. Scheduling is
-deliberately not coordinated across processes, and two consequences are load
-bearing rather than incidental:
+Backend may run as several processes against one database, but only the
+active one, the holder of the leader lease
+([multi-node](../go-rewrite/multi-node.md#leader-lease)), runs the sport jobs.
+Two consequences are load bearing rather than incidental:
 
-- No scheduled method takes a distributed lock. Two replicas would run every
-  cron independently. Per-owner row locks keep each individual transition
-  correct, but nothing prevents two processes from reserving two attempts for
-  the same entry and delivering two notifications.
-- `SportUpdateService.processAutoSignNext` is in-memory. It alternates bound-auto
-  and free notification passes minute by minute, so a second process keeps its
-  own phase and neither queue gets the intended cadence.
+- Every sport job runs only on the leader and checks the lease before every My
+  ITMO call, push or agent event, and fences the transactions it acts on, so a
+  second process never reserves or delivers an attempt for the same entry.
+  Per-owner row locks keep each individual transition correct.
+- The minute limits pass picks bound-auto or free notifications by the tick's
+  Moscow minute (odd: auto, even: free), not by a flag in memory, so the
+  cadence survives a restart or a change of the active process.
 
-This is a deployment constraint, not a bug: `deploy/compose.yaml` runs a single
-named backend container and must not be scaled. Running more than one replica
-requires a shared scheduler lock and a persisted alternation phase first.
+A single host stays the default: `deploy/compose.yaml` runs one backend
+container, which always holds the lease.

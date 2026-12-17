@@ -15,12 +15,12 @@ the sheet.
 
 A link qualifies only when all of these hold, checked on every call:
 
-- the caller sees the link (`SubjectLinkViews.shown`): it is not hidden, not
+- the caller sees the link (the links module's `shown`): it is not hidden, not
   private, and has an approved revision whose audience includes the caller (the
   owner always sees an approved own link);
 - that approved revision is `FLOW` or `ALL`;
 - its normalized URL is a Google sheet,
-  `https://docs.google.com/spreadsheets/d/<id>` (`ResourceUrlPolicy`); a Google
+  `https://docs.google.com/spreadsheets/d/<id>` (the links URL policy, `internal/feature/links/urlpolicy.go`); a Google
   Drive file link normalizes to it too, so an `.xlsx` on Drive gets a rule.
 
 The approved revision decides, never the link row, so a pending edit to another
@@ -42,7 +42,7 @@ have no scope for them; the web reaches them through the `user` scope.
 | `POST /api/links/{id}/sheet-rule` | `SheetRuleResponse` | 202 while `PENDING` or `RUNNING`, else 200 |
 
 `POST` queues an analysis when the sheet has none yet, when its verdict was
-checked longer than `stale-after` ago (default a day) or when it failed longer
+checked longer than `SHEET_RULES_STALE_AFTER` ago (default a day) or when it failed longer
 than that ago (with fresh attempts). Otherwise it answers the stored state and
 queues nothing. Clients poll `GET` every few seconds while the status is
 `PENDING` or `RUNNING`; an analysis takes 20-80 s, a structure check a few.
@@ -152,7 +152,7 @@ unavailable on the device (a dash), never a guessed 0.
 | 400 | `invalid_request` | | the link id is not a UUID |
 | 404 | `not_found` | | the link does not exist, or the caller does not see it, or its approved content is not `FLOW`/`ALL` |
 | 409 | `business_rule_violation` | `not_a_google_sheet` | the caller sees the link, but it is not a Google sheet |
-| 409 | `business_rule_violation` | `sheet_rules_disabled` | `POST` while `itmowidgets.sheet-rules.enabled=false` |
+| 409 | `business_rule_violation` | `sheet_rules_disabled` | `POST` while `SHEET_RULES_ENABLED=false` |
 | 429 | `rate_limited` | | `POST` that would queue an analysis, over the per-user limit (default 5 per hour) |
 
 A `GET` works while the feature is disabled and answers what is stored. A

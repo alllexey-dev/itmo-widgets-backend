@@ -31,14 +31,14 @@ stored falls back to the environment below.
 | `ANDROID` | `app.latest`, `app.minimum`, `app.note` |
 | `IOS` | `app.ios.latest`, `app.ios.minimum`, `app.ios.note` |
 
-| Environment variable | Property | Default |
-|---|---|---|
-| `APP_VERSION` | `itmowidgets.app.version` | `2.1` |
-| `MIN_APP_VERSION` | `itmowidgets.app.min-version` | `2.1` |
-| `APP_VERSION_NOTE` | `itmowidgets.app.note` | empty |
-| `IOS_APP_VERSION` | `itmowidgets.app.ios.version` | `2.3` |
-| `IOS_MIN_APP_VERSION` | `itmowidgets.app.ios.min-version` | `2.3` |
-| `IOS_APP_VERSION_NOTE` | `itmowidgets.app.ios.note` | empty |
+| Environment variable | Default |
+|---|---|
+| `APP_VERSION` | `2.1` |
+| `MIN_APP_VERSION` | `2.1` |
+| `APP_VERSION_NOTE` | empty |
+| `IOS_APP_VERSION` | `2.3` |
+| `IOS_MIN_APP_VERSION` | `2.3` |
+| `IOS_APP_VERSION_NOTE` | empty |
 
 The iOS defaults equal the first iOS release, so no iOS build is told to update
 before an admin sets the iOS keys. The Compose file forwards only the three
@@ -77,8 +77,8 @@ device, so the build is stored where it is unambiguous:
   ([devices without push](#devices-without-push)) and an `android` one is
   dropped. Anonymous and connection requests are ignored.
 
-An unchanged build is written at most once per
-`itmowidgets.client-version.refresh` (default `1h`), checked in memory before
+An unchanged build is written at most once an hour (a fixed value in
+`internal/platform/config`), checked in memory before
 any database access, so `app_version_seen_at` is precise to that interval; a
 changed build is written at once. Privacy and retention are in
 [privacy](privacy.md#storage).

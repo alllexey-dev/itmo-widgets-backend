@@ -25,14 +25,14 @@ way; the connection closes after the answer. Version 1, shared with
 
 `fingerprint` answers without `rule`; `analyze` with both. Failure statuses
 are `closed`, `too_large`, `not_found`, `network`, `busy`, `model_failed`,
-`rejected` and `insufficient`. `UnixSocketSheetAnalyzerClient` (a
-`SocketChannel` on a `UnixDomainSocketAddress`) reads at most 256 KiB up to the
+`rejected` and `insufficient`. The socket client
+(`internal/feature/sheets/analyzer.go`, a `unix` connection) reads at most 256 KiB up to the
 first newline, parses strictly (one value, no duplicate keys) and maps:
 
 | Answer | Code |
 |---|---|
 | no socket, connection refused | `unavailable` |
-| nothing within `fingerprint-timeout` / `analyze-timeout` | `timeout` |
+| nothing within the fingerprint / analyze timeout | `timeout` |
 | another version, an unknown status, a missing or malformed fingerprint or rule, no newline, over 256 KiB, broken JSON | `protocol` |
 | a failure status | the status itself |
 
@@ -50,18 +50,20 @@ The analyzer's `code` goes to the log only.
 | `attempts`, `last_error` | failed attempts since the last verdict and the last reason code |
 | `requested_at`, `checked_at`, `updated_at` | the last request, the last attempt or confirmation, the last write |
 
-`sheet_rule_state` has the only row with the run lease (`running_since`) and
+`sheet_rule_state` has the only row with the run lease (`running_since`, and
+since V44 `lease_holder` and `lease_expires_at`) and
 the analyses spent on the current Moscow day (`budget_day`, `budget_used`).
 The checks of V28 keep a rule only with its verdict and only in a live status.
 
 ## Runs
 
-- A `POST` that queues a sheet (none yet, a verdict checked over `stale-after`
-  ago, a failure older than that) commits the row and kicks the job. The job
-  runs on the single-thread `sheetRuleExecutor` under the lease; a kick during
-  a run is dropped and the run, or the next tick, picks the sheet up.
-- A tick every minute starts a run when a sheet is `PENDING`. It is how
-  deferred and retried sheets continue.
+- A `POST` that queues a sheet (none yet, a verdict checked over
+  `SHEET_RULES_STALE_AFTER` ago, a failure older than that) commits the row and
+  kicks the job `sheets.rules`. The job runs on the active instance under the
+  lease; a kick during a run is dropped and the run, or the next tick, picks the
+  sheet up.
+- A tick every minute starts a run when a sheet is `PENDING` or `RUNNING`. It
+  is how deferred and retried sheets continue.
 - Per sheet, oldest request first, each at most once per run:
   1. no budget left today: every pending sheet gets `budget_exhausted` and the
      run stops;
@@ -70,37 +72,42 @@ The checks of V28 keep a rule only with its verdict and only in a live status.
   3. `fingerprint`; the same as the stored one: the verdict stands (`READY` or
      `INSUFFICIENT`, `checked_at` now), nothing spent;
   4. otherwise the old verdict is dropped, one analysis of the budget is
-     taken and `analyze` runs; a rule that passes `SheetRuleShape` is
+     taken and `analyze` runs; a rule that passes the shape check
+     (`internal/feature/sheets/shape.go`) is
      `READY`, `insufficient` is `INSUFFICIENT` with the fingerprint.
 - Failures: `busy` and `unavailable` leave the sheet `PENDING` without an
   attempt and stop the run. `closed`, `not_found` and `too_large` fail the
   sheet at once and drop its verdict. Anything else costs an attempt
-  (`PENDING`, then `FAILED` at `max-attempts`), except a failed fingerprint
+  (`PENDING`, then `FAILED` at the maximum of 3 attempts), except a failed fingerprint
   check of a stored verdict, which keeps the verdict and its old
   `checked_at`.
 - The analyzer is never called inside a transaction; every store write commits
   on its own.
-- Startup releases the lease and turns `RUNNING` rows back into `PENDING`; the
-  backend is a single instance. The lease is renewed before each sheet and is
-  taken over after 30 minutes without renewal.
+- A start never clears the lease. The lease is renewed before each sheet and is
+  taken over after 30 minutes without renewal; the run that takes it turns the
+  `RUNNING` rows a lost run left back into `PENDING`, without an attempt.
 
 ## Configuration
 
-| Property | Environment | Default |
-|---|---|---|
-| `itmowidgets.sheet-rules.enabled` | `SHEET_RULES_ENABLED` | `false` |
-| `itmowidgets.sheet-rules.socket-path` | `SHEET_ANALYZER_SOCKET` | empty; absolute path required when enabled |
-| `itmowidgets.sheet-rules.model` | `SHEET_ANALYZER_MODEL` | `claude-sonnet-5-5` (a label stored with rules; the analyzer picks the model) |
-| `itmowidgets.sheet-rules.daily-budget` | `SHEET_RULES_DAILY_BUDGET` | `0`; 1-10000 required when enabled |
-| `itmowidgets.sheet-rules.user-requests-per-hour` | `SHEET_RULES_USER_REQUESTS_PER_HOUR` | `5` |
-| `itmowidgets.sheet-rules.stale-after` | `SHEET_RULES_STALE_AFTER` | `1d` |
-| `itmowidgets.sheet-rules.max-attempts` | - | `3` |
-| `itmowidgets.sheet-rules.fingerprint-timeout`, `analyze-timeout` | - | `120s`, `480s` (above the analyzer's 420 s) |
+Read by `internal/platform/config`; a setting without an environment variable
+is a fixed value there.
 
-With `enabled = true` Backend does not start without an absolute socket path
-and a budget. The budget counts `analyze` calls only, per Moscow day; the
-per-user limit is in memory and counts only requests that queue an analysis.
-`SheetRulesConfig` holds no secret.
+| Setting | Environment | Default |
+|---|---|---|
+| switch | `SHEET_RULES_ENABLED` | `false` |
+| socket path | `SHEET_ANALYZER_SOCKET` | empty; absolute path required when enabled |
+| model label | `SHEET_ANALYZER_MODEL` | `claude-sonnet-5-5` (a label stored with rules; the analyzer picks the model) |
+| daily budget | `SHEET_RULES_DAILY_BUDGET` | `0`; 1-10000 required when enabled |
+| requests per user and hour | `SHEET_RULES_USER_REQUESTS_PER_HOUR` | `5` |
+| staleness | `SHEET_RULES_STALE_AFTER` | `1d` |
+| max attempts | - | `3` |
+| fingerprint and analyze timeouts | - | `120s`, `480s` (above the analyzer's 420 s) |
+
+With `SHEET_RULES_ENABLED=true` but no absolute socket path or no budget,
+Backend starts, logs `Sheet rules unavailable: <reason>` at WARN and the
+feature behaves as switched off. The budget counts `analyze` calls only, per
+Moscow day; the per-user limit is in memory and counts only requests that
+queue an analysis. The sheet rules configuration holds no secret.
 
 ## Deployment
 
@@ -136,13 +143,13 @@ analyzer.
 ## Logs
 
 Status codes, counters and durations only; never the sheet id, the rule or
-anything from the workbook:
+anything from the workbook. The messages and attributes of the JSON log lines:
 
 ```text
-Sheet analyzer op=fingerprint status=ok code=null durationMs=2140
-Sheet analyzer op=analyze status=rejected code=examples durationMs=61022
+Sheet analyzer  op=fingerprint status=ok code=null durationMs=2140
+Sheet analyzer  op=analyze status=rejected code=examples durationMs=61022
 Sheet analyzer rule rejected: route.kind
-Sheet rules run ready=1 confirmed=0 insufficient=0 failed=0 deferred=0 analyses=1 durationMs=64310
+Sheet rules run  ready=1 confirmed=0 insufficient=0 failed=0 deferred=0 analyses=1 durationMs=64310
 ```
 
 Check the state without selecting `rule`:
@@ -157,11 +164,9 @@ day; the next `POST` queues it with fresh attempts.
 
 ## Tests
 
-`SheetRuleServiceTest` covers eligibility errors, the run state machine,
-budget, staleness and the fingerprint check, the per-user limit, the lease and
-crash recovery on PostgreSQL with a fake analyzer; `SheetRuleShapeTest` the
-rule allowlist; `UnixSocketSheetAnalyzerClientTest` the framing, every status
-and timeout against an in-process unix socket server; `SheetRulesConfigTest`
-the configuration; `SheetRuleControllerSecurityTest` both routes, allowed and
-denied; `SubjectLinkServiceTest` the sharing checks; `V28SheetRulesTest` the
-schema.
+In `internal/feature/sheets`, `service_test.go` covers eligibility errors, the
+run state machine, budget, staleness and the fingerprint check, the per-user
+limit, the lease, its takeover and an invalid configuration on PostgreSQL
+with a fake analyzer; `shape_test.go` the rule allowlist; `analyzer_test.go`
+the framing, every status and timeout against an in-process unix socket
+server; `http_test.go` both routes, allowed and denied.

@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+- Backend runs as the Go program (`cmd/backend`, `internal/`) instead of the
+  Kotlin/Spring Boot application ([decision 0046](docs/decisions/0046-go-rewrite.md)).
+  Clients: nothing changes; the routes, JSON, status and error codes, FCM
+  payloads and the schema are the same, and every response now also carries
+  `X-Node`. New anonymous probes `GET /api/health` (200 on the active
+  instance) and `GET /api/ready` (200 while the process and its database
+  answer). Operators: `deliver.yml` runs `gofmt`, `go vet` and `go test` and
+  builds `deploy/go/Dockerfile` (the image name and tags stay, so
+  `platform deploy`, `history` and `rollback` work as before, back to a Kotlin
+  image included); `deploy/compose.yaml` takes the required `NODE_NAME`, a
+  60 s `stop_grace_period` and drops all capabilities; jobs run only on the
+  instance that holds the `job_leader` lease, and the start log is JSON with
+  one line per module. The server's stack files need the same edits before
+  the deploy, as listed in the [cut-over runbook](docs/ops/go-cutover.md),
+  which also has the checks and the rollback.
+- The Kotlin sources, the Gradle build, its CI job and the Kotlin image's
+  `deploy/Dockerfile` are removed: the Kotlin implementation is the tag
+  `v1.23.1`, its last release. The migrations moved to `migrations/` and the
+  golden fixtures to `contract/`, contents unchanged; consumers that read
+  `src/test/resources/contract` or the version line of `build.gradle.kts`
+  from a Backend commit need the new paths. `docs/openapi.json` and the
+  fixtures are no longer generated or recorded: they are checked-in files the
+  tests pin (route set, JSON of the wire types), edited by hand. The suites in
+  which released Core 1.2.0 and 1.7.0 decoded the fixtures went with Kotlin.
 - `V44__job_leader.sql` adds the `job_leader` row and the nullable
   `lease_holder` and `lease_expires_at` columns of the three job state tables
   for the Go rewrite ([database](docs/ops/database.md#tables)). Expand-only:

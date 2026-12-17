@@ -106,7 +106,7 @@ author, so write it for them; the notes of other decisions stay with moderators.
 ### Undo a decision
 
 A moderator may undo their own `APPROVE`, `REJECT`, `HIDE`, `RESTORE` or
-`DISMISS` for 10 minutes (`itmowidgets.moderation.revert-window`), an admin
+`DISMISS` for 10 minutes (a fixed value in `internal/platform/config`), an admin
 anybody's; the web admin shows "Отменить" on the decision while
 `revertibleUntil` is set. It is the latest decision of the case only; the
 target, the reports it dismissed and the case return exactly to what they were,

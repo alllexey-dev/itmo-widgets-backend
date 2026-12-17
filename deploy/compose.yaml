@@ -36,12 +36,17 @@ services:
     networks:
       - database
 
-  # Exactly one replica by design: schedulers take no distributed lock and the sport
-  # notification alternation phase lives in process memory. Do not scale this service.
+  # The Go image (deploy/go/Dockerfile). One replica: jobs run only in the instance that holds the
+  # leader lease in the database, so a second replica on the same database would only be a warm
+  # standby, and container_name allows one container anyway. Several hosts are future work
+  # (docs/go-rewrite/multi-node.md). The server pulls BACKEND_IMAGE; build is for local builds only.
+  # Nothing here is Go-only on purpose: `platform rollback` may start a Kotlin image (release
+  # v1.23.1 or older) with this file, so no compose healthcheck (the Go image brings its own),
+  # and no read-only root (the JVM writes to /tmp).
   backend:
     build:
-      context: .
-      dockerfile: Dockerfile
+      context: ..
+      dockerfile: deploy/go/Dockerfile
     image: ${BACKEND_IMAGE:?Set a deployment-specific backend image name}
     container_name: ${APP_CONTAINER_NAME:?Set the target application container name}
     restart: unless-stopped
@@ -52,6 +57,8 @@ services:
       DB_URL: jdbc:postgresql://database:5432/${POSTGRES_DB:?Set the PostgreSQL database name}
       DB_USER: ${DB_USER:?Set the non-superuser application role}
       DB_PASSWORD: ${DB_PASSWORD:?Set the application database password}
+      # The X-Node header and the holder of the leader lease; without it, the container id.
+      NODE_NAME: ${NODE_NAME:?Set the node name of this deployment, for example home-dev}
       FIREBASE_KEY_PATH: /run/secrets/firebase-service-account.json
       MY_ITMO_REFRESH_TOKEN: ${MY_ITMO_REFRESH_TOKEN:-}
       ISU_KEYCLOAK_IDENTITY: ${ISU_KEYCLOAK_IDENTITY:-}
@@ -81,6 +88,13 @@ services:
         read_only: true
         bind:
           create_host_path: false
+    cap_drop:
+      - ALL
+    security_opt:
+      - "no-new-privileges:true"
+    # SIGTERM starts the ordered shutdown of up to about 45 s (jobs, lease, request drain, the
+    # last counter flush); Docker's default of 10 s would cut it.
+    stop_grace_period: 60s
     expose:
       - "8080"
     networks:

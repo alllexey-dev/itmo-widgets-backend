@@ -49,8 +49,8 @@ request.
 | `web` | `web` | `user` | `user` (fixed) | none | never |
 | `app` | any later entry | its entry's | its entry's | its entry's | never |
 
-- `agent` needs only the switch `itmowidgets.connections.agent-enabled`, `mcp`
-  only `itmowidgets.connections.mcp-enabled`; both are on for every enrolled
+- `agent` needs only the switch `AGENT_ENABLED`, `mcp`
+  only `MCP_ENABLED`; both are on for every enrolled
   user. The web and `app` are always on; a suspended entry pairs nowhere.
 - Agents were a closed beta with a per-user admin grant until Backend
   `Unreleased`. The grant is still stored and its deprecated admin route and
@@ -58,7 +58,7 @@ request.
   later release removes the route, the field and the stored column; the audit
   actions stay for the rows already written.
 - At most 5 live connections per user and registry entry
-  (`maxPerUser` of the entry, else `itmowidgets.connections.max-per-client`).
+  (`maxPerUser` of the entry, else the fixed `Connections.MaxPerClient` of `internal/platform/config`).
 - With its kind off, a connection's every request except `DELETE
   /api/client/self` is 403 `permission_denied`; it works again when the kind is
   back. Nothing is revoked.
@@ -160,9 +160,9 @@ not, in registry order (then any the connection holds that the entry dropped).
 The `identity` grant's title and description in a preview come from the same
 place: «Имя и номер ИСУ» / «Ваши ФИО и номер ИСУ, один раз при подключении».
 Texts follow the request's `Accept-Language`
-(`messages/scopes_<lang>.properties`, `ScopeTexts`): `ru` has every text, `en`
+(`internal/feature/connections/texts.go`): `ru` has every text, `en`
 only those of `identity`; a missing language, any other one and any text `en`
-lacks are answered in Russian (`spring.web.locale=ru`). Clients use `id` only
+lacks are answered in Russian. Clients use `id` only
 to send a choice back.
 
 Phone-only routes take the app's ITMO.ID bearer alone: `/api/users/me/pair/**`,
@@ -170,8 +170,8 @@ Phone-only routes take the app's ITMO.ID bearer alone: `/api/users/me/pair/**`,
 `POST /api/users/me/connections/{id}/itmo-ended`,
 `POST /api/users/me/connections/{id}/itmo-closed`, `POST /api/sport/attempts/report`
 and widening scopes. Any other
-connection request is 403 `access_denied` before a controller runs
-(`ConnectionRoutePolicy`).
+connection request is 403 `access_denied` before a handler runs
+(`internal/feature/connections/policy.go`).
 
 ### The `client_session` rule
 
@@ -196,18 +196,18 @@ in `itmo-mcp`) has an unknown `sid` and is the user as before.
   credential.
 - A token is independent of ITMO: it keeps working while the client's ITMO
   session is closed and dies only on revoke. A web connection ends after 30
-  days without a request (`itmowidgets.connections.web-idle`); agent and MCP
+  days without a request (`WEB_CONNECTION_IDLE`); agent and MCP
   tokens have no idle limit. Revocation is immediate.
 
 ### Fresh approval for admin routes
 
 `/api/admin/**` and `/api/moderation/**` take a web connection only within 7
 days of its last phone approval (`approvedAt`,
-`itmowidgets.connections.admin-max-age`), else 401 `reauth_required` before any
-service runs. The web then creates a `RENEW` challenge
+`WEB_ADMIN_MAX_AGE`), else 401 `reauth_required` before any
+handler runs. The web then creates a `RENEW` challenge
 (`POST /api/client/pair/renew`), the phone approves it, and `approvedAt` moves.
 `DELETE /api/users/me` from the web takes an approval within 10 minutes, the
-same way (`itmowidgets.account.recent-auth`).
+same way (`ACCOUNT_RECENT_AUTH`).
 
 ### Answers a client must handle
 
@@ -378,7 +378,7 @@ header {"alg": "EdDSA", "kid": "<kid>", "typ": "JWT"}
 claims {"iss": clientId, "sub": clientId, "aud": "<audience>", "jti": "<1-128 characters>", "iat": <s>, "exp": <s>}
 ```
 
-- `<audience>` is `itmowidgets.connections.audience`
+- `<audience>` is `Connections.Audience`, a fixed value in `internal/platform/config`
   (`https://widgets.alllexey.dev`, the dev server too: keys and `jti` are per
   database anyway).
 - It holds when `alg` is `EdDSA`, `kid` is a key of that entry and the Ed25519
@@ -413,10 +413,8 @@ claims {"iss": "<audience>", "aud": clientId, "sub": "<isu>", "isu": <int>, "nam
 - The client checks it against `GET /api/pair/jwks` (anonymous, any credential
   ignored, `Cache-Control: public, max-age=3600`), the bare JWKS:
   `{"keys": [{"kty": "OKP", "crv": "Ed25519", "x": "<base64url>", "kid": "<key id>", "use": "sig", "alg": "EdDSA"}]}`.
-- The key is `itmowidgets.connections.identity.private-key`
-  (`CONNECTIONS_IDENTITY_KEY`, base64 of a PKCS#8 Ed25519 private key) with
-  `itmowidgets.connections.identity.key-id` (`CONNECTIONS_IDENTITY_KEY_ID`,
-  default `identity-1`). Without a key identity is unavailable: the JWKS is
+- The key is `CONNECTIONS_IDENTITY_KEY` (base64 of a PKCS#8 Ed25519 private
+  key) with `CONNECTIONS_IDENTITY_KEY_ID` (default `identity-1`). Without a key identity is unavailable: the JWKS is
   `{"keys": []}`, a create or renewal asking for `identity` is 409
   `identity_unavailable`, and nothing else changes (the registry may still list
   it). A key that is set but malformed stops the start.
@@ -559,7 +557,7 @@ ClientEvent {seq: long, id: string, type: string, occurredAt: instant, expiresAt
   most the newest 1000 per user; ack is the next poll's `after`.
 - Every poll is a heartbeat: the time (at most once a minute) and `itmo` (at
   once when it changes). An agent is **live** for a scope while it has the
-  scope and polled within `itmowidgets.connections.liveness` (3 min); live for
+  scope and polled within the liveness window (3 min, fixed in `internal/platform/config`); live for
   `sport` additionally needs the last `itmo=ok` and the beta on. MCP servers
   and the web are never live.
 
@@ -594,20 +592,25 @@ notified entry, Backend pushes to the owner's devices after commit:
 
 ## Settings
 
-| Property | Default | Meaning |
+Read by `internal/platform/config`; a setting without an environment variable
+is a fixed value there.
+
+| Environment variable | Default | Meaning |
 |---|---|---|
-| `itmowidgets.connections.agent-enabled` (`AGENT_ENABLED`) | `true` | agents for every enrolled user; off answers agents 403 `permission_denied` and routes every attempt to devices |
-| `itmowidgets.connections.mcp-enabled` (`MCP_ENABLED`) | `true` | MCP servers for every enrolled user |
-| `itmowidgets.connections.liveness` | `3m` | an agent is live while it polled within this; more than a minute |
-| `itmowidgets.connections.max-per-client` | `5` | live connections per user and registry entry without its own `maxPerUser` |
-| `itmowidgets.connections.web-idle` (`WEB_CONNECTION_IDLE`) | `30d` | a web connection unused this long ends |
-| `itmowidgets.connections.admin-max-age` (`WEB_ADMIN_MAX_AGE`) | `7d` | the approval age up to which admin and moderation routes take a web connection |
-| `itmowidgets.connections.audience` | `https://widgets.alllexey.dev` | Backend's name: `aud` of client assertions, `iss` of identity tokens |
-| `itmowidgets.connections.identity.private-key` (`CONNECTIONS_IDENTITY_KEY`) | empty | base64 of the PKCS#8 Ed25519 key identity tokens are signed with; empty: identity unavailable |
-| `itmowidgets.connections.identity.key-id` (`CONNECTIONS_IDENTITY_KEY_ID`) | `identity-1` | its `kid`; a new key gets a new one |
+| `AGENT_ENABLED` | `true` | agents for every enrolled user; off answers agents 403 `permission_denied` and routes every attempt to devices |
+| `MCP_ENABLED` | `true` | MCP servers for every enrolled user |
+| - (liveness) | `3m` | an agent is live while it polled within this; more than a minute |
+| - (max per client) | `5` | live connections per user and registry entry without its own `maxPerUser` |
+| `WEB_CONNECTION_IDLE` | `30d` | a web connection unused this long ends |
+| `WEB_ADMIN_MAX_AGE` | `7d` | the approval age up to which admin and moderation routes take a web connection |
+| - (audience) | `https://widgets.alllexey.dev` | Backend's name: `aud` of client assertions, `iss` of identity tokens |
+| `CONNECTIONS_IDENTITY_KEY` | empty | base64 of the PKCS#8 Ed25519 key identity tokens are signed with; empty: identity unavailable |
+| `CONNECTIONS_IDENTITY_KEY_ID` | `identity-1` | its `kid`; a new key gets a new one |
 
 Several instances: appends and the sequence are safe (row lock), retention is
-idempotent. Wake-ups and rate limits are in memory per instance; the registry
+idempotent. Wake-ups and rate limits are in memory per instance, and a
+waiting poll also rechecks the user's sequence every 5 seconds, so an event
+appended by another instance arrives at most that much later; the registry
 cache reloads every minute, at once on the instance that wrote it.
 
 ## Storage and privacy

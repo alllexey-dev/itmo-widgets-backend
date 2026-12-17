@@ -12,7 +12,7 @@
 
 <p align="center">
   <a href="https://github.com/alllexey-dev/itmo-widgets-backend/releases"><img src="https://img.shields.io/github/v/release/alllexey-dev/itmo-widgets-backend?style=flat-square&color=blue" alt="Release" /></a>
-  <img src="https://img.shields.io/badge/Java-21-orange?style=flat-square&logo=openjdk&logoColor=white" alt="Java 21" />
+  <img src="https://img.shields.io/badge/Go-1.26-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go 1.26" />
   <img src="https://img.shields.io/badge/PostgreSQL-17-4169E1?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL 17" />
 </p>
 
@@ -79,10 +79,10 @@
 
 ### Запуск
 
-Нужны JDK 21 и Docker: тесты поднимают одноразовый PostgreSQL через Testcontainers.
+Нужны Go (версия из `go.mod`) и Docker: тесты поднимают одноразовый PostgreSQL через testcontainers-go.
 
 ```bash
-./gradlew build      # сборка, все тесты и ktlint
+go vet ./... && go test ./...      # проверки и все тесты
 ```
 
 Локальный сервер на `http://localhost:8080`:
@@ -91,7 +91,7 @@
 cp deploy/.env.example deploy/.env   # задайте POSTGRES_ADMIN_PASSWORD и DB_PASSWORD
 docker compose --env-file deploy/.env -p itmowidgets-local -f deploy/compose.local.yaml up -d --wait
 DB_URL=jdbc:postgresql://localhost:55432/itmowidgets DB_USER=itmowidgets \
-DB_PASSWORD="$(sed -n 's/^DB_PASSWORD=//p' deploy/.env)" ./gradlew bootRun
+DB_PASSWORD="$(sed -n 's/^DB_PASSWORD=//p' deploy/.env)" go run ./cmd/backend
 ```
 
 Настройка под colima, остальные переменные окружения и отдельные наборы тестов описаны в
@@ -99,8 +99,10 @@ DB_PASSWORD="$(sed -n 's/^DB_PASSWORD=//p' deploy/.env)" ./gradlew bootRun
 
 ### Как устроено
 
-Kotlin, Spring Boot, Spring Security, Spring Data JPA, PostgreSQL 17, Flyway, Firebase Admin, Java 21.
-Сервер работает ровно в одном экземпляре: планировщики не берут распределённую блокировку.
+Go, стандартный `net/http`, PostgreSQL 17 через pgx, Firebase Admin SDK. Фоновые задачи выполняет
+только экземпляр, который держит lease в базе, поэтому второй экземпляр на той же базе остаётся резервным.
+Сервер переписан с Kotlin и Spring Boot без изменений API; последняя версия на Kotlin - релиз `v1.23.1`
+([Go rewrite](docs/go-rewrite/README.md)).
 
 Типы API принадлежат серверу: контракты лежат в [docs/contracts](docs/contracts), а
 [правило совместимости](docs/contracts/compatibility.md) описывает, что можно менять, пока у
