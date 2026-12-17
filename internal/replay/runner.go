@@ -137,7 +137,7 @@ func (r *Runner) Run(ctx context.Context) error {
 }
 
 func (r *Runner) runScenario(sc Scenario) {
-	s := &S{r: r, name: sc.Name}
+	s := &S{r: r, name: sc.Name, jobs: r.fakeSeq}
 	for _, side := range Sides {
 		s.vars[side] = map[string]string{}
 	}
