@@ -72,8 +72,11 @@ func sportEnsureCatalog(s *replay.S) {
 		// Kotlin wrote a FAILED AUTH update log before the credential existed and Go did not (platform.md "Sport
 		// catalog without a My ITMO credential"): the logs from here on get the same ids on both sides.
 		s.SeedSQL(`SELECT setval('sport_update_logs_id_seq', 1000)`)
+		// Both run the dictionaries (J1) and the lessons (J2) at startup, Go once its lease term starts: a restart
+		// loads the catalog at once instead of at the next tenth minute.
+		s.RestartBackends()
 	}
-	// J2 runs at every tenth minute, J3 every minute: both done within eleven minutes.
+	// Else J2 runs at every tenth minute, J3 every minute: both done within eleven minutes.
 	s.WaitFor("the sport catalog on both sides", 11*time.Minute+30*time.Second, func() bool { return sportBoth(s, "1", ready) })
 	s.WaitFor("the places of the catalog on both sides", 2*time.Minute, func() bool {
 		return sportBoth(s, "1", "SELECT count(*) FROM sport_lessons WHERE places_limit IS NOT NULL AND id = $1", fake.SportLessonSwim)

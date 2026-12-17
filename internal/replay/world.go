@@ -1,22 +1,16 @@
 package replay
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
-	"net/http"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
-
-	"github.com/alllexey-dev/itmo-widgets-backend/internal/replay/fake"
 )
 
-// The world around the backends, next to SeedSQL: reading one side's database (the effect of a job), canned answers
-// of an outside system for one scenario, and waiting for a background job whose schedule both sides share. None of
-// it is a compared step; what it changes is compared by the next steps and by the database comparison at the end.
+// The world around the backends, next to SeedSQL and Stub: reading one side's database (the effect of a job) and
+// waiting for a background job whose schedule both sides share. Neither is a compared step.
 
 // Query is the rows of a query on one side's database, each row its columns as text joined by "|"; a failure is a
 // scenario failure and answers nil.
@@ -60,35 +54,6 @@ func (s *S) withDB(side Side, f func(ctx context.Context, conn *pgx.Conn) error)
 	}
 	defer func() { _ = conn.Close(ctx) }()
 	return f(ctx, conn)
-}
-
-// Stub adds a canned answer of the fake for both sides (unless st.Side names one) until ClearStubs; the newest
-// matching stub answers.
-func (s *S) Stub(st fake.Stub) {
-	b, err := json.Marshal(st)
-	if err != nil {
-		panic(err)
-	}
-	resp, err := s.r.client.Post(s.r.fake+"/_stand/stubs", "application/json", bytes.NewReader(b))
-	if err != nil {
-		s.failf("stub %s: %v", st.Path, err)
-		return
-	}
-	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusNoContent {
-		s.failf("stub %s: the fake answered %d", st.Path, resp.StatusCode)
-	}
-}
-
-// ClearStubs removes every stub of the fake.
-func (s *S) ClearStubs() {
-	req, _ := http.NewRequest(http.MethodDelete, s.r.fake+"/_stand/stubs", nil)
-	resp, err := s.r.client.Do(req)
-	if err != nil {
-		s.failf("clear stubs: %v", err)
-		return
-	}
-	_ = resp.Body.Close()
 }
 
 // WaitFor polls cond every two seconds until it holds or timeout passes; not holding is a scenario failure named
