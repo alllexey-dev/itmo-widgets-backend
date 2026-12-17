@@ -15,7 +15,8 @@
 //   - keys match case-sensitively, a duplicate key takes the last value, unknown keys and content after the value
 //     are ignored ([UnmarshalStrict] rejects unknown keys, for fixture tests);
 //   - null is accepted only by a pointer, an interface or a numeric or boolean kind (which reads as zero, not as
-//     the default); null for anything else fails, as Kotlin non-null references do;
+//     the default); null for anything else fails, as Kotlin non-null references do, and so does a null element of
+//     a list of such kinds (Kotlin failed on it with a 500);
 //   - an absent key keeps what [Defaulter.SetDefaults] put there, or the zero value; `jsonx:"required"` makes an
 //     absent key fail (a Kotlin non-null reference parameter without a default);
 //   - a string kind whose type implements [Enum] accepts only its listed values; ordinals are not accepted;

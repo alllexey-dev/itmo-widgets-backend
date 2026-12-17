@@ -25,6 +25,21 @@ func TestReviewsRequests(t *testing.T) {
 	}
 }
 
+func TestReviewFlowIDsReadANullElementAsZero(t *testing.T) {
+	var request wire.SaveTeacherReviewRequest
+	if err := jsonx.Unmarshal([]byte(`{"text":"t","flowIds":[5,null,"7"]}`), &request); err != nil {
+		t.Fatal(err)
+	}
+	if len(request.FlowIDs) != 3 || request.FlowIDs[0] != 5 || request.FlowIDs[1] != 0 || request.FlowIDs[2] != 7 {
+		t.Errorf("flowIds %v", request.FlowIDs)
+	}
+	for _, body := range []string{`{"text":"t","flowIds":null}`, `{"text":"t","flowIds":"5"}`, `{"text":"t","flowIds":[true]}`} {
+		if err := jsonx.Unmarshal([]byte(body), &request); err == nil {
+			t.Errorf("%s: read", body)
+		}
+	}
+}
+
 func TestSaveTeacherReviewRequestDefaultsAndStrictBoolean(t *testing.T) {
 	var request wire.SaveTeacherReviewRequest
 	if err := jsonx.Unmarshal([]byte(`{"text":"t"}`), &request); err != nil {

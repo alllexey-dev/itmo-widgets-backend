@@ -1,6 +1,10 @@
 package wire
 
 import (
+	"bytes"
+	"encoding/json"
+	"strconv"
+
 	"github.com/google/uuid"
 
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/jsonx"
@@ -225,7 +229,30 @@ type SaveTeacherReviewRequest struct {
 	SubjectTitle *string          `json:"subjectTitle"`
 	Text         string           `json:"text" jsonx:"required"`
 	Anonymous    jsonx.StrictBool `json:"anonymous"`
-	FlowIDs      []int64          `json:"flowIds"`
+	FlowIDs      ReviewFlowIDs    `json:"flowIds"`
+}
+
+// ReviewFlowIDs reads a null element as 0, which the service refuses as "Invalid flows" (400
+// invalid_request_data): Kotlin checks the nulls Jackson leaves in its List<Long> on purpose. jsonx refuses a null
+// element of other number lists as an unreadable body.
+type ReviewFlowIDs []int64
+
+func (f *ReviewFlowIDs) UnmarshalJSON(b []byte) error {
+	var items []json.RawMessage
+	if err := jsonx.Unmarshal(b, &items); err != nil {
+		return err
+	}
+	out := make(ReviewFlowIDs, len(items))
+	for i, item := range items {
+		if bytes.Equal(bytes.TrimSpace(item), []byte("null")) {
+			continue
+		}
+		if err := jsonx.Unmarshal(item, &out[i]); err != nil {
+			return &jsonx.Error{Path: "[" + strconv.Itoa(i) + "]", Msg: "invalid flow id", Err: err}
+		}
+	}
+	*f = out
+	return nil
 }
 
 func (r *SaveTeacherReviewRequest) SetDefaults() { r.Anonymous = true }
