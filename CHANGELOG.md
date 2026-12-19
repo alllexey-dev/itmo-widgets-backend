@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Sport: check places every three seconds after a pass, backing off to one
+  minute on upstream errors. Serve both queues on each pass and offer as
+  many free-queue attempts as there are places (ITMO.Widgets#792).
+
 - Backend runs as the Go program (`cmd/backend`, `internal/`) instead of the
   Kotlin/Spring Boot application ([decision 0046](docs/decisions/0046-go-rewrite.md)).
   Clients: nothing changes; the routes, JSON, status and error codes, FCM

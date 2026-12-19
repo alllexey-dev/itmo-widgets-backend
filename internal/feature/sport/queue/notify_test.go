@@ -278,7 +278,7 @@ func TestRetryDoesNotDeliverACandidateTheFreshCheckRejects(t *testing.T) {
 	h := newHarness(t)
 	target := h.lesson(lessonOpt{})
 	c := h.boundEntries(1, target)[0]
-	found := must(h.s.st.boundCandidates(h.ctx(), target))
+	found := must(h.s.st.boundCandidates(h.ctx(), []int64{target}))[target]
 	if len(found) != 1 {
 		t.Fatalf("candidates %v", found)
 	}
@@ -319,31 +319,35 @@ func (h *harness) freeEntries(n int, target int64) []candidate {
 	return out
 }
 
-func TestOnlyOneFreeReservationPerLessonAndTick(t *testing.T) {
+func TestFreeReservationsFollowAvailablePlacesAndFIFO(t *testing.T) {
 	h := newHarness(t)
-	target := h.lesson(lessonOpt{})
-	cs := h.freeEntries(2, target)
+	first := h.lesson(lessonOpt{})
+	second := h.lesson(lessonOpt{})
+	cs := h.freeEntries(3, first)
+	other := h.freeEntries(1, second)[0]
 
-	if err := h.s.notifyFree(h.ctx(), map[int64]ports.MyItmoSportSignLimit{target: placesAvailable(20)}); err != nil {
+	if err := h.m.Runs().NotifyFreeQueue(h.ctx(), map[int64]ports.MyItmoSportSignLimit{
+		first: placesAvailable(2), second: placesAvailable(1),
+	}); err != nil {
 		t.Fatal(err)
 	}
-	h.assertPushed(freeAttemptKey(cs[0], 1))
-	if h.attempts(freeTable, cs[1]) != 0 {
-		t.Fatal("second entry reserved")
+	h.assertPushed(freeAttemptKey(cs[0], 1), freeAttemptKey(cs[1], 1), freeAttemptKey(other, 1))
+	if h.attempts(freeTable, cs[2]) != 0 {
+		t.Fatal("reserved more attempts than places")
 	}
 }
 
-func TestFailedFreeDeliveryStillConsumesTheTicksOneReservation(t *testing.T) {
+func TestFailedFreeDeliveryStillConsumesAPlace(t *testing.T) {
 	h := newHarness(t)
 	target := h.lesson(lessonOpt{})
-	cs := h.freeEntries(2, target)
+	cs := h.freeEntries(3, target)
 	h.push.err = errors.New("synthetic transport failure")
 
-	if err := h.s.notifyFree(h.ctx(), map[int64]ports.MyItmoSportSignLimit{target: placesAvailable(20)}); err != nil {
+	if err := h.s.notifyFree(h.ctx(), map[int64]ports.MyItmoSportSignLimit{target: placesAvailable(2)}); err != nil {
 		t.Fatal(err)
 	}
-	h.assertPushed(freeAttemptKey(cs[0], 1))
-	if h.attempts(freeTable, cs[0]) != 1 || h.attempts(freeTable, cs[1]) != 0 {
+	h.assertPushed(freeAttemptKey(cs[0], 1), freeAttemptKey(cs[1], 1))
+	if h.attempts(freeTable, cs[0]) != 1 || h.attempts(freeTable, cs[1]) != 1 || h.attempts(freeTable, cs[2]) != 0 {
 		t.Fatal("attempts")
 	}
 }

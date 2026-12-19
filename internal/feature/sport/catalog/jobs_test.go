@@ -57,7 +57,7 @@ func TestJobSchedules(t *testing.T) {
 	}{
 		JobDictionaries: {cron: "0 0 * * * *"},
 		JobLessons:      {cron: "0 */10 * * * *", group: jobGroup},
-		JobLimits:       {cron: "30 * * * * *", group: jobGroup},
+		JobLimits:       {every: 3 * time.Second, group: jobGroup},
 		JobLogRetention: {cron: "0 15 4 * * *"},
 		JobStartup:      {every: startupPoll, group: jobGroup},
 	}
@@ -348,9 +348,7 @@ func TestFiltersFailureKeepsTheSlots(t *testing.T) {
 	}
 }
 
-// The limits pass reconciles every time and alternates the queues by the minute of its tick, only after a valid
-// answer; the places limits are stored on change only.
-func TestLimitsAlternateByTickMinute(t *testing.T) {
+func TestLimitsServeBothQueuesAndReconcileOnceAMinute(t *testing.T) {
 	h := newHarness(t)
 	h.refs(refs)
 	h.apply(apiLesson(101, h.clock.Now().Add(3*time.Hour), refs))
@@ -369,14 +367,17 @@ func TestLimitsAlternateByTickMinute(t *testing.T) {
 		t.Fatalf("passes after a failure: %q", h.runs.called())
 	}
 	fail = false
+	h.clock.Advance(3 * time.Second)
 	h.run(h.s.processLimits)
-	h.clock.Set(time.Date(2026, 9, 9, 0, 31, 30, 0, clock.Moscow))
+	h.clock.Advance(3 * time.Second)
+	h.run(h.s.processLimits)
+	h.clock.Advance(57 * time.Second)
 	h.run(h.s.processLimits)
 
-	want := []string{
-		"reconcile map[101:0 102:3]", "free map[101:{20 0} 102:{-1 3}]",
-		"reconcile map[101:0 102:3]", "auto map[101:{20 0} 102:{-1 3}]",
-	}
+	const auto = "auto map[101:{20 0} 102:{-1 3}]"
+	const free = "free map[101:{20 0} 102:{-1 3}]"
+	const reconcile = "reconcile map[101:0 102:3]"
+	want := []string{reconcile, auto, free, auto, free, reconcile, auto, free}
 	if got := h.runs.called(); !slices.Equal(got, want) {
 		t.Fatalf("passes %q", got)
 	}
@@ -498,11 +499,48 @@ func TestCancelledRefreshRecordsNothing(t *testing.T) {
 	}
 }
 
-func TestAutoPhase(t *testing.T) {
-	for minute, auto := range map[int]bool{0: false, 1: true, 30: false, 59: true} {
-		if got := autoPhase(time.Date(2026, 9, 9, 10, minute, 30, 0, clock.Moscow)); got != auto {
-			t.Errorf("minute %d: %v", minute, got)
+func TestLimitsBackOffAfterFailuresAndResetOnSuccess(t *testing.T) {
+	h := newHarness(t)
+	fail := true
+	h.myItmo.limits = func() (ports.MyItmoResult[map[int64]ports.MyItmoSportSignLimit], error) {
+		if fail {
+			return failure[map[int64]ports.MyItmoSportSignLimit](wire.MyItmoFailureKindAuth, ports.MyItmoFailureCredentialRefresh)
 		}
+		return ports.MyItmoResult[map[int64]ports.MyItmoSportSignLimit]{}, nil
+	}
+	for i, seconds := range []int{3, 6, 12, 24, 48, 60, 60} {
+		h.run(h.s.processLimits)
+		h.clock.Advance(time.Duration(seconds)*time.Second - time.Millisecond)
+		h.run(h.s.processLimits)
+		if got := h.myItmo.called(); len(got) != i+1 || len(h.auth.calls) != i+1 || h.auth.calls[i] != "AUTH sport" {
+			t.Fatalf("after %d failures: calls %q auth %q", i+1, got, h.auth.calls)
+		}
+		h.clock.Advance(time.Millisecond)
+	}
+	if len(h.runs.called()) != 0 {
+		t.Fatalf("passes on failure: %q", h.runs.called())
+	}
+	fail = false
+	h.run(h.s.processLimits)
+	fail = true
+	h.clock.Advance(3 * time.Second)
+	h.run(h.s.processLimits)
+	h.clock.Advance(3 * time.Second)
+	h.run(h.s.processLimits)
+	if got := h.myItmo.called(); len(got) != 10 {
+		t.Fatalf("backoff did not reset: %q", got)
+	}
+	h.assertSafe()
+}
+
+func TestLimitsStopBetweenQueuesOnLeaseLoss(t *testing.T) {
+	h := newHarness(t)
+	h.lease.loseAfter = 3
+	if err := h.s.processLimits(h.ctx()); !errors.Is(err, errLeaseLost) {
+		t.Fatalf("err %v", err)
+	}
+	if got := h.runs.called(); !slices.Equal(got, []string{"reconcile map[]", "auto map[]"}) {
+		t.Fatalf("passes %q", got)
 	}
 }
 
@@ -580,7 +618,7 @@ func TestPlacesLimitsFailureKeepsThePass(t *testing.T) {
 		return ports.MyItmoResult[map[int64]ports.MyItmoSportSignLimit]{Value: map[int64]ports.MyItmoSportSignLimit{1: {Limit: 3, Available: 1}}}, nil
 	}
 	h.run(h.s.processLimits)
-	if len(h.logs.containing("ERROR Sport places limits failed")) != 1 || len(h.runs.called()) != 2 {
+	if len(h.logs.containing("ERROR Sport places limits failed")) != 1 || len(h.runs.called()) != 3 {
 		t.Fatalf("logs %q passes %q", h.logs.lines(), h.runs.called())
 	}
 }

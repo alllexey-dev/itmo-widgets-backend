@@ -41,6 +41,7 @@ const (
 	jobGroup = "sport.catalog"
 	// startupPoll is how often the startup job looks for a new lease term.
 	startupPoll = 10 * time.Second
+	limitsPoll  = 3 * time.Second
 	// scheduleDays is the window of the lesson refresh, from today in Moscow.
 	scheduleDays = 21
 	// maxRetentionBatches bounds one retention run.
@@ -54,7 +55,7 @@ func (s *service) jobs() []sched.Job {
 	return []sched.Job{
 		{Name: JobDictionaries, Cron: "0 0 * * * *", Run: s.refreshDictionaries},
 		{Name: JobLessons, Cron: "0 */10 * * * *", Group: jobGroup, Run: s.refreshLessons},
-		{Name: JobLimits, Cron: "30 * * * * *", Group: jobGroup, Run: s.processLimits},
+		{Name: JobLimits, Every: limitsPoll, InitialDelay: limitsPoll, Group: jobGroup, Run: s.processLimits},
 		{Name: JobLogRetention, Cron: "0 15 4 * * *", Run: s.cleanupUpdateLogs},
 		{Name: JobStartup, Every: startupPoll, Group: jobGroup, Run: s.startup},
 	}
@@ -305,6 +306,10 @@ func (s *service) recordRefreshFailure(ctx context.Context, err error, started t
 	if logErr := s.recordFailure(ctx, elapsedMillis(started), received, category); logErr != nil {
 		s.log.Error(fmt.Sprintf("Sport failure log unavailable category=%s: %s", category, apierr.Describe(logErr)))
 	}
+	s.recordAuthFailure(ctx, category)
+}
+
+func (s *service) recordAuthFailure(ctx context.Context, category wire.SportUpdateErrorCategory) {
 	if category == wire.SportUpdateErrorCategoryAuth {
 		if credErr := s.authFailures.RecordAuthFailure(ctx, "sport"); credErr != nil {
 			s.log.Error("Sport credential status unavailable: " + apierr.Describe(credErr))
@@ -312,55 +317,77 @@ func (s *service) recordRefreshFailure(ctx context.Context, err error, started t
 	}
 }
 
-// autoPhase tells whether the limits pass of the tick at t serves the auto queue (odd minutes) rather than the free
-// queue (even minutes). Kotlin flipped a per-process flag after each successful pass; the tick's minute keeps the
-// alternation across instances and failovers.
-func autoPhase(t time.Time) bool { return t.In(clock.Moscow).Minute()%2 == 1 }
+// limitsState is local to the leader and used only by J3, which never overlaps itself. A new process
+// can poll and reconcile immediately: committed attempt budgets live in PostgreSQL.
+type limitsState struct {
+	backoff     time.Duration
+	retryAt     time.Time
+	reconcileAt time.Time
+}
 
-// processLimits is J3: the free places of every lesson; the places limits are stored (a failure there is logged and
-// the pass goes on), the forecasts reconciled with the available places, then the auto or the free queue notified.
+// processLimits is J3. A failed upstream read delays the next read, never a successful one whose
+// downstream work failed. The scheduler counts the normal delay from the end of the job.
 func (s *service) processLimits(ctx context.Context) error {
-	tick := s.clock.Now()
-	err := func() error {
-		if ok, err := s.configured(ctx); err != nil || !ok {
-			return err
-		}
-		if err := s.mayAct(ctx); err != nil {
-			return err
-		}
-		limits, err := orFail(s.myItmo.SportSignLimits(ctx))
-		if err != nil {
-			return err
-		}
-		if err := s.recordPlaces(ctx, limits); err != nil {
-			if stopped(ctx, err) {
-				return err
-			}
-			s.safely("places limits", err)
-		}
-		available := make(map[int64]int64, len(limits))
-		for id, l := range limits {
-			available[id] = int64(l.Available)
-		}
-		if err := s.mayAct(ctx); err != nil {
-			return err
-		}
-		if err := s.runs.ReconcileForecasts(ctx, available); err != nil {
-			return err
-		}
-		if err := s.mayAct(ctx); err != nil {
-			return err
-		}
-		if autoPhase(tick) {
-			return s.runs.NotifyAutoQueue(ctx, limits)
-		}
-		return s.runs.NotifyFreeQueue(ctx, limits)
-	}()
-	if err != nil && stopped(ctx, err) {
+	if s.clock.Now().Before(s.limits.retryAt) {
+		return nil
+	}
+	err := s.pollLimits(ctx)
+	if stopped(ctx, err) {
 		return err
 	}
 	s.safely("limits", err)
 	return nil
+}
+
+func (s *service) pollLimits(ctx context.Context) error {
+	if ok, err := s.configured(ctx); err != nil || !ok {
+		return err
+	}
+	if err := s.mayAct(ctx); err != nil {
+		return err
+	}
+	limits, err := orFail(s.myItmo.SportSignLimits(ctx))
+	if err != nil {
+		if stopped(ctx, err) {
+			return err
+		}
+		s.limits.backoff = min(time.Minute, max(limitsPoll, 2*s.limits.backoff))
+		s.limits.retryAt = s.clock.Now().Add(s.limits.backoff)
+		s.recordAuthFailure(ctx, failureCategory(err))
+		return err
+	}
+	s.limits.backoff = 0
+	s.limits.retryAt = time.Time{}
+	if err := s.recordPlaces(ctx, limits); err != nil {
+		if stopped(ctx, err) {
+			return err
+		}
+		s.safely("places limits", err)
+	}
+
+	if now := s.clock.Now(); !now.Before(s.limits.reconcileAt) {
+		if err := s.mayAct(ctx); err != nil {
+			return err
+		}
+		s.limits.reconcileAt = now.Add(time.Minute)
+		available := make(map[int64]int64, len(limits))
+		for id, l := range limits {
+			available[id] = int64(l.Available)
+		}
+		if err := s.runs.ReconcileForecasts(ctx, available); err != nil {
+			return err
+		}
+	}
+	if err := s.mayAct(ctx); err != nil {
+		return err
+	}
+	if err := s.runs.NotifyAutoQueue(ctx, limits); err != nil {
+		return err
+	}
+	if err := s.mayAct(ctx); err != nil {
+		return err
+	}
+	return s.runs.NotifyFreeQueue(ctx, limits)
 }
 
 // recordPlaces stores the places limits in a fenced transaction of its own.

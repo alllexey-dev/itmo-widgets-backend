@@ -284,7 +284,7 @@ func TestFreeCancellationAfterDiscoveryCannotBeOverwrittenByReservation(t *testi
 	h.registerDevice(user, "ANDROID", true)
 	target := h.lesson(lessonOpt{})
 	entry := h.free(user, target, entryOpt{})
-	found := must(h.s.st.freeCandidates(h.ctx(), target))
+	found := must(h.s.st.freeCandidates(h.ctx(), []int64{target}))[target]
 	if len(found) != 1 || found[0] != entry {
 		t.Fatalf("candidates %v", found)
 	}

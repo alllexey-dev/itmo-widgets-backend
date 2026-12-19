@@ -171,7 +171,7 @@ budgets are deliberately different:
 |---|---|
 | Unresolved forecasts | Reserve at most `max(available - 1, 0)` auto attempts; transfer remaining eligible forecasts to free queues. |
 | Already-bound auto entries | Reserve at most `available` eligible attempts. |
-| Free queue | Reserve at most one eligible attempt when `available > 0`. |
+| Free queue | Reserve at most `available` eligible attempts in FIFO order. |
 
 Ineligible/debounced candidates do not spend an opportunity, and neither does an
 owner with no registered device a push can reach and no
@@ -266,10 +266,13 @@ Preparation checks deadlines itself; correctness does not depend on hourly
 cleanup already having run.
 
 Catalog lessons refresh every ten minutes; dictionaries and expiry run hourly.
-Limits are checked every minute at second 30: each pass first revisits
-unresolved forecasts, then notifies the bound-auto queue on odd Moscow minutes
-and the free queue on even ones. Debounce,
-eligibility, failures, and available capacity may postpone any individual attempt.
+The leader polls limits three seconds after the previous run ends. An upstream
+failure delays the next request by 3, 6, 12, 24, 48, then 60 seconds until a
+successful read resets the delay. The limits and catalog jobs cannot overlap.
+The first successful read and at most one per minute thereafter revisit
+unresolved forecasts. Each successful pass serves the bound-auto queue, then
+the free queue, from the same answer. The budgets above are per queue, not a
+guarantee that the place will still be free when a device tries to book it.
 
 ## Sections
 
@@ -317,7 +320,7 @@ never books or notifies by itself.
 - **Cap.** A slot admits `ceil(places x SPORT_SECTION_CAP_SHARE)`
   subscribers, at least one when the lesson has places
   (default `0.5`), where places is the lesson's total
-  `limit` from the minute limits pass (`sport_lessons.places_limit`). Section
+  `limit` from the limits pass (`sport_lessons.places_limit`). Section
   subscribers are queued weeks before anyone else, so half the places stay for
   students who book or queue one date at a time. A full slot refuses new
   subscribers (`409`, `full = true`); there is no waitlist, a refused user can
@@ -440,9 +443,9 @@ Two consequences are load bearing rather than incidental:
   ITMO call, push or agent event, and fences the transactions it acts on, so a
   second process never reserves or delivers an attempt for the same entry.
   Per-owner row locks keep each individual transition correct.
-- The minute limits pass picks bound-auto or free notifications by the tick's
-  Moscow minute (odd: auto, even: free), not by a flag in memory, so the
-  cadence survives a restart or a change of the active process.
+- The polling backoff and the time of the next forecast pass are local to
+  the process. A new leader can check both queues immediately. Attempts and
+  their timestamps survive a restart or failover in PostgreSQL.
 
 A single host stays the default: `deploy/compose.yaml` runs one backend
 container, which always holds the lease.

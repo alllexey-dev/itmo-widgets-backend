@@ -35,7 +35,7 @@ func (h *harness) assertAuto(c candidate, status wire.QueueEntryStatus, real *in
 func (h *harness) freeOf(user uuid.UUID, lessonID int64) (candidate, bool) {
 	h.t.Helper()
 	var out []candidate
-	for _, c := range must(h.s.st.freeCandidates(h.ctx(), lessonID)) {
+	for _, c := range must(h.s.st.freeCandidates(h.ctx(), []int64{lessonID}))[lessonID] {
 		if c.UserID == user {
 			out = append(out, c)
 		}
