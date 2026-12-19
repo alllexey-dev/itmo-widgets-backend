@@ -10,7 +10,7 @@
 -- are withdrawn, reports on them are removed. Moderation history and the admin audit point at the placeholder
 -- instead of the account.
 --
--- Covers the schema of V1–V44. A later migration that references users needs a
+-- Covers the schema of V1–V45. A later migration that references users needs a
 -- matching change here and in AccountDeletionRunbookTest. V44 (job_leader and the lease columns of the three job
 -- state tables) holds instance names, no account data: nothing here touches it. Running it again for the same
 -- ISU changes nothing; an account recreated after the deletion is deleted into a new placeholder.
@@ -145,6 +145,11 @@ BEGIN
     WHERE l.id = a.link_id;
     GET DIAGNOSTICS v_rows = ROW_COUNT;
     INSERT INTO account_deletion_report (table_name, action, affected) VALUES ('subject_links', 'moved to placeholder', v_rows);
+    -- Even earlier revisions must no longer identify the other flows the author could choose.
+    UPDATE subject_link_revisions SET flow_options = NULL, sheet_match = NULL
+    WHERE link_id = ANY (v_keep_links) AND (flow_options IS NOT NULL OR sheet_match IS NOT NULL);
+    GET DIAGNOSTICS v_rows = ROW_COUNT;
+    INSERT INTO account_deletion_report (table_name, action, affected) VALUES ('subject_link_revisions', 'cleared flow options and matches', v_rows);
     -- A FLOW link is labelled with its flow name from the owner's schedule (SubjectLinkViews.Labels):
     -- the placeholder keeps only those flows.
     INSERT INTO schedule_flows (user_id, subject_id, period_key, flow_id, group_name, type_id, last_seen)

@@ -2,6 +2,9 @@ package ports
 
 import (
 	"context"
+	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 )
@@ -32,6 +35,8 @@ type IsuVerificationKick interface {
 // fetch. Mirrors links/service/FlowReaders.isMember.
 type IsuFlowMembers interface {
 	IsMember(ctx context.Context, userID uuid.UUID, flowID int64) (bool, error)
+	// MatchMembers: no tx. Returns only fresh rosters that include the viewer, after one shared wait.
+	MatchMembers(ctx context.Context, viewerID uuid.UUID, flowIDs []int64) (map[int64][]FlowMember, error)
 }
 
 // IsuFlowTeachers tells whether ISU lists a teacher on some cached flow.
@@ -40,4 +45,24 @@ type IsuFlowMembers interface {
 // IsuPotokTeacherRepository.existsByIdTeacherIsu.
 type IsuFlowTeachers interface {
 	IsFlowTeacher(ctx context.Context, teacherISU int) (bool, error)
+}
+
+// FlowMember is local matching evidence. Never exposed on the wire or written to logs.
+type FlowMember struct {
+	ISU     int
+	Name    string
+	NameKey string
+}
+
+// FlowNameKey is a surname and first initial; the full name is needed to disambiguate collisions.
+func FlowNameKey(name string) string {
+	parts := strings.Fields(strings.ReplaceAll(strings.ToLower(name), "ё", "е"))
+	if len(parts) < 2 {
+		return ""
+	}
+	initial, _ := utf8.DecodeRuneInString(parts[1])
+	if !unicode.IsLetter(initial) {
+		return ""
+	}
+	return parts[0] + " " + string(initial)
 }

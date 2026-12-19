@@ -248,6 +248,9 @@ mcp | PUT | /api/teachers/123/reviews/mine | reviews:read | false
 mcp | GET | /api/teachers/123/reviews/hints | reviews:read | false
 mcp | GET | /api/subjects/77/links | links:read | true
 mcp | PUT | /api/links/7c9e | links:read | false
+mcp | POST | /api/links/match | links:read | false
+agent | POST | /api/links/match | links:read | false
+web | POST | /api/links/match | user | true
 mcp | GET | /api/sport/auto-sign/limits | sport:queue | true
 mcp | POST | /api/sport/free-sign/entry/create | sport:queue | true
 mcp | POST | /api/sport/auto-sign/entry/create | sport:queue | true

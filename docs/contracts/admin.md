@@ -78,7 +78,10 @@ revision's status, so a closed review says approved, rejected or withdrawn, not
 only hidden. The target fields and `author` are null when the target was
 deleted; `author` is the review's author even for an anonymous review.
 `reportCount` counts active (not dismissed) reports. `SubjectLinkRevision` is
-defined in [subject links](subject-links.md).
+defined in [subject links](subject-links.md). Its
+[match](subject-links.md#sheet-matching) is an aggregate per option on
+the submitted revision, not a new check on opening the case. A suggestion
+cannot make a flow outside `revision.flowOptions` eligible for approval.
 
 `outcome` is the latest decision of a `RESOLVED` case that resolves a case
 (any action but `RESTRICT_USER` and `HIDE_ALL_BY_USER`) and was not

@@ -8,7 +8,7 @@ A user who asks by e-mail or Telegram instead
 with [`account-deletion.sql`](account-deletion.sql), as below. The deadline is
 30 days from the request.
 
-The script needs the V14 schema (the sequence `deleted_user_isu_seq`). On an
+The script needs the V45 schema (the revision match and flow options). On an
 older schema it stops at the first missing table or sequence and changes
 nothing.
 
@@ -54,7 +54,8 @@ both target types and the user row (the services lock in the same order), then:
   moderation decision taken before can no longer be reverted onto them; a pending revision becomes `WITHDRAWN` and its open case
   `WITHDRAWN`. Reviews become `anonymous = true`; a pending ISU check ends as
   `UNVERIFIED` (it needs the author's ISU) and its candidate flows go. The
-  placeholder keeps only the schedule flows that label its `FLOW` links. Votes,
+  placeholder keeps only the schedule flows that label its `FLOW` links.
+  Every kept revision loses its audience options and sheet match. Votes,
   reports and pins of others on this content stay.
 - **Unpublished content goes** the way the links and reviews modules remove a
   deleted link or review: private, hidden and never approved

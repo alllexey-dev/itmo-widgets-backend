@@ -235,6 +235,9 @@ func (w *deletionWorld) subjectLinks() {
 	flow := int64(flowID)
 	w.link(w.flowLink, w.deleted, "https://example.org/flow", "Поток", "FLOW", &flow, false, 0)
 	w.linkRevision(uuid.New(), w.flowLink, 1, "https://example.org/flow", "Поток", "FLOW", "APPROVED", &flow)
+	w.exec(`UPDATE subject_link_revisions SET sheet_match = '[{"flowId":7002,"level":"UNKNOWN"}]' WHERE link_id = $1`, w.flowLink)
+	w.exec(`UPDATE subject_link_revisions SET flow_options = '[{"flowId":7001,"label":"Group","depth":1,"typeId":1}]'
+		WHERE id = $1`, w.publishedLinkRevision)
 	w.link(w.pendingLink, w.deleted, "https://example.org/pending", "На проверке", "ALL", nil, false, 0)
 	w.linkRevision(w.pendingLinkRevision, w.pendingLink, 1, "https://example.org/pending", "На проверке", "ALL", "PENDING", nil)
 	w.pendingLinkCase = w.openCase("SUBJECT_RESOURCE", w.pendingLinkRevision, "OPEN", "SUBMISSION")
@@ -583,7 +586,7 @@ var deleters = []struct {
 	{"service", func(f *deletionFixture, isu int) error { return f.service.DeleteAccount(f.ctx, isu) }},
 }
 
-// Foreign keys to users as of V44; a new one needs a matching step in docs/ops/account-deletion.sql and in the
+// Foreign keys to users as of V45; a new one needs a matching step in docs/ops/account-deletion.sql and in the
 // account deletion of the feature that owns the table.
 var handledReferences = []string{
 	"user_settings.user_id", "user_study_groups.user_id", "push_devices.user_id", "sport_slot_subscriptions.user_id",
@@ -723,9 +726,9 @@ func TestAccountDeletionKeepsPublishedContent(t *testing.T) {
 			if n := f.int(`SELECT count(*) FROM moderation_reports WHERE target_id = $1`, f.publishedLinkRevision); n != 1 {
 				t.Errorf("reports on the kept link: %d", n)
 			}
-			if n := f.int(`SELECT count(*) FROM subject_link_revisions WHERE link_id = ANY ($1) AND flow_options IS NOT NULL`,
+			if n := f.int(`SELECT count(*) FROM subject_link_revisions WHERE link_id = ANY ($1) AND (flow_options IS NOT NULL OR sheet_match IS NOT NULL)`,
 				[]uuid.UUID{f.publishedLink, f.flowLink}); n != 0 {
-				t.Errorf("flow options of kept links: %d", n)
+				t.Errorf("flow options or sheet match of kept links: %d", n)
 			}
 		})
 	}

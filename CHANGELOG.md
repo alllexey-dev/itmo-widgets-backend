@@ -30,6 +30,11 @@
   `lease_holder` and `lease_expires_at` columns of the three job state tables
   for the Go rewrite ([database](docs/ops/database.md#tables)). Expand-only:
   no behavior change for the Kotlin image, which ignores them.
+- Subject links: `POST /api/links/match` previews a public spreadsheet
+  against the author's verified flows. Moderators see the counts on
+  shared revisions; a poor or unknown fit is left for manual review.
+  V45 adds the aggregate and the names of members to the expiring ISU
+  cache ([contract](docs/contracts/subject-links.md#sheet-matching)).
 - A moderator may approve a pending or approved `ALL` subject-link revision for
   one of its stored `flowOptions`: `ModerationDecisionRequest.flowId`, until
   now only valid for a `FLOW` revision, narrows an `ALL` one to that flow, so

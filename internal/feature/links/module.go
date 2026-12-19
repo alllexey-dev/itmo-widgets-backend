@@ -5,12 +5,14 @@ package links
 import (
 	"context"
 	"log/slog"
+	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/clock"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/db"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/httpx"
+	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/ratelimit"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/sched"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/stats"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/ports"
@@ -75,7 +77,10 @@ func New(deps Deps) *Module {
 		db: deps.DB, st: &store{db: deps.DB}, clock: deps.Clock, log: log.With("module", Name),
 		users: deps.Users, locker: deps.Locker, privacy: deps.Privacy, flows: deps.Flows, readers: deps.Readers,
 		kick: deps.Kick, cases: deps.Cases, reports: deps.Reports, restrictions: deps.Restrictions,
-		policies: deps.Policies,
+		policies:   deps.Policies,
+		matchLimit: ratelimit.NewWindow(matchesPerHour, time.Hour, deps.Clock),
+		matchSlots: make(chan struct{}, maxConcurrentMatches),
+		fetchMatch: fetchSheetMatch,
 	}
 	return &Module{s: s, q: isuQueue{s: s, fence: deps.Fence}}
 }

@@ -100,6 +100,13 @@ is. Names since `V34__table_names.sql`:
 nor writes them: its run leases stay `running_since`. They hold instance
 names, no user data.
 
+`V45__link_sheet_match.sql` adds nullable `full_name` and `name_key` to
+`isu_flow_members` and a nullable aggregate `sheet_match` to
+`subject_link_revisions`. No backfill: member names appear on the next
+[ISU refresh](isu-verification.md#flow-link-readers); old revisions keep
+no match. The previous binary can run on V45. Use the V45 deletion script
+even after rollback so a retained revision loses both fields that list flows.
+
 Only tables were renamed in V34: columns, constraints, indexes and sequences
 keep their names, so `fk_user_active_weeks_user` belongs to
 `stats_user_active_weeks`. V34 left each old name (`lessons`,

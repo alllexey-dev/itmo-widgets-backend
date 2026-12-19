@@ -17,3 +17,4 @@ so a number names one record across both. A changed decision gets a new record.
 - [0038 AI rules for open Google Sheets through a host analyzer](0038-sheet-rules.md) - accepted, amends the app's 0014
 - [0040 Connections become a platform: a registry of client apps and grants](0040-client-platform.md) - accepted, Backend side of the app's 0040
 - [0046 Backend is rewritten in Go](0046-go-rewrite.md) - accepted
+- [0049 Match public spreadsheets against verified flows](0049-link-sheet-matching.md) - amends 0008 and 0010

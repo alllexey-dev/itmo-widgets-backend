@@ -291,10 +291,16 @@ func revisionWire(r revision) (wire.SubjectLinkRevision, error) {
 	if err != nil {
 		return wire.SubjectLinkRevision{}, err
 	}
+	var match *[]wire.LinkMatchOption
+	if r.Match != nil {
+		if err := jsonx.Unmarshal(r.Match, &match); err != nil {
+			return wire.SubjectLinkRevision{}, err
+		}
+	}
 	return wire.SubjectLinkRevision{
 		ID: r.ID, LinkID: r.LinkID, Number: r.Number, Category: r.Category, URL: r.URL, Title: r.Title,
 		Visibility: r.Visibility, FlowID: r.FlowID, Status: r.Status, SubmittedAt: jsonx.NewInstant(r.SubmittedAt),
-		DecidedAt: jsonx.InstantPtr(r.DecidedAt), Note: r.Note, FlowOptions: options,
+		DecidedAt: jsonx.InstantPtr(r.DecidedAt), Note: r.Note, FlowOptions: options, Match: match,
 	}, nil
 }
 
