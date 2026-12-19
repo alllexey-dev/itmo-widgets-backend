@@ -1998,6 +1998,36 @@
         ]
       }
     },
+    "/api/links/match": {
+      "post": {
+        "operationId": "subjectLink_match",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkMatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListLinkMatchOption"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "links"
+        ]
+      }
+    },
     "/api/links/{id}": {
       "delete": {
         "operationId": "subjectLink_delete",
@@ -8591,6 +8621,38 @@
           "success"
         ]
       },
+      "ApiResponseListLinkMatchOption": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/LinkMatchOption"
+            }
+          },
+          "error": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ErrorDetails"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "error",
+          "success"
+        ]
+      },
       "ApiResponseListModerationCase": {
         "type": "object",
         "properties": {
@@ -10748,6 +10810,90 @@
           "typeId"
         ]
       },
+      "LinkMatchOption": {
+        "type": "object",
+        "properties": {
+          "audienceSize": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "flowId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "level": {
+            "type": "string",
+            "enum": [
+              "STRONG",
+              "PARTIAL",
+              "NONE",
+              "UNKNOWN"
+            ]
+          },
+          "matched": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sheetPeople": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "suggested": {
+            "type": "boolean"
+          },
+          "tie": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "audienceSize",
+          "flowId",
+          "level",
+          "matched",
+          "reason",
+          "sheetPeople",
+          "suggested",
+          "tie"
+        ]
+      },
+      "LinkMatchRequest": {
+        "type": "object",
+        "properties": {
+          "periodKey": {
+            "type": "string"
+          },
+          "subjectId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "periodKey",
+          "subjectId",
+          "url"
+        ]
+      },
       "ModeratedTeacherReview": {
         "type": "object",
         "properties": {
@@ -12697,6 +12843,15 @@
             "type": "string",
             "format": "uuid"
           },
+          "match": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/LinkMatchOption"
+            }
+          },
           "note": {
             "type": [
               "string",
@@ -12745,6 +12900,7 @@
           "flowOptions",
           "id",
           "linkId",
+          "match",
           "note",
           "number",
           "status",

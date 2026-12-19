@@ -2,8 +2,8 @@
 // IsuVerificationService) and the FLOW-link readers re-homed from links (FlowReaders). See docs/ops/isu-verification.md.
 //
 // It reads ISU pages with the technical account's KEYCLOAK_IDENTITY cookie (the ISU_KEYCLOAK_IDENTITY row of
-// service_credentials, reached through the credentials ports) and keeps only numbers: flow ids and the ISU numbers
-// of teachers and members. Its two jobs share the group "isu", so maintenance never runs during a verification run
+// service_credentials, reached through the credentials ports) and caches flow ids, teacher and member ISU
+// numbers, and names on the short-lived member lists for sheet matching. Its two jobs share the group "isu", so maintenance never runs during a verification run
 // and a kick during either is dropped (the run rereads its queues before it ends).
 package isu
 

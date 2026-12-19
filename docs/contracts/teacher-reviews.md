@@ -154,7 +154,7 @@ review editor, read from stored data only:
   coaches. Section names are never suggested: with small sport groups they
   would narrow down an anonymous author. Empty for an unknown teacher.
 
-Lessons are the only source: the ISU cache keeps no names, and the subjects of
+Lessons are the only source: the ISU teacher cache keeps no names, and the subjects of
 Reviews copies are free text that is sometimes wrong. The route is for the
 app and the web; connected clients do not reach it.
 

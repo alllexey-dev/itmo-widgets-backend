@@ -58,6 +58,19 @@ func TestSheetGidIsPreservedWhileAllSheetRepresentationsDeduplicate(t *testing.T
 	}
 }
 
+func TestSheetAccountSelectorAndPublishedPage(t *testing.T) {
+	id := "1SyntheticGradeSheet_0123456789-abc"
+	canonical := GoogleSheetURL(id)
+	selected := "https://docs.google.com/spreadsheets/u/2/d/" + id + "/edit#gid=17"
+	if got := mustNormalize(t, selected); got.URL != canonical+"#gid=17" || got.NormalizedURL != canonical {
+		t.Fatal(got)
+	}
+	published := mustNormalize(t, "https://docs.google.com/spreadsheets/d/e/"+id+"/pubhtml")
+	if GoogleSheetID(published.NormalizedURL) != "" {
+		t.Fatal("a published page is not an exportable spreadsheet")
+	}
+}
+
 func TestAGoogleDriveFileNormalizesToTheSheetOfItsID(t *testing.T) {
 	id := "1SyntheticDriveXlsx_0123456789-abc"
 	sheet := "https://docs.google.com/spreadsheets/d/" + id

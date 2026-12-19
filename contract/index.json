@@ -32,6 +32,14 @@
     "minCore": "1.2.0"
   },
   {
+    "id": "LinkMatchRequest",
+    "kind": "request",
+    "method": null,
+    "path": null,
+    "file": "requests/LinkMatchRequest.json",
+    "minCore": "1.8.0"
+  },
+  {
     "id": "MODERATION_NOTICE_PAYLOAD",
     "kind": "fcm",
     "method": null,
@@ -846,6 +854,14 @@
     "path": "/api/sport/free-sign/lesson/{lessonId}/mark-satisfied",
     "file": "http/sport-free-sign/markSportFreeSignEntrySatisfiedByLesson.json",
     "minCore": "1.2.0"
+  },
+  {
+    "id": "matchSubjectLink",
+    "kind": "http",
+    "method": "POST",
+    "path": "/api/links/match",
+    "file": "http/links/matchSubjectLink.json",
+    "minCore": "1.8.0"
   },
   {
     "id": "moderationCases",

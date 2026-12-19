@@ -32,7 +32,7 @@ const (
 )
 
 var (
-	spreadsheetPath = regexp.MustCompile(`^/spreadsheets/d/([A-Za-z0-9_-]+)(?:/.*)?$`)
+	spreadsheetPath = regexp.MustCompile(`^/spreadsheets(?:/u/[0-9]+)?/d/([A-Za-z0-9_-]+)(?:/.*)?$`)
 	driveFilePath   = regexp.MustCompile(`^/file(?:/u/[0-9]+)?/d/([A-Za-z0-9_-]{20,128})(?:/.*)?$`)
 	driveID         = regexp.MustCompile(`^[A-Za-z0-9_-]{20,128}$`)
 	sheetIDPattern  = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
@@ -73,7 +73,7 @@ func Normalize(raw string) (Resource, error) {
 	}
 	host := strings.ToLower(u.host)
 	if host == "docs.google.com" {
-		if m := spreadsheetPath.FindStringSubmatch(u.path); m != nil {
+		if m := spreadsheetPath.FindStringSubmatch(u.path); m != nil && m[1] != "e" {
 			base := sheetsPrefix + m[1]
 			gid := ""
 			for _, part := range append(parts(u.query), parts(u.fragment)...) {

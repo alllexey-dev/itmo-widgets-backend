@@ -3,8 +3,9 @@
 Wire changes follow the [compatibility rule](compatibility.md).
 
 Authenticated students keep HTTPS links per subject and period and share them
-with one of their schedule flows or everybody. Backend never fetches a
-submitted URL. MyITMO credentials and refresh tokens are not part of this
+with one of their schedule flows or everybody. Backend never requests the
+submitted URL itself; [sheet matching](#sheet-matching) builds requests to
+Google from a validated sheet id. MyITMO credentials and refresh tokens are not part of this
 feature.
 
 ## Link model
@@ -100,7 +101,8 @@ approved revision**, never the link row:
 
 `FLOW` is premoderated like `ALL`: the flows come from the schedule the author
 uploaded, so a self-declared flow must not reach its members unreviewed. A
-pending `FLOW` revision is also queued for the
+pending `FLOW` revision (for sheets, only after a positive
+[match](#sheet-matching) to the chosen flow) is also queued for the
 [ISU check](../ops/isu-verification.md#flow-links): when ISU lists the author
 among the members of the flow and the flow has at most
 50 members (a fixed value in `internal/platform/config`), the revision
@@ -163,6 +165,7 @@ every route is 401 `unauthorized` anonymously.
 | Route | Body | Response data |
 |---|---|---|
 | `GET /api/subjects/{subjectId}/links?period=YYYY-S` | — | `SubjectLinksResponse` |
+| `POST /api/links/match` | `LinkMatchRequest` | `List<LinkMatchOption>`, see [sheet matching](#sheet-matching) |
 | `PUT /api/links/{id}` | `SaveSubjectLinkRequest` | `SubjectLink` (owner view) |
 | `DELETE /api/links/{id}` | — | empty object |
 | `PUT /api/subjects/{subjectId}/links/pin` | `PinSubjectLinkRequest` | `SubjectLinksResponse` |
@@ -193,7 +196,7 @@ every route is 401 `unauthorized` anonymously.
 | `SaveSubjectLinkRequest` | `subjectId`, `subjectName`, `periodKey`, `category`, `url`, `title?`, `visibility`, `flowId?`, `flowOptions?` (`LinkAudience[]`, [flow options](#flow-options)) |
 | `PinSubjectLinkRequest` | `periodKey`, `linkId?` |
 | `ResourceVoteRequest` | `value` |
-| `SubjectLinkRevision` | `id`, `linkId`, `number`, `category`, `url`, `title?`, `visibility`, `flowId?`, `status`, `submittedAt`, `decidedAt?`, `note?`, `flowOptions?` |
+| `SubjectLinkRevision` | `id`, `linkId`, `number`, `category`, `url`, `title?`, `visibility`, `flowId?`, `status`, `submittedAt`, `decidedAt?`, `note?`, `flowOptions?`, `match?` |
 | `SubjectLinkTarget` | `targetType: "SUBJECT_RESOURCE"`, `revision`, `link`, `author`, `reports`, `submitterHistory` |
 
 For the owner `SubjectLink` carries the current content and `updatedAt` of the
@@ -297,6 +300,80 @@ change is audited ([admin API](admin.md)).
 Reads cache a policy for 30 seconds; mutations read the committed policy under
 the type lock, and updates clear the cache when the transaction completes.
 
+## Sheet matching
+
+`POST /api/links/match` previews a proposed shared link. Send `url`, `subjectId`
+and `periodKey`, never the workbook, the viewer's identity or a roster.
+The service uses the same [URL policy](#url-policy) and period validation
+as a save. Only an enrolled author who can submit links may match. The
+web's `user` scope works; a connection with `links:read` cannot post.
+A missing subject in the caller's schedule is 403, more than 32 flows or
+a malformed URL or period is 400. A private save never performs a match.
+
+The response data starts with ALL (`flowId: null`), then one row per flow
+in the order of `audiences`. The identifiers come from the caller's own
+schedule for the requested subject and period. An upload cannot grant
+access: [ISU](../ops/isu-verification.md#flow-link-readers) must list the
+caller on a fresh roster of each flow. Unverified flows return no counts.
+
+| Field | Meaning |
+|---|---|
+| `flowId` | Flow number or null for ALL |
+| `audienceSize` | Roster size; ALL is an estimate, the union by ISU of the known flows |
+| `sheetPeople`, `matched` | Distinct students found in the workbook and how many belong to this option |
+| `level` | `STRONG`, `PARTIAL`, `NONE` or `UNKNOWN` |
+| `reason` | Null for a verdict; a short code for `UNKNOWN` |
+| `suggested`, `tie` | The single proposed choice if any, and whether it tied with an identical flow |
+
+A missing count is null, not zero. With fewer than five members or five
+identified people there are no match counts; a small roster also has no
+size. A missing or small roster suppresses ALL, so one cannot recover
+its size by subtraction. Exact counts on larger sets are not anonymous
+under repeated comparisons. Previews and matching saves share a limit of
+12 checks per user per hour per process (preview returns 429 when spent);
+four checks at most may run together per process. Matching is not a
+general membership lookup. A client must not preview a private draft.
+
+The downloader reads only a public Google sheet. It constructs the
+`htmlview` and per-tab CSV export URLs from the parsed sheet id and
+numeric tab ids, without cookies or credentials. Five seconds for the
+workbook, at most 16 tabs, 4 MiB of responses, 250,000 cells
+and 4,096 columns. Only
+HTTPS redirects to the same Google Docs path or to a Google Sheets
+export shard are followed (at most five hops per request). Partial
+downloads are discarded. Unknown reasons include `NOT_GOOGLE`, `PRIVATE`,
+`NOT_TABLE`, `TOO_LARGE`, `TIMEOUT`, `UNAVAILABLE`, `NO_PEOPLE`, `NO_NAMES`,
+`NO_AUDIENCE`, `TOO_FEW_PEOPLE` and `RATE_LIMITED`.
+
+An ISU column takes precedence over names across the whole workbook.
+Numbers are six digits without a leading zero, in a column with an ISU
+header or two distinct known numbers. Otherwise recognise names in
+one cell or in adjacent surname, first name and optional patronymic
+columns. Require a name header, two distinct known people, or five
+different capitalised names with at least two using initials or a
+patronymic. Compare lower-case names with whitespace collapsed and
+`ё` mapped to `е`. Match surname and first initial, using fuller names
+to disambiguate. Never assign an ambiguous name to a student. Count
+each ISU once and unresolved names once per normalised spelling.
+
+At least 80% of the sheet in the flow **and** at least 50% of the flow
+in the sheet is `STRONG`, only one is `PARTIAL`, neither is `NONE`.
+Only positive matches are suggested. At equal level prefer a flow over
+ALL, then more matches, then a smaller audience, then smaller depth and
+lower flow id. A tie between identical flows marks the winning row.
+
+A new shared revision of a `SCORES` link (including a Drive file) or an
+explicit Google Sheets link in any category repeats the match outside
+the write transaction. The caller cannot supply a verdict. The server
+stores only the aggregates on the revision, not the workbook or parsed
+people. `SubjectLinkRevision.match` exposes them to moderation; it is null
+on old revisions and ordinary links. The normal link response has no
+match field. An unavailable check does not block saving. With premoderation
+on, only `STRONG` or `PARTIAL` for the **chosen** flow permits the normal
+ISU check, which still checks author membership and the 50-person cap.
+Other sheet cases await a moderator. The suggestion never changes the
+submitted audience. Turning premoderation off still publishes at once.
+
 ## URL policy
 
 The URL policy (`internal/feature/links/urlpolicy.go`) is syntax only and accepts any HTTPS host. It rejects other
@@ -305,7 +382,9 @@ input or ASCII forms over 2000 characters. Internationalized hosts are converted
 to Punycode.
 
 - Google Sheets `docs.google.com/spreadsheets/d/{id}` normalize to the sheet ID;
-  the opened URL keeps a numeric `gid` from the query or fragment as `#gid=`.
+  the account-specific `/spreadsheets/u/{n}/d/{id}` form does too. Published
+  `/spreadsheets/d/e/...` pages are ordinary links, not sheet exports.
+  The opened sheet URL keeps a numeric `gid` from the query or fragment as `#gid=`.
 - Google Drive files `drive.google.com/file/d/{id}` (also `/file/u/{n}/d/{id}` and
   `/open?id={id}`, an id of 20-128 characters) normalize to the sheet of that ID: an
   `.xlsx` uploaded to Drive exports at the Sheets address. The opened URL is
@@ -337,7 +416,9 @@ for those taken before it), the insert-only `moderation_decision_reverts`,
 `subject_link_revisions.flow_options` (a JSON array, only on `FLOW` and `ALL`
 revisions), `moderation_decisions.flow_id` (a moderator's `APPROVE` with a
 snapshot only) and `prior_flow_id` in the snapshot, filled for the snapshots
-taken before it from their revision.
+taken before it from their revision. `V45__link_sheet_match.sql` adds
+`subject_link_revisions.sheet_match`, cleared together with the flow
+options on account deletion.
 
 ## Tests
 

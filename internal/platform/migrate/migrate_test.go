@@ -11,7 +11,7 @@ import (
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/testkit/pgtest"
 )
 
-// The checksums Flyway 12.4.0 computes for V1..V43 (docs/go-rewrite/features.md, "Golden checksums").
+// The checksums Flyway 12.4.0 computes for V1..V43 (docs/go-rewrite/features.md), then the same CRC32 for newer scripts.
 var golden = map[string]int32{
 	"1": 2141784825, "2": 1413684701, "3": -1417092174, "4": 1569685034, "5": -931902261,
 	"6": 2103221731, "7": 1610620824, "8": -757901707, "9": 1329266436, "10": 1915682821,
@@ -21,7 +21,7 @@ var golden = map[string]int32{
 	"27": 1927704445, "28": -1632223415, "29": 704347694, "30": 1566763683, "31": 1545984651,
 	"32": -1504047617, "33": -2036756537, "34": -91238154, "35": 1379401005, "36": -1201622293,
 	"37": 2114205931, "38": 843408855, "39": -115470765, "40": 1864904193, "41": -2116792248,
-	"42": 636955585, "43": -739277631,
+	"42": 636955585, "43": -739277631, "44": 747923740, "45": 1852341471,
 }
 
 func TestEmbeddedScriptsReproduceTheGoldenChecksums(t *testing.T) {
@@ -49,7 +49,7 @@ func TestEmbeddedScriptsReproduceTheGoldenChecksums(t *testing.T) {
 	if first := scripts[0]; first.Version != "1" {
 		t.Fatalf("scripts are not in version order: first is %s", first.File)
 	}
-	if last := scripts[len(scripts)-1]; last.Version != "44" || last.Description != "job leader" || last.File != "V44__job_leader.sql" {
+	if last := scripts[len(scripts)-1]; last.Version != "45" || last.Description != "link sheet match" || last.File != "V45__link_sheet_match.sql" {
 		t.Fatalf("last script is %s", last.File)
 	}
 }

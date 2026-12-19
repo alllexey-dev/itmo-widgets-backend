@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/clock"
+	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/db"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/ports"
 )
 
@@ -163,4 +164,40 @@ func (r *Readers) dropWanted() {
 	for _, req := range pending {
 		req.complete(nil, false)
 	}
+}
+
+// MatchMembers shares the existing reader queue and one wait budget for all flows. Timed-out
+// requests can still fill the cache for the next preview; partial answers omit unverified flows.
+func (r *Readers) MatchMembers(ctx context.Context, viewerID uuid.UUID, flowIDs []int64) (map[int64][]ports.FlowMember, error) {
+	if db.Active(ctx) {
+		return nil, ErrInTransaction
+	}
+	isu, found, err := r.users.FindISUByID(ctx, viewerID)
+	if err != nil || !found {
+		return nil, err
+	}
+	now := r.clock.Now()
+	stale, err := r.cache.staleFlows(ctx, flowIDs, now)
+	if err != nil {
+		return nil, err
+	}
+	if len(stale) > 0 {
+		pending := make([]*memberRequest, 0, len(stale))
+		for _, id := range stale {
+			pending = append(pending, r.request(id, now))
+		}
+		timer := time.NewTimer(r.wait)
+		defer timer.Stop()
+	wait:
+		for _, req := range pending {
+			select {
+			case <-req.done:
+			case <-timer.C:
+				break wait
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+	}
+	return r.cache.matchMembers(ctx, isu, flowIDs, r.clock.Now())
 }

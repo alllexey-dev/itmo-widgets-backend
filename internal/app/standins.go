@@ -135,6 +135,10 @@ func (noIsu) Kick(context.Context) error { return nil }
 // noFlowMembers answers that nobody is a member of a flow: a FLOW link is shown to nobody but its owner.
 type noFlowMembers struct{}
 
+func (noFlowMembers) MatchMembers(context.Context, uuid.UUID, []int64) (map[int64][]ports.FlowMember, error) {
+	return nil, nil
+}
+
 func (noFlowMembers) IsMember(context.Context, uuid.UUID, int64) (bool, error) { return false, nil }
 
 type noQueuePasses struct{}
