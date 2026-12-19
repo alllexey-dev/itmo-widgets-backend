@@ -23,14 +23,14 @@ var russianScopes = map[wire.ConnectionScope]scopeText{
 	wire.ConnectionScopeSportQueue:    {"Очереди на физкультуру", "Может вставать в очереди и выходить из них"},
 	wire.ConnectionScopeUser:          {"Всё, что видно в приложении", "Кроме входа в ИТМО"},
 	wire.ConnectionScopeWatchSchedule: {"Изменения расписания", "Замечает новые пары, переносы, отмены и смену аудитории"},
-	wire.ConnectionScopeWatchMarks:    {"Оценки и баллы", "Проверяет зачётку и ячейки таблиц, от которых зависит итог"},
+	wire.ConnectionScopeWatchMarks:    {"Оценки и баллы", "Этот агент проверяет зачётку и выбранные ячейки. Если выключить проверку, настройки таблиц всё равно синхронизируются с сервером."},
 	wire.ConnectionScopeWatchBars:     {"Оценки в БАРС", "Читает баллы через отдельный вход в ITMO.ID"},
 	wire.ConnectionScopeWatchQR:       {"Код пропуска", "Просит телефон обновить пропуск, когда меняется QR-код"},
 }
 
 var englishScopes = map[wire.ConnectionScope]scopeText{
 	wire.ConnectionScopeWatchSchedule: {"Schedule changes", "Checks for new, moved or cancelled classes and room changes"},
-	wire.ConnectionScopeWatchMarks:    {"Grades and scores", "Checks your record book and the cells used for your spreadsheet totals"},
+	wire.ConnectionScopeWatchMarks:    {"Grades and scores", "This agent checks your grades and selected cells. Shared sheet settings still sync with the server if you turn this off."},
 	wire.ConnectionScopeWatchBars:     {"BARS grades", "Reads your scores through a separate ITMO.ID sign-in"},
 	wire.ConnectionScopeWatchQR:       {"Pass code", "Asks your phone to refresh the pass when its QR code changes"},
 }
