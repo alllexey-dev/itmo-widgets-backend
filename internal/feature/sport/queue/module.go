@@ -49,14 +49,15 @@ type Deps struct {
 	// AttemptRetentionDays is SPORT_ATTEMPT_RETENTION_DAYS.
 	AttemptRetentionDays int
 
-	Lessons  ports.SportLessons
-	Users    ports.UserReader
-	Locker   ports.UserLocker
-	Settings ports.AppSettingStore
-	Devices  ports.Deliverability
-	Agents   ports.AgentReachability
-	Push     ports.PushSender
-	Events   ports.AgentEvents
+	Lessons      ports.SportLessons
+	Users        ports.UserReader
+	Locker       ports.UserLocker
+	Settings     ports.AppSettingStore
+	Devices      ports.Deliverability
+	Agents       ports.AgentReachability
+	AgentReports ports.AgentSportReports
+	Push         ports.PushSender
+	Events       ports.AgentEvents
 }
 
 // Module is the sport_automation feature.
@@ -83,7 +84,7 @@ func New(d Deps) *Module {
 		db: d.DB, st: &store{db: d.DB}, clock: d.Clock, log: log, lease: d.Lease, order: order, capShare: d.CapShare,
 		retentionBatch: d.RetentionBatchSize, attemptDays: d.AttemptRetentionDays,
 		lessons: d.Lessons, users: d.Users, locker: d.Locker, settings: d.Settings, devices: d.Devices,
-		agents: d.Agents, push: d.Push, events: d.Events,
+		agents: d.Agents, agentReports: d.AgentReports, push: d.Push, events: d.Events,
 		reserved:     counters.Counter(metricAttempt),
 		reports:      counters.Counter(metricReport),
 		firstReports: counters.Counter(metricFirstReport),
