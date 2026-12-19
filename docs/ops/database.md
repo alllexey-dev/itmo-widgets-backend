@@ -89,7 +89,7 @@ is. Names since `V34__table_names.sql`:
 | Moderation | `moderation_cases`, `moderation_decisions`, `moderation_decision_reverts`, `moderation_reports`, `moderation_settings`, `user_restrictions` | a case, a decision and its undo, a report, a policy value, a restriction |
 | Push and clients | `push_devices`, `client_installs`, `connections`, `connection_users`, `connection_events`, `connection_pair_challenges`, `connection_clients`, `connection_client_grants`, `connection_client_keys`, `connection_client_assertions` | a push registration, an install the `X-Client` header reports, a connected client, its user's event log (and the inert agent beta grant), a pairing, a registered client app, a grant it may request, a confidential client's public key and an assertion id it used |
 | Sheet rules | `sheet_rules`, `sheet_rule_state` | the AI rule of a Google sheet, the state of the analysis job |
-| Private sheet connections | `sheet_sync` | one consenting owner's generation, revision and complete settings object |
+| Private sheet connections | `sheet_sync` | one owner's generation, revision and settings while an agent is connected |
 | Statistics | `stats_daily`, `stats_people_daily`, `stats_clients_daily`, `stats_user_active_weeks` | a daily counter, the nightly active people and builds, an account's active week |
 | Service | `app_settings`, `service_credentials`, `admin_audit`, `job_leader` | a setting, a service credential, an admin action, the one leader lease of background work |
 
@@ -107,12 +107,18 @@ names, no user data.
 [ISU refresh](isu-verification.md#flow-link-readers); old revisions keep
 no match. The previous binary can run on V45.
 
-`V46__sheet_connections.sql` adds [opt-in sheet sync](../contracts/sheet-connections.md).
-No account is opted in by the migration. Each enabled account has one
-`sheet_sync` row: `generation`, whole-snapshot `revision` and a JSONB
-`settings` object keyed by `<subjectId>:<periodKey>`. Opt-out deletes
-the row; account deletion cascades to it. The table is additive; use the
-V46 [deletion script](account-deletion.sql) even after image rollback.
+`V46__sheet_connections.sql` adds [automatic sheet sync](../contracts/sheet-connections.md).
+Only the first phone read with a claimed agent creates a `sheet_sync` row:
+`generation`, whole-snapshot `revision` and a JSONB `settings` object keyed
+by `<subjectId>:<periodKey>`. The ordinary `sheet_sync_agents` view selects
+qualifying connection rows, without storing a second copy.
+
+Two triggers keep erasure atomic even on image rollback. A departure locks
+only that owner's snapshot before checking for another agent. The registry
+trigger runs at commit, after any bulk revocations, and clears snapshots
+if the seeded client no longer qualifies. Neither trigger runs on a poll.
+The foreign key also cascades on account deletion. Use the V46
+[deletion script](account-deletion.sql) even after image rollback.
 
 Only tables were renamed in V34: columns, constraints, indexes and sequences
 keep their names, so `fk_user_active_weeks_user` belongs to

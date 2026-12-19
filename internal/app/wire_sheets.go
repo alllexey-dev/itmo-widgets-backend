@@ -22,10 +22,9 @@ func wireSheets(a *App) module.Module {
 		Trigger: a.sched.Trigger,
 		Links:   provided[ports.SharedLinks](a),
 		Locker:  provided[ports.UserLocker](a),
-		Revoker: provided[ports.SheetSyncRevoker](a),
+		Agents:  provided[ports.SheetAgentPresence](a),
 	})
 	provide[ports.SheetRuleStatistics](a, m.Statistics())
-	provide[ports.SheetSyncConsent](a, m)
 	provide[ports.SheetWatchSource](a, m)
 	return m
 }

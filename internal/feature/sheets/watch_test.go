@@ -26,9 +26,13 @@ func TestWatchSheetsOnlyIncludesUniqueInputsOfTheChosenTotal(t *testing.T) {
 		t.Fatal("expected a transaction")
 	}
 	if _, err := read(w.viewer); err == nil {
-		t.Fatal("no separate consent")
+		t.Fatal("no agent")
 	}
-	g := w.enable()
+	agent := w.addAgent(w.viewer)
+	if plans, err := read(w.viewer); err != nil || len(plans) != 0 || w.rows(w.viewer) != 0 {
+		t.Fatal("reading an empty plan created settings")
+	}
+	g := *w.get().Generation
 	second := strings.Replace(connectionCell, `"gid":0`, `"gid":42`, 1)
 	official := strings.Replace(direct, `"column":3`, `"column":5`, 1)
 	formula := `{"kind":"computed","blanks":"PRESERVE","node":{"op":"sum","args":[` +
@@ -55,8 +59,8 @@ func TestWatchSheetsOnlyIncludesUniqueInputsOfTheChosenTotal(t *testing.T) {
 	if got, err := read(w.viewer); err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatal("exposed cells from an unsupported version")
 	}
-	w.api("PUT", syncPath, off(g), 200)
+	w.disconnect(agent)
 	if _, err := read(w.viewer); err == nil {
-		t.Fatal("opt-out did not take effect")
+		t.Fatal("disconnect did not take effect")
 	}
 }

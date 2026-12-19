@@ -253,7 +253,6 @@ agent | POST | /api/links/match | links:read | false
 web | POST | /api/links/match | user | true
 web | GET | /api/sheets/connections | user | false
 web | HEAD | /api/sheets/connections | user | false
-web | PUT | /api/sheets/connections/sync | user | false
 web | PUT | /api/sheets/connections/77/2026-1 | user | false
 web | DELETE | /api/sheets/connections/77/2026-1 | user | false
 agent | GET | /api/sheets/connections | links:read | false

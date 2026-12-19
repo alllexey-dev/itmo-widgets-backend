@@ -543,12 +543,12 @@
   cannot be parsed instead of clearing them; the log line names only the error
   class. The `@Retryable` on `UserGroupUpdater` that could not retry inside
   the caller's transaction is gone.
-- Private [sheet connection sync](docs/contracts/sheet-connections.md) is off
-  by default. Existing and new connections need separate opt-in and a row
-  confirmed by the owner's ISU. Edits use the full snapshot's `ETag`;
-  opt-out and account deletion erase it. V46 adds `sheet_sync`, independent
-  of AI sheet rules (ITMO.Widgets#791). Contract change: `openapi`,
-  `SheetSyncRequest`, `PutSheetConnectionRequest`, `setSheetSync`,
+- Private [sheet connection sync](docs/contracts/sheet-connections.md)
+  follows the owner's connected self-hosted ITMO.Widgets agents. Existing
+  and new choices require a row confirmed by the owner's ISU. Edits use
+  the snapshot's `ETag`; the last disconnect or account deletion erases
+  it. V46 adds `sheet_sync` and cleanup triggers, independent of AI rules
+  (ITMO.Widgets#791). Contract change: `openapi`, `PutSheetConnectionRequest`,
   `sheetConnections`, `putSheetConnection`, `deleteSheetConnection`.
 
 ## 1.9.1 — 2026-10-11

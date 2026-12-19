@@ -43,8 +43,8 @@ type Deps struct {
 	Links ports.SharedLinks
 	// Locker serializes private connection edits with each other and account deletion.
 	Locker ownerLocker
-	// Optional until a client grant for this data exists.
-	Revoker ports.SheetSyncRevoker
+	// Without connections there is no eligible account for private sync.
+	Agents ports.SheetAgentPresence
 	// Analyzer replaces the unix socket client (tests); nil is the socket at Config.SocketPath.
 	Analyzer Analyzer
 }
@@ -107,7 +107,7 @@ func New(deps Deps) *Module {
 	if links == nil {
 		links = noLinks{}
 	}
-	s := &service{st: st, locker: deps.Locker, revoker: deps.Revoker, links: links, clock: deps.Clock, enabled: enabled, staleAfter: c.StaleAfter}
+	s := &service{st: st, locker: deps.Locker, agents: deps.Agents, links: links, clock: deps.Clock, enabled: enabled, staleAfter: c.StaleAfter}
 	if enabled {
 		s.limiter = ratelimit.NewWindow(c.UserRequestsPerHour, time.Hour, deps.Clock)
 		if deps.Trigger != nil {

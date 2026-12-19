@@ -21,7 +21,6 @@ import (
 )
 
 const (
-	syncPath         = connectionPath + "/sync"
 	entryPath        = connectionPath + "/42/2026-1"
 	connectionCell   = `{"op":"cell","gid":0,"headerHash":"` + fp1 + `","column":3}`
 	direct           = `{"kind":"direct","node":` + connectionCell + `}`
@@ -39,6 +38,7 @@ func newSyncWorld(t *testing.T) *syncWorld {
 	cfg.Enabled = false
 	w := &syncWorld{harness: newHarness(t, cfg)}
 	w.m.s.locker = w
+	w.m.s.agents = w
 	w.server = apitest.New(t, w.m)
 	w.viewer, w.other = w.server.Enroll(viewerISU), w.server.Enroll(viewerISU+1)
 	w.exec(`INSERT INTO users (id,isu) VALUES ($1,$2), ($3,$4)`, w.viewer, viewerISU, w.other, viewerISU+1)
@@ -78,14 +78,47 @@ func (w *syncWorld) api(method, path string, body any, status int, with ...apite
 	return res
 }
 
-func (w *syncWorld) enable() uuid.UUID {
+// Stand in for the connections port, using the same view to exercise the V46 cleanup triggers.
+func (w *syncWorld) LockSheetAgent(ctx context.Context, owner uuid.UUID) (bool, error) {
+	if err := db.MustTx(ctx); err != nil {
+		return false, err
+	}
+	var found bool
+	err := w.db.Q(ctx).QueryRow(ctx, `SELECT EXISTS(SELECT FROM sheet_sync_agents WHERE user_id=$1 FOR SHARE)`, owner).Scan(&found)
+	return found, err
+}
+
+func (w *syncWorld) addAgent(owner uuid.UUID) uuid.UUID {
 	w.t.Helper()
-	var result wire.SheetConnections
-	w.api("PUT", syncPath, `{"enabled":true}`, 200).Data(w.t, &result)
-	if !result.Enabled || result.Generation == nil || *result.Generation == uuid.Nil {
-		w.t.Fatal("no generation")
+	id := uuid.New()
+	w.exec(`INSERT INTO connections(id,user_id,client,client_id,name,scopes,token_hash,created_at,approved_at)
+		VALUES ($1,$2,'AGENT','itmo-widgets-agent','Synthetic','sport',$3,now(),now())`,
+		id, owner, strings.Repeat(strings.ReplaceAll(id.String(), "-", ""), 2))
+	return id
+}
+
+func (w *syncWorld) startWithAgent() uuid.UUID {
+	w.t.Helper()
+	w.addAgent(w.viewer)
+	result := w.get()
+	if !result.Enabled || result.Generation == nil || *result.Generation == uuid.Nil || result.Revision != 0 {
+		w.t.Fatal("no initial generation")
 	}
 	return *result.Generation
+}
+
+func (w *syncWorld) disconnect(id uuid.UUID) {
+	w.t.Helper()
+	w.exec("UPDATE connections SET revoked_at=now() WHERE id=$1", id)
+}
+
+func (w *syncWorld) rows(owner uuid.UUID) int {
+	w.t.Helper()
+	var count int
+	if err := w.db.Pool().QueryRow(context.Background(), "SELECT count(*) FROM sheet_sync WHERE user_id=$1", owner).Scan(&count); err != nil {
+		w.t.Fatal(err)
+	}
+	return count
 }
 
 func (w *syncWorld) get() wire.SheetConnections {
@@ -110,15 +143,11 @@ func requireConflict(t *testing.T, res *apitest.Result, reason string) {
 	}
 }
 
-func off(g uuid.UUID) string {
-	return fmt.Sprintf(`{"enabled":false,"generation":"%s"}`, g)
-}
-
 func TestSheetSyncPhoneOnly(t *testing.T) {
 	w := newSyncWorld(t)
 	// Exercise the second guard as well: allow all connections through the fake policy.
 	w.server.Connections.Policy = func(*auth.Connection, string, string) auth.Decision { return auth.Allowed }
-	for _, route := range [][2]string{{"GET", connectionPath}, {"PUT", syncPath}, {"PUT", entryPath}, {"DELETE", entryPath}} {
+	for _, route := range [][2]string{{"GET", connectionPath}, {"PUT", entryPath}, {"DELETE", entryPath}} {
 		if res := w.server.Do(t, route[0], route[1], nil); res.Status != http.StatusUnauthorized {
 			t.Fatalf("anonymous: %d", res.Status)
 		}
@@ -143,49 +172,47 @@ func TestSheetSyncPhoneOnly(t *testing.T) {
 func TestSheetSyncOwnGenerationAndErasure(t *testing.T) {
 	w := newSyncWorld(t)
 	if got := w.get(); got.Enabled || got.Generation != nil || got.Revision != 0 || len(got.Entries) != 0 {
-		t.Fatal("not off by default")
+		t.Fatal("enabled without an agent")
 	}
+	w.api("PUT", connectionPath+"/sync", `{"enabled":true}`, 404)
 	requireConflict(t, w.api("PUT", entryPath, put(sampleConnection), 409, match(uuid.New(), 0)), "revision")
-	g := w.enable()
-	if g != w.enable() || w.get().Revision != 0 {
-		t.Fatal("repeated opt-in changed an empty generation")
+	if w.rows(w.viewer) != 0 {
+		t.Fatal("settings without a connection")
 	}
+	first := w.addAgent(w.viewer)
+	g := *w.get().Generation
+	second := w.addAgent(w.viewer)
 	w.api("PUT", entryPath, put(sampleConnection), 200, match(g, 0))
 	w.api("PUT", connectionPath+"/42/2026-2", put(sampleConnection), 200, match(g, 1))
 	w.api("DELETE", entryPath, nil, 200, match(g, 2))
+	w.addAgent(w.other)
 	var other wire.SheetConnections
-	w.server.Do(t, "PUT", syncPath, `{"enabled":true}`, apitest.Bearer(viewerISU+1)).Data(t, &other)
+	w.server.Do(t, "GET", connectionPath, nil, apitest.Bearer(viewerISU+1)).Data(t, &other)
 	if other.Generation == nil || *other.Generation == g || len(other.Entries) != 0 {
 		t.Fatal("owner isolation")
 	}
-	requireConflict(t, w.api("PUT", syncPath, off(*other.Generation), 409), "generation")
-	w.api("PUT", syncPath, `{"enabled":false}`, 409)
-	w.api("PUT", syncPath, `{"enabled":false,"generation":null}`, 409)
-	if got := w.get(); len(got.Entries) != 1 || got.Revision != 3 || got.Entries[0].PeriodKey != "2026-2" || w.enable() != g {
-		t.Fatal("GET lost a period or kept a deleted entry")
+	w.disconnect(first)
+	if got := w.get(); len(got.Entries) != 1 || got.Revision != 3 || got.Entries[0].PeriodKey != "2026-2" || *got.Generation != g {
+		t.Fatal("losing one of two agents changed the snapshot")
 	}
-	w.api("PUT", syncPath, off(g), 200)
+	w.disconnect(second)
+	if w.rows(w.viewer) != 0 || w.rows(w.other) != 1 {
+		t.Fatal("last revoke did not erase exactly its owner's settings")
+	}
 	if got := w.get(); got.Enabled || got.Generation != nil || got.Revision != 0 || len(got.Entries) != 0 {
-		t.Fatal("opt out did not clear the state")
-	}
-	var count int
-	if err := w.db.Q(t.Context()).QueryRow(t.Context(), `SELECT count(*) FROM sheet_sync WHERE user_id=$1`, w.viewer).Scan(&count); err != nil || count != 0 {
-		t.Fatalf("remaining rows: %d, %v", count, err)
+		t.Fatal("still enabled after disconnect")
 	}
 	w.api("PUT", entryPath, put(sampleConnection), 409, match(g, 3))
-	w.api("PUT", syncPath, fmt.Sprintf(`{"enabled":true,"generation":"%s"}`, g), 409)
-	if next := w.enable(); next == g {
-		t.Fatal("reused old generation")
+	w.addAgent(w.viewer)
+	w.api("PUT", entryPath, put(sampleConnection), 409, match(g, 3))
+	w.api("DELETE", entryPath, nil, 409, match(g, 3))
+	if w.rows(w.viewer) != 0 {
+		t.Fatal("an old operation created a new generation")
+	}
+	if got := w.get(); got.Generation == nil || *got.Generation == g || got.Revision != 0 || len(got.Entries) != 0 {
+		t.Fatal("reconnection restored stale settings")
 	}
 	w.api("PUT", entryPath, put(sampleConnection), 409, match(g, 0))
-	w.api("DELETE", entryPath, nil, 409, match(g, 0))
-	w.api("PUT", syncPath, off(g), 409)
-	if got := w.get(); !got.Enabled || got.Revision != 0 || len(got.Entries) != 0 {
-		t.Fatal("stale edit reached a new generation")
-	}
-	if ok, err := w.m.Enabled(t.Context(), w.other); err != nil || !ok {
-		t.Fatal("changed the other account")
-	}
 	if len(w.analyzer.ops()) != 0 {
 		t.Fatal("sync contacted the analyzer")
 	}
@@ -193,7 +220,7 @@ func TestSheetSyncOwnGenerationAndErasure(t *testing.T) {
 
 func TestSheetSyncConditionalEditsAlwaysReturnFullSnapshot(t *testing.T) {
 	w := newSyncWorld(t)
-	g := w.enable()
+	g := w.startWithAgent()
 	other := connectionPath + "/5/2026-2"
 	cfg := strings.Replace(sampleConnection, "AUTO", "MANUAL", 1)
 	var got wire.SheetConnections
@@ -220,7 +247,7 @@ func TestSheetSyncConditionalEditsAlwaysReturnFullSnapshot(t *testing.T) {
 
 func TestSheetSyncOnlyAcceptsOneExactStrongPrecondition(t *testing.T) {
 	w := newSyncWorld(t)
-	g := w.enable()
+	g := w.startWithAgent()
 	tag := fmt.Sprintf(`"%s:0"`, g)
 	for _, method := range []string{"PUT", "DELETE"} {
 		var body any
@@ -243,12 +270,8 @@ func TestSheetSyncOnlyAcceptsOneExactStrongPrecondition(t *testing.T) {
 	}
 	w.api("DELETE", entryPath, "{}", 400, match(g, 0))
 	w.api("GET", connectionPath+"?userId=1", nil, 400)
-	w.api("PUT", syncPath+"?enabled=true", off(g), 400)
 	for _, path := range []string{"/0/2026-1", "/42/0000-1", "/42/2026-3", "/42/2026-02", "/42/invalid"} {
 		w.api("PUT", connectionPath+path, put(sampleConnection), 400, match(g, 0))
-	}
-	for _, body := range []string{`{}`, `{"enabled":null}`, `{"enabled":1}`, `{"enabled":true,"userId":"secret"}`, `{"enabled":false,"enabled":true}`, `{"enabled":true}{}`, `{"enabled":true,"generation":"not-a-uuid"}`} {
-		w.api("PUT", syncPath, body, 400)
 	}
 	if got := w.get(); got.Revision != 0 || len(got.Entries) != 0 {
 		t.Fatal("invalid request changed the account")
@@ -257,7 +280,8 @@ func TestSheetSyncOnlyAcceptsOneExactStrongPrecondition(t *testing.T) {
 
 func TestSheetSyncProtectsFutureFormatsEvenAcrossKeys(t *testing.T) {
 	w := newSyncWorld(t)
-	g := w.enable()
+	id := w.addAgent(w.viewer)
+	g := *w.get().Generation
 	w.api("PUT", entryPath, put(sampleConnection), 200, match(g, 0))
 	const future = `{"format":3,"future":{"untouched":true}}`
 	w.exec(`UPDATE sheet_sync SET settings=jsonb_set(settings,'{5:2026-1}',$2::jsonb) WHERE user_id=$1`, w.viewer, future)
@@ -268,12 +292,15 @@ func TestSheetSyncProtectsFutureFormatsEvenAcrossKeys(t *testing.T) {
 	if got := w.get(); got.Revision != 1 || len(got.Entries) != 2 || contract.Equal([]byte(future), got.Entries[0].Connection) != nil {
 		t.Fatal("future connection was rewritten")
 	}
-	w.api("PUT", syncPath, off(g), 200)
+	w.disconnect(id)
+	if w.rows(w.viewer) != 0 {
+		t.Fatal("future settings survived disconnect")
+	}
 }
 
 func TestSheetSyncConcurrentWriters(t *testing.T) {
 	w := newSyncWorld(t)
-	g := w.enable()
+	g := w.startWithAgent()
 	var wg sync.WaitGroup
 	var successes atomic.Int32
 	start := make(chan struct{})
@@ -299,9 +326,10 @@ func TestSheetSyncConcurrentWriters(t *testing.T) {
 	}
 }
 
-func TestSheetSyncOptOutRacingOfflineWritesCannotRestoreThem(t *testing.T) {
+func TestSheetSyncDisconnectRacingOfflineWritesCannotRestoreThem(t *testing.T) {
 	w := newSyncWorld(t)
-	g := w.enable()
+	id := w.addAgent(w.viewer)
+	g := *w.get().Generation
 	var wg sync.WaitGroup
 	start := make(chan struct{})
 	for range 12 {
@@ -314,19 +342,19 @@ func TestSheetSyncOptOutRacingOfflineWritesCannotRestoreThem(t *testing.T) {
 		})
 	}
 	close(start)
-	w.api("PUT", syncPath, off(g), 200)
+	w.disconnect(id)
 	wg.Wait()
 	if got := w.get(); got.Enabled || got.Revision != 0 || len(got.Entries) != 0 {
 		t.Fatal("write re-enabled syncing")
 	}
-	if w.enable() == g || len(w.get().Entries) != 0 {
-		t.Fatal("write survived opt out")
+	if w.startWithAgent() == g || len(w.get().Entries) != 0 {
+		t.Fatal("write survived disconnect")
 	}
 }
 
 func TestSheetSyncRejectsUnexpectedFieldsWithoutEchoingThem(t *testing.T) {
 	w := newSyncWorld(t)
-	g := w.enable()
+	g := w.startWithAgent()
 	ok := put(sampleConnection)
 	for _, field := range []string{"userId", "owner", "isu", "name", "rowKey", "rowOccurrence", "row", "keyKind",
 		"subjectName", "url", "tabName", "headerPath", "value", "officialValue", "baseline", "summary"} {
@@ -374,7 +402,7 @@ func compute(n string) string {
 
 func TestSheetSyncFormulaShapesAndBounds(t *testing.T) {
 	w := newSyncWorld(t)
-	g := w.enable()
+	g := w.startWithAgent()
 	revision := int64(0)
 	check := func(valid bool, value string) {
 		t.Helper()
@@ -444,7 +472,7 @@ func TestSheetSyncFormulaShapesAndBounds(t *testing.T) {
 
 func TestSheetSyncAccountLimitsRollBackAndAllowDeletion(t *testing.T) {
 	w := newSyncWorld(t)
-	g := w.enable()
+	g := w.startWithAgent()
 	large := compute(manyCells(251))
 	var size int
 	if err := w.db.Q(t.Context()).QueryRow(t.Context(), `SELECT octet_length(jsonb_build_object('99:2026-1',$1::jsonb)::text)`, large).Scan(&size); err != nil {
@@ -470,50 +498,19 @@ func TestSheetSyncAccountLimitsRollBackAndAllowDeletion(t *testing.T) {
 	}
 }
 
-type testRevoker struct {
-	owner uuid.UUID
-	err   error
-}
-
-func (r *testRevoker) RevokeSheetWatch(ctx context.Context, owner uuid.UUID) error {
-	if err := db.MustTx(ctx); err != nil {
-		return err
-	}
-	r.owner = owner
-	return r.err
-}
-
-func TestSheetSyncOptOutAndGrantRevocationAreAtomic(t *testing.T) {
-	w := newSyncWorld(t)
-	g := w.enable()
-	w.api("PUT", entryPath, put(sampleConnection), 200, match(g, 0))
-	revoker := &testRevoker{err: errors.New("synthetic revocation failure")}
-	w.m.s.revoker = revoker
-	w.api("PUT", syncPath, off(g), 500)
-	if revoker.owner != w.viewer || len(w.get().Entries) != 1 {
-		t.Fatal("revocation failure was not atomic")
-	}
-	revoker.err = nil
-	w.api("PUT", syncPath, off(g), 200)
-	if enabled, err := w.m.Enabled(t.Context(), w.viewer); err != nil || enabled {
-		t.Fatal("revocation did not turn off sync")
-	}
-}
-
 func TestSheetSyncGolden(t *testing.T) {
 	w := newSyncWorld(t)
-	body := contract.Read(t, "requests/SheetSyncRequest.json")
-	syncReq := contract.Request[wire.SheetSyncRequest](t, "requests/SheetSyncRequest.json")
-	w.exec(`INSERT INTO sheet_sync(user_id,generation) VALUES ($1,$2)`, w.viewer, syncReq.Generation)
+	w.addAgent(w.viewer)
+	g := uuid.MustParse("00000000-0000-4000-8000-000000000791")
+	w.exec(`INSERT INTO sheet_sync(user_id,generation) VALUES ($1,$2)`, w.viewer, g)
 	for _, tc := range []struct {
 		method, path, fixture string
 		body                  []byte
 		with                  []apitest.With
 	}{
-		{"PUT", syncPath, "setSheetSync", body, nil},
-		{"PUT", entryPath, "putSheetConnection", contract.Read(t, "requests/PutSheetConnectionRequest.json"), []apitest.With{match(*syncReq.Generation, 0)}},
+		{"PUT", entryPath, "putSheetConnection", contract.Read(t, "requests/PutSheetConnectionRequest.json"), []apitest.With{match(g, 0)}},
 		{"GET", connectionPath, "sheetConnections", nil, nil},
-		{"DELETE", entryPath, "deleteSheetConnection", nil, []apitest.With{match(*syncReq.Generation, 1)}},
+		{"DELETE", entryPath, "deleteSheetConnection", nil, []apitest.With{match(g, 1)}},
 	} {
 		res := w.api(tc.method, tc.path, tc.body, 200, tc.with...)
 		if err := contract.Equal(contract.Read(t, "http/sheets/"+tc.fixture+".json"), res.Body); err != nil {
@@ -524,7 +521,7 @@ func TestSheetSyncGolden(t *testing.T) {
 
 func TestSheetSyncSuccessfulNoOpsConsumeTheirTagsAndOverflowNeverWraps(t *testing.T) {
 	w := newSyncWorld(t)
-	g := w.enable()
+	g := w.startWithAgent()
 	w.api("DELETE", entryPath, nil, 200, match(g, 0))
 	requireConflict(t, w.api("PUT", entryPath, put(sampleConnection), 409, match(g, 0)), "revision")
 	w.api("PUT", entryPath, put(sampleConnection), 200, match(g, 1))
@@ -537,5 +534,103 @@ func TestSheetSyncSuccessfulNoOpsConsumeTheirTagsAndOverflowNeverWraps(t *testin
 	if got := w.get(); got.Revision != 9223372036854775807 || len(got.Entries) != 1 {
 		t.Fatal("revision wrapped or a failed delete took effect")
 	}
-	w.api("PUT", syncPath, off(g), 200)
+}
+
+func TestSheetSyncTwoRevocationsAndStaleEdit(t *testing.T) {
+	w := newSyncWorld(t)
+	for range 12 {
+		a, b := w.addAgent(w.viewer), w.addAgent(w.viewer)
+		g := *w.get().Generation
+		w.api("PUT", entryPath, put(sampleConnection), 200, match(g, 0))
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		for _, id := range []uuid.UUID{a, b} {
+			wg.Go(func() {
+				<-start
+				if _, err := w.db.Pool().Exec(t.Context(), "UPDATE connections SET revoked_at=now() WHERE id=$1", id); err != nil {
+					t.Error(err)
+				}
+			})
+		}
+		close(start)
+		w.api("PUT", entryPath, put(sampleConnection), 409, match(g, 0))
+		wg.Wait()
+		if w.rows(w.viewer) != 0 {
+			t.Fatal("concurrent revocations each counted the other agent")
+		}
+	}
+}
+
+func TestSheetSyncClaimAndFinalDeparture(t *testing.T) {
+	w := newSyncWorld(t)
+	for range 8 {
+		old, next := w.addAgent(w.viewer), w.addAgent(w.viewer)
+		w.exec("UPDATE connections SET token_hash=NULL WHERE id=$1", next)
+		g := *w.get().Generation
+		w.api("PUT", entryPath, put(sampleConnection), 200, match(g, 0))
+		var wg sync.WaitGroup
+		start := make(chan struct{})
+		for _, step := range []struct {
+			sql string
+			id  uuid.UUID
+		}{
+			{"UPDATE connections SET revoked_at=now() WHERE id=$1", old},
+			{"UPDATE connections SET token_hash=repeat('a',64) WHERE id=$1", next},
+		} {
+			wg.Go(func() {
+				<-start
+				if _, err := w.db.Pool().Exec(t.Context(), step.sql, step.id); err != nil {
+					t.Error(err)
+				}
+			})
+		}
+		close(start)
+		w.api("DELETE", entryPath, nil, 409, match(g, 0))
+		wg.Wait()
+		got := w.get()
+		if !got.Enabled || got.Generation == nil {
+			t.Fatal("newly claimed agent lost eligibility")
+		}
+		if *got.Generation == g {
+			if got.Revision != 1 || len(got.Entries) != 1 {
+				t.Fatal("an uninterrupted generation lost state")
+			}
+		} else if got.Revision != 0 || len(got.Entries) != 0 {
+			t.Fatal("reconnection inherited stale settings")
+		}
+		w.exec("DELETE FROM connections WHERE id=$1", next)
+		if w.rows(w.viewer) != 0 {
+			t.Fatal("deleting the last agent left a snapshot")
+		}
+	}
+}
+
+func TestSheetSyncCleanupNeedsNoRegistryUpdatePrivilege(t *testing.T) {
+	w := newSyncWorld(t)
+	id := w.addAgent(w.viewer)
+	w.get()
+	ctx := t.Context()
+	tx, err := w.db.Pool().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(context.Background())
+	_, err = tx.Exec(ctx, `CREATE ROLE test_sheet_departure NOLOGIN NOSUPERUSER;
+		GRANT USAGE ON SCHEMA public TO test_sheet_departure;
+		GRANT SELECT, UPDATE(revoked_at) ON connections TO test_sheet_departure;
+		GRANT SELECT ON sheet_sync_agents TO test_sheet_departure;
+		GRANT SELECT, UPDATE, DELETE ON sheet_sync TO test_sheet_departure;
+		SET LOCAL ROLE test_sheet_departure`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, "UPDATE connections SET revoked_at=now() WHERE id=$1", id); err != nil {
+		t.Fatal(err)
+	}
+	var cleared bool
+	err = tx.QueryRow(ctx, `SELECT NOT has_table_privilege(current_user,'connection_clients','UPDATE')
+		AND NOT EXISTS (SELECT FROM sheet_sync WHERE user_id=$1)`, w.viewer).Scan(&cleared)
+	if err != nil || !cleared {
+		t.Fatal("privilege boundary or cleanup failed", err)
+	}
 }

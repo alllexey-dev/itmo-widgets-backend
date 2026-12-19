@@ -6,7 +6,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// SheetConnections is one owner's complete snapshot. Without an opt-in the
+// SheetConnections is one owner's complete snapshot. Without a connected agent the
 // generation is nil, revision is zero and entries is empty.
 type SheetConnections struct {
 	Enabled    bool                   `json:"enabled"`
@@ -20,11 +20,6 @@ type SheetConnectionEntry struct {
 	SubjectID  int64           `json:"subjectId"`
 	PeriodKey  string          `json:"periodKey"`
 	Connection json.RawMessage `json:"connection"`
-}
-
-type SheetSyncRequest struct {
-	Enabled    bool       `json:"enabled" jsonx:"required"`
-	Generation *uuid.UUID `json:"generation"`
 }
 
 type PutSheetConnectionRequest struct {

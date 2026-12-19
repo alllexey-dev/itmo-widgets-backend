@@ -16,9 +16,7 @@ func TestSheetsFixtures(t *testing.T) {
 }
 
 func TestSheetConnectionFixtures(t *testing.T) {
-	contract.Request[wire.SheetSyncRequest](t, "requests/SheetSyncRequest.json")
 	contract.Request[wire.PutSheetConnectionRequest](t, "requests/PutSheetConnectionRequest.json")
-	contract.RoundTripHTTP[wire.SheetConnections](t, "http/sheets/setSheetSync.json")
 	contract.RoundTripHTTP[wire.SheetConnections](t, "http/sheets/sheetConnections.json")
 	contract.RoundTripHTTP[wire.SheetConnections](t, "http/sheets/putSheetConnection.json")
 	contract.RoundTripHTTP[wire.SheetConnections](t, "http/sheets/deleteSheetConnection.json")

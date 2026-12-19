@@ -19,12 +19,21 @@ func (m *Module) WatchSheets(ctx context.Context, owner uuid.UUID) ([]ports.Watc
 	if err := db.MustTx(ctx); err != nil {
 		return nil, err
 	}
-	snapshot, err := m.s.st.connections(ctx, owner)
+	if m.s.agents == nil {
+		return nil, apierr.Denied()
+	}
+	connected, err := m.s.agents.LockSheetAgent(ctx, owner)
 	if err != nil {
 		return nil, err
 	}
-	if !snapshot.Enabled {
+	if !connected {
 		return nil, apierr.Denied()
+	}
+	// Before the phone's first GET there is no generation and no selection.
+	// An agent can read an empty plan but must never create a snapshot.
+	snapshot, err := m.s.st.connections(ctx, owner)
+	if err != nil {
+		return nil, err
 	}
 	bySheet := make(map[string]map[ports.WatchedCell]bool)
 	for _, entry := range snapshot.Entries {

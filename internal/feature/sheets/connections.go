@@ -32,13 +32,6 @@ type syncVersion struct {
 	revision   int64
 }
 
-// Enabled checks only the owner's opt-in, not permission to read the data.
-func (m *Module) Enabled(ctx context.Context, owner uuid.UUID) (bool, error) {
-	var enabled bool
-	err := m.s.st.db.Q(ctx).QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM sheet_sync WHERE user_id = $1)`, owner).Scan(&enabled)
-	return enabled, err
-}
-
 func syncConflict(reason string) error {
 	return apierr.New(http.StatusConflict, apierr.Conflict, "sheet_sync_"+reason)
 }
@@ -82,9 +75,10 @@ func (s *store) connections(ctx context.Context, owner uuid.UUID) (wire.SheetCon
 	return out, nil
 }
 
-// The user lock covers first opt-in, changes, revocation and account deletion.
+// Lock the owner, registry and one claimed agent in that order. Only GET may create
+// an empty generation. A stale write can never create one after a disconnect.
 // Check the resulting snapshot before commit; a size error rolls back the edit and revision.
-func (s *service) editConnections(ctx context.Context, owner uuid.UUID, edit func(context.Context, syncVersion) error) (wire.SheetConnections, error) {
+func (s *service) withConnections(ctx context.Context, owner uuid.UUID, edit func(context.Context, syncVersion) error) (wire.SheetConnections, error) {
 	var out wire.SheetConnections
 	err := s.st.db.InTx(ctx, func(ctx context.Context) error {
 		if s.locker == nil {
@@ -97,14 +91,38 @@ func (s *service) editConnections(ctx context.Context, owner uuid.UUID, edit fun
 		if !found {
 			return apierr.Denied()
 		}
-		var current syncVersion
-		err = s.st.db.Q(ctx).QueryRow(ctx, `SELECT generation, revision FROM sheet_sync WHERE user_id=$1`, owner).
-			Scan(&current.generation, &current.revision)
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return err
+		var connected bool
+		if s.agents != nil {
+			connected, err = s.agents.LockSheetAgent(ctx, owner)
+			if err != nil {
+				return err
+			}
 		}
-		if err := edit(ctx, current); err != nil {
-			return err
+		if !connected {
+			if edit != nil {
+				return syncConflict("revision")
+			}
+			out.Entries = []wire.SheetConnectionEntry{}
+			return nil
+		}
+		q := s.st.db.Q(ctx)
+		if edit == nil {
+			if _, err := q.Exec(ctx, `INSERT INTO sheet_sync(user_id) VALUES ($1) ON CONFLICT DO NOTHING`, owner); err != nil {
+				return err
+			}
+		} else {
+			var current syncVersion
+			err = q.QueryRow(ctx, `SELECT generation, revision FROM sheet_sync WHERE user_id=$1 FOR UPDATE`, owner).
+				Scan(&current.generation, &current.revision)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return syncConflict("revision")
+			}
+			if err != nil {
+				return err
+			}
+			if err := edit(ctx, current); err != nil {
+				return err
+			}
 		}
 		out, err = s.st.connections(ctx, owner)
 		return err
@@ -115,36 +133,10 @@ func (s *service) editConnections(ctx context.Context, owner uuid.UUID, edit fun
 	return out, nil
 }
 
-func (s *service) setSync(ctx context.Context, owner uuid.UUID, req wire.SheetSyncRequest) (wire.SheetConnections, error) {
-	return s.editConnections(ctx, owner, func(ctx context.Context, current syncVersion) error {
-		if req.Generation != nil && *req.Generation != current.generation {
-			return syncConflict("generation")
-		}
-		q := s.st.db.Q(ctx)
-		if req.Enabled {
-			if current.generation != uuid.Nil {
-				return nil
-			}
-			_, err := q.Exec(ctx, `INSERT INTO sheet_sync (user_id) VALUES ($1)`, owner)
-			return err
-		}
-		if req.Generation == nil || current.generation == uuid.Nil {
-			return syncConflict("generation")
-		}
-		if s.revoker != nil {
-			if err := s.revoker.RevokeSheetWatch(ctx, owner); err != nil {
-				return err
-			}
-		}
-		_, err := q.Exec(ctx, `DELETE FROM sheet_sync WHERE user_id=$1`, owner)
-		return err
-	})
-}
-
 // PUT replaces just one key and DELETE removes it. No client clocks, retries
 // or merge rules: only the current snapshot's exact precondition can advance it.
 func (s *service) editEntry(ctx context.Context, owner uuid.UUID, expected syncVersion, edit wire.SheetConnectionEntry) (wire.SheetConnections, error) {
-	return s.editConnections(ctx, owner, func(ctx context.Context, current syncVersion) error {
+	return s.withConnections(ctx, owner, func(ctx context.Context, current syncVersion) error {
 		if current.generation == uuid.Nil || expected != current {
 			return syncConflict("revision")
 		}

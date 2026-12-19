@@ -2753,7 +2753,7 @@
     "/api/sheets/connections": {
       "get": {
         "operationId": "sheetConnection_sheetConnections",
-        "description": "App ITMO.ID bearer only. No query parameters. See docs/contracts/sheet-connections.md.",
+        "description": "Owner ITMO.ID bearer only. No query parameters. The first read with a claimed self-hosted agent creates an empty generation. A final disconnect erases it. See docs/contracts/sheet-connections.md.",
         "responses": {
           "200": {
             "content": {
@@ -2771,57 +2771,6 @@
                   "type": "string",
                   "pattern": "^\"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:(0|[1-9][0-9]{0,18})\"$",
                   "example": "\"00000000-0000-4000-8000-000000000791:1\""
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "sheets"
-        ]
-      }
-    },
-    "/api/sheets/connections/sync": {
-      "put": {
-        "operationId": "sheetConnection_setSheetSync",
-        "description": "App ITMO.ID bearer only. No query parameters. See docs/contracts/sheet-connections.md.",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SheetSyncRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponseSheetConnections"
-                }
-              }
-            },
-            "description": "Full snapshot",
-            "headers": {
-              "ETag": {
-                "description": "Current generation and revision in quotes. Present only while enabled.",
-                "schema": {
-                  "type": "string",
-                  "pattern": "^\"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:(0|[1-9][0-9]{0,18})\"$",
-                  "example": "\"00000000-0000-4000-8000-000000000791:1\""
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "conflict: sheet_sync_generation (not the current generation).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponseSheetConnections"
                 }
               }
             }
@@ -2900,7 +2849,7 @@
             }
           },
           "409": {
-            "description": "conflict: sheet_sync_revision (off or stale tag), sheet_sync_format or sheet_sync_limit. Fetch the current snapshot before any new edit.",
+            "description": "conflict: sheet_sync_revision (no eligible agent or stale tag), sheet_sync_format or sheet_sync_limit. Fetch the current snapshot before any new edit.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2971,7 +2920,7 @@
             }
           },
           "409": {
-            "description": "conflict: sheet_sync_revision (off or stale tag), sheet_sync_format or sheet_sync_limit. Fetch the current snapshot before any new edit.",
+            "description": "conflict: sheet_sync_revision (no eligible agent or stale tag), sheet_sync_format or sheet_sync_limit. Fetch the current snapshot before any new edit.",
             "content": {
               "application/json": {
                 "schema": {
@@ -12676,7 +12625,7 @@
           "revision",
           "entries"
         ],
-        "description": "Complete account snapshot. Off: generation null, revision 0 and entries empty. On: all active entries ordered by subject and period."
+        "description": "One account snapshot for owners with a claimed self-hosted agent. Without one: enabled false, generation null, revision 0 and entries empty. Otherwise all active entries ordered by subject and period."
       },
       "SheetRuleResponse": {
         "type": "object",
@@ -12720,33 +12669,6 @@
           "rule",
           "status"
         ]
-      },
-      "SheetSyncRequest": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "enabled": {
-            "type": "boolean"
-          },
-          "generation": {
-            "oneOf": [
-              {
-                "type": "string",
-                "format": "uuid",
-                "not": {
-                  "const": "00000000-0000-0000-0000-000000000000"
-                }
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "enabled"
-        ],
-        "description": "Only an explicit opt-in may omit generation or send null. Turning off requires the current generation."
       },
       "SportAttemptReportRequest": {
         "type": "object",

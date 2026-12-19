@@ -3,12 +3,12 @@
 Wire changes follow the [compatibility rule](compatibility.md). See
 [ADR 0050](../decisions/0050-sheet-connections.md) and [privacy](privacy.md).
 
-Sync is off by default for every account. Connecting to ITMO.Widgets, signing
-in, connecting a spreadsheet locally and enabling AI rules do not enable sync.
-Only a separate, explicit opt-in permits the app to upload eligible existing
-and new connections. The phone must confirm that exactly one row contains
-the owner's ISU. A name match, a different student, an ambiguous ISU, or a
-row chosen manually without that confirmation stays local.
+The phone synchronizes eligible existing and new choices automatically
+while the owner has at least one connected self-hosted ITMO.Widgets agent.
+There is no sync switch. A previously connected agent qualifies too. The
+phone must confirm that exactly one row contains the owner's ISU. A name
+match, another student, an ambiguous ISU or a manually selected row without
+that confirmation stays local.
 
 The scope key is the bearer owner's account, positive `subjectId` (int64)
 and `periodKey` (four-digit nonzero-leading study year and half, for
@@ -26,17 +26,15 @@ including the web's `user` scope, may read or write. The
 These routes are independent of `SHEET_RULES_ENABLED`. They neither create a
 shared link nor request analysis, and grant no agent access.
 
-The choice is global for this account, not per device. The owner edits
-it on a phone. An agent separately authorised for `watch:sheets` may poll
-the current read-only watch list through the connections module. All
-such agents see the same inputs to the chosen formula. There is no
-per-agent settings queue, acknowledgement or history. Disabling sync
-also revokes the grant under the owner lock when connections is present.
+The choice is global for this account, not per device. A connected agent
+does not by itself have permission to read even a projection. The connections
+module separately checks the agent's current `watch:marks` grant and its
+prerequisites. All authorised agents see the same inputs to the chosen
+formula. There is no per-agent settings queue, acknowledgement or history.
 
 | Method and route | Input |
 |---|---|
 | `GET /api/sheets/connections` | None |
-| `PUT /api/sheets/connections/sync` | JSON `{enabled, generation?}` |
 | `PUT /api/sheets/connections/{subjectId}/{periodKey}` | `If-Match` and JSON `{connection}` |
 | `DELETE /api/sheets/connections/{subjectId}/{periodKey}` | `If-Match`, no body |
 
@@ -51,26 +49,30 @@ No route accepts query parameters. Every HTTP 200 returns the full
   of the entire snapshot, for example `"00000000-0000-4000-8000-000000000791:3"`.
   Off has no tag. All successful responses have `Cache-Control: no-store`.
 
-## Consent and conflict handling
+## Membership and conflict handling
 
-- A deliberate enable with `enabled:true` and absent or null generation
-  creates a random generation at revision 0 if off. Repeating while on keeps
-  the generation, revision and entries. A supplied generation must be current.
-- Disable with `enabled:false` and the current generation. This does not depend
-  on the latest revision: the owner can always erase the entire generation,
-  including unreadable configurations. Revoking sheet watching and deleting
-  the row are one transaction. A later opt-in starts empty with a fresh UUID.
-- Never enqueue or automatically retry an enable. The server cannot tell a
-  replay of a generation-less enable from a new opt-in. Read the current
-  state after an uncertain result and ask again if needed. Ordinary edits
-  never enable sync.
+- Membership means a claimed, non-revoked `AGENT` connection of the active
+  self-hosted `itmo-widgets-agent` registry entry. The legacy null registry
+  id counts only for membership. An unclaimed QR, MCP server, web session
+  or different client does not count. A heartbeat, a working ITMO session
+  and a watch grant are not required to keep settings.
+- The first phone GET with an agent creates an empty snapshot at revision 0
+  with a random generation. This works for existing accounts without a bulk
+  import. An agent read before this first GET returns an empty plan; neither
+  that read nor an edit creates a row. Without an agent GET returns off.
+- Disconnecting one of several agents leaves the snapshot alone. The last
+  departure, registry suspension or loss of self-hosted status erases it in
+  the same transaction. Reconnecting starts with a fresh generation. A
+  temporary `AGENT_ENABLED=false` is not a disconnect. With the connections
+  module switched off, GET returns off and edits are refused without erasing
+  existing rows. Account deletion always erases the snapshot.
 - To edit one key, send exactly one `If-Match` header equal to the current
   strong tag, quotes included. Use lowercase UUID text, a colon and the
   unsigned decimal revision without leading zeros. Neither weak tags,
   lists nor `*` are accepted. Every accepted PUT or DELETE consumes that
   revision, even if the value was already the same or absent.
-- The owner lock serializes changes, opt-out and account deletion. A GET
-  reads one snapshot. Concurrent writers, even on different keys, cannot
+- The owner lock serializes edits and account deletion. Membership is
+  locked for each operation. A GET reads one snapshot. Concurrent writers, even on different keys, cannot
   both advance the same revision. On a conflict or a lost response, GET
   again and adopt the server snapshot. Do not retry the old operation with
   a fresh tag. Discard old pending edits on a generation change.
@@ -113,6 +115,5 @@ but excluding the API envelope. Deleting a key frees its slot and bytes.
   per the normal authentication rules.
 - 409 `conflict`, with one of these messages and no partial changes:
   - `sheet_sync_revision`: the tag is stale or syncing is off;
-  - `sheet_sync_generation`: missing or stale generation on the switch;
   - `sheet_sync_limit`: the result exceeds an owner limit;
   - `sheet_sync_format`: a stored connection uses an unsupported format.

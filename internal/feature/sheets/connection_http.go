@@ -20,8 +20,7 @@ import (
 const connectionPath = "/api/sheets/connections"
 
 func connectionRoutes(r *httpx.Router, s *service) {
-	r.Handle("GET "+connectionPath, phone(s.st.connectionsHTTP))
-	r.Handle("PUT "+connectionPath+"/sync", phone(s.setSyncHTTP))
+	r.Handle("GET "+connectionPath, phone(s.connectionsHTTP))
 	r.Handle("PUT "+connectionPath+"/{subjectId}/{periodKey}", phone(s.editEntryHTTP))
 	r.Handle("DELETE "+connectionPath+"/{subjectId}/{periodKey}", phone(s.editEntryHTTP))
 }
@@ -73,28 +72,8 @@ func connectionBody(r *http.Request) (*node, error) {
 	return n, nil
 }
 
-func (s *store) connectionsHTTP(r *http.Request, owner uuid.UUID) (wire.SheetConnections, error) {
-	return s.connections(r.Context(), owner)
-}
-
-func (s *service) setSyncHTTP(r *http.Request, owner uuid.UUID) (wire.SheetConnections, error) {
-	n, err := connectionBody(r)
-	if err != nil {
-		return wire.SheetConnections{}, err
-	}
-	enabled := n.get("enabled")
-	if !only(n, "enabled", "generation") || enabled == nil || enabled.kind != kindBool {
-		return wire.SheetConnections{}, apierr.InvalidBody()
-	}
-	req := wire.SheetSyncRequest{Enabled: enabled.bool}
-	if g := n.get("generation"); g != nil && !g.isNull() {
-		id, ok := nonzeroUUID(g)
-		if !ok {
-			return wire.SheetConnections{}, apierr.InvalidBody()
-		}
-		req.Generation = &id
-	}
-	return s.setSync(r.Context(), owner, req)
+func (s *service) connectionsHTTP(r *http.Request, owner uuid.UUID) (wire.SheetConnections, error) {
+	return s.withConnections(r.Context(), owner, nil)
 }
 
 func (v syncVersion) etag() string {

@@ -152,14 +152,6 @@
     "minCore": "1.7.0"
   },
   {
-    "id": "SheetSyncRequest",
-    "kind": "request",
-    "method": null,
-    "path": null,
-    "file": "requests/SheetSyncRequest.json",
-    "minCore": "1.8.0"
-  },
-  {
     "id": "SportAttemptReportRequest",
     "kind": "request",
     "method": null,
@@ -1166,14 +1158,6 @@
     "path": "/api/friends/{isu}/request",
     "file": "http/friends/sendFriendRequest.json",
     "minCore": "1.2.0"
-  },
-  {
-    "id": "setSheetSync",
-    "kind": "http",
-    "method": "PUT",
-    "path": "/api/sheets/connections/sync",
-    "file": "http/sheets/setSheetSync.json",
-    "minCore": "1.8.0"
   },
   {
     "id": "sheetConnections",
