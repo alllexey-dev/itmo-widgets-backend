@@ -126,6 +126,8 @@ func TestAddValidates(t *testing.T) {
 		{"a negative delay", Job{Name: "j", Every: -time.Second, Run: noop}, "negative delay"},
 		{"a negative initial delay", Job{Name: "j", Every: time.Second, InitialDelay: -time.Second, Run: noop}, "negative delay"},
 		{"an unknown scope", Job{Name: "j", Every: time.Second, Scope: Scope(7), Run: noop}, "unknown scope"},
+		{"defer a delay", Job{Name: "j", Every: time.Second, Group: "g", WaitForGroup: true, Run: noop}, "WaitForGroup"},
+		{"defer without group", Job{Name: "j", Cron: "0 0 * * * *", WaitForGroup: true, Run: noop}, "WaitForGroup"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -249,6 +251,42 @@ func TestNoSelfOverlap(t *testing.T) {
 	waitIdle(t, s)
 	if b.runs.Load() != 2 {
 		t.Fatalf("runs = %d, want 2", b.runs.Load())
+	}
+}
+
+func TestCronWaitsForFastPollWithoutLosingASlotOrOverlapping(t *testing.T) {
+	for _, loseLease := range []bool{false, true} {
+		g := heldGate()
+		poll := newBlocking()
+		s, c := newManual(t, g,
+			Job{Name: "lessons", Cron: "0 */10 * * * *", Group: "sport", WaitForGroup: true, Run: noop},
+			Job{Name: "limits", Every: 3 * time.Second, Group: "sport", Run: poll.run},
+		)
+		c.Set(start.Add(10*time.Minute - time.Second))
+		if got := s.RunDue(); len(got) != 1 || got[0] != "limits" {
+			t.Fatalf("poll not running: %v", got)
+		}
+		poll.waitStarted(t)
+		c.Advance(time.Second)
+		if got := s.RunDue(); len(got) != 0 || trigger(t, s, "lessons") {
+			t.Fatalf("catalog overlaps poll: %v", got)
+		}
+		c.Advance(time.Second)
+		if loseLease {
+			g.held.Store(false)
+			s.StopLeaderJobs()
+		}
+		close(poll.release)
+		waitIdle(t, s)
+		g.held.Store(true)
+		got := s.RunDue()
+		if loseLease && len(got) != 0 || !loseLease && (len(got) != 1 || got[0] != "lessons") {
+			t.Fatalf("lost lease %v, catalog after poll: %v", loseLease, got)
+		}
+		waitIdle(t, s)
+		if !info(t, s, "lessons").Next.Equal(start.Add(20 * time.Minute)) {
+			t.Fatal("catalog cron drifted")
+		}
 	}
 }
 

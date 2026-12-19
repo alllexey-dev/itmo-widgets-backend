@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Recheck a parked agent poll from the last page it actually read, so an
+  event committed on another instance cannot be delayed until the poll deadline.
+
 - New accounts share the day and month of birth with accepted friends by
   default, on every client version. Existing accounts keep their choice,
   including no choice (hidden). No schema change or backfill (ITMO.Widgets#736).
@@ -21,6 +24,17 @@
   one line per module. The server's stack files need the same edits before
   the deploy, as listed in the [cut-over runbook](docs/ops/go-cutover.md),
   which also has the checks and the rollback.
+- Sport: check places three seconds after each pass, backing off to a minute
+  on upstream errors. Serve both queues on each pass. Reserve up to the
+  available places in FIFO order in the free queue. Stop on a booked report
+  and [retry by outcome](docs/contracts/sport-automation.md#retry-intervals),
+  with a five-minute floor for iOS alerts. Stop after five unanswered pushes
+  in a row; new entries have an overall cap of 50 (ITMO.Widgets#792).
+- An agent can [report a refused sport attempt](docs/contracts/sport-automation.md#agent-refusals)
+  by its event ID. Only a committed cancellation of that entry notifies
+  the owner. Plain cancellations and older agents do not trigger this alert.
+  Contract change: `openapi`, `reportAgentSportRejection`, `SportRejectedAttemptRequest`,
+  `SPORT_AGENT_REJECTED_PAYLOAD`.
 - The Kotlin sources, the Gradle build, its CI job and the Kotlin image's
   `deploy/Dockerfile` are removed: the Kotlin implementation is the tag
   `v1.23.1`, its last release. The migrations moved to `migrations/` and the
@@ -93,7 +107,8 @@
   takes `SportAttemptReportRequest {attempt, lessonId, outcome, reason?,
   receivedAt, startedAt?, finishedAt}`, one report per attempt and install
   (`X-Client` `install`), stored as sent; unknown and foreign attempts are 404.
-  Diagnostics only: a report never changes queue state. The executor of an
+  Reports also inform [retry timing](docs/contracts/sport-automation.md#retry-intervals).
+  The executor of an
   attempt is now decided once at the reservation, and delivery follows it. New
   daily counters `sport_attempt`, `sport_attempt_report` and
   `sport_attempt_reported`. Attempts and reports are deleted 30 days after the

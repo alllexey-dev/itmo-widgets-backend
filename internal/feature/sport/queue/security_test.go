@@ -12,6 +12,7 @@ import (
 )
 
 var moduleRoutes = []struct{ method, path, body string }{
+	{"POST", "/api/client/sport/attempts/rejected", `{}`},
 	{"POST", "/api/sport/attempts/report", `{}`},
 	{"POST", "/api/sport/auto-sign/entry/create", `{"prototypeLessonId":1}`},
 	{"GET", "/api/sport/auto-sign/entry/my", ""},

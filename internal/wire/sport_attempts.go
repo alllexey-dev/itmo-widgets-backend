@@ -2,6 +2,12 @@ package wire
 
 import "github.com/alllexey-dev/itmo-widgets-backend/internal/platform/jsonx"
 
+// SportRejectedAttemptRequest identifies one AGENT reservation by its event ID.
+type SportRejectedAttemptRequest struct {
+	Attempt  string `json:"attempt" jsonx:"required"`
+	LessonID int64  `json:"lessonId" jsonx:"required"`
+}
+
 // SportAttemptReportRequest is what a device says happened to one sport attempt (POST /api/sport/attempts/report).
 // Diagnostics only: queue state stays with mark-satisfied and cancel. The instants are the device's clock, stored as
 // sent.

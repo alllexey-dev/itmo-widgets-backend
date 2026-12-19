@@ -171,7 +171,7 @@ budgets are deliberately different:
 |---|---|
 | Unresolved forecasts | Reserve at most `max(available - 1, 0)` auto attempts; transfer remaining eligible forecasts to free queues. |
 | Already-bound auto entries | Reserve at most `available` eligible attempts. |
-| Free queue | Reserve at most one eligible attempt when `available > 0`. |
+| Free queue | Reserve at most `available` eligible attempts in FIFO order. |
 
 Ineligible/debounced candidates do not spend an opportunity, and neither does an
 owner with no registered device a push can reach and no
@@ -232,8 +232,9 @@ Notification processing uses this boundary:
    only if its ID and token still match, so cleanup cannot delete a replacement
    registration. Diagnostics omit tokens, response payloads, and raw exceptions.
 
-Attempts have a 15-minute minimum interval and default maximum of ten. They count
-**committed attempts**, not successful FCM delivery or booking confirmations. An
+New entries allow at most 50 **committed attempts**, not successful FCM
+deliveries or booking confirmations. Existing entries keep their stored cap.
+This is independent of the rolling quota on creating auto entries. An
 attempt is reserved only when the owner has at least one registered device a
 push can reach, or an agent live for `sport` ([agents](connections.md#who-books-a-sport-place)) (every device but an iOS one with alerts turned off, see
 [device registration](notifications.md#device-registration)); a user whose
@@ -241,7 +242,29 @@ application never registered, whose devices were all removed as unregistered, or
 whose only device is an iPhone with alerts off, cannot exhaust the limit without
 ever receiving a message.
 The final reservation sets `GAVE_UP_NOTIFYING`; that final intent may still be
-sent, but no further attempt is scheduled.
+sent, but no further attempt is scheduled. Five consecutive pushes without a
+report also stop the entry after the fifth has had two minutes to answer.
+A report from any installation breaks this streak, as does a reservation for
+an agent. Missing reservation history does not prove a streak. The check runs
+before a retry and once a minute even if the lesson stays full.
+
+### Retry intervals
+
+Only the latest reservation of this entry, owner and lesson can shorten the
+wait. Use the last device report by server receipt time (then row id), not
+the phone's clock. Intervals run from the reservation.
+
+| Result received within two minutes | Earliest next attempt if places are still available |
+|---|---|
+| `FULL` or `REJECTED` | On the next limits pass |
+| `FAILED` with `network`, `timeout` or `myitmo_error` | After one minute |
+| Other failure, skipped, no report, late report or agent execution | After 15 minutes |
+
+A new push to any [alerting iPhone](notifications.md#ios-delivery-options)
+has a five-minute minimum interval, even if an Android phone reported the
+outcome. A stored `BOOKED` from any push of that entry takes precedence over
+all retries, even when late. A retry also needs an active entry and a live
+executor and must meet the same deadline and place budget as a first attempt.
 
 There is no durable outbox and no exactly-once delivery promise. If the process
 stops after committing a reservation but before FCM, that attempt can be lost.
@@ -266,10 +289,16 @@ Preparation checks deadlines itself; correctness does not depend on hourly
 cleanup already having run.
 
 Catalog lessons refresh every ten minutes; dictionaries and expiry run hourly.
-Limits are checked every minute at second 30: each pass first revisits
-unresolved forecasts, then notifies the bound-auto queue on odd Moscow minutes
-and the free queue on even ones. Debounce,
-eligibility, failures, and available capacity may postpone any individual attempt.
+The leader polls limits three seconds after the previous run ends. An upstream
+failure delays the next request by 3, 6, 12, 24, 48, then 60 seconds until a
+successful read resets the delay. The limits and catalog jobs cannot overlap.
+If a poll is running when the lesson refresh is due, the refresh waits for
+the group instead of losing the ten-minute slot. Lease loss clears that wait.
+The first successful read and at most one per minute thereafter revisit
+unresolved forecasts. Each successful pass serves the bound-auto queue,
+then any due forecast reconciliation, then the free queue from the same
+answer. A just-bound forecast cannot retry on that answer. The budgets above are per queue, not a
+guarantee that the place will still be free when a device tries to book it.
 
 ## Sections
 
@@ -317,7 +346,7 @@ never books or notifies by itself.
 - **Cap.** A slot admits `ceil(places x SPORT_SECTION_CAP_SHARE)`
   subscribers, at least one when the lesson has places
   (default `0.5`), where places is the lesson's total
-  `limit` from the minute limits pass (`sport_lessons.places_limit`). Section
+  `limit` from the limits pass (`sport_lessons.places_limit`). Section
   subscribers are queued weeks before anyone else, so half the places stay for
   students who book or queue one date at a time. A full slot refuses new
   subscribers (`409`, `full = true`); there is no waitlist, a refused user can
@@ -340,12 +369,15 @@ never books or notifies by itself.
 
 ## Attempt reports
 
-Backend knows that it reserved an attempt and that FCM accepted the push; a
-booking arrives later through `mark-satisfied` or booking sync and a My ITMO
-refusal through `cancel`. Attempt reports say what happened on the device in
-between, so "the push never reached the phone" can be told from "the phone got
-it and failed, and why". They are diagnostics only: a report never changes queue
-state, attempts or the quota.
+Reports from the owner's devices inform [retries](#retry-intervals). A newly
+stored `BOOKED` for a push immediately satisfies that exact entry under the
+owner lock, including the final attempt. It cannot revive a cancelled or
+expired entry, affect a replacement entry for the same lesson, create an
+official booking, or change quota or attempt counters. A report ignored as a
+duplicate or over the per-attempt limit has no effect. An agent uses
+`mark-satisfied` or an [explicit refusal](#agent-refusals); an ordinary
+`cancel` is never evidence of a refusal. A phone report cannot settle an agent attempt.
+Booking sync remains authoritative for the list of confirmed bookings.
 
 **Reservations.** Every reserved attempt writes one `sport_attempts` row in the
 transaction that reserves it: `queue` (`AUTO`, `FREE`), `entry_id`, `attempt`
@@ -413,10 +445,9 @@ Answers:
   installs of the user (two phones) keep a report each. Reports without an
   install id share one slot per attempt: the first is kept. At most 5 reports
   are kept per attempt; more answer 200 and are not stored.
-- **Agent attempts.** A reserved `AGENT` attempt gets no report: an agent tells
-  Backend only what it books or what My ITMO refuses, through
-  `POST /api/sport/{auto,free}-sign/lesson/{lessonId}/{mark-satisfied,cancel}`,
-  and acknowledges events with its next poll's `after`
+- **Agent attempts.** An `AGENT` reservation gets no device report. Agents
+  confirm bookings with `mark-satisfied`, report explicit refusals separately
+  and acknowledge events with the next poll's `after`
   ([connected clients](connections.md#events)).
 - **Counting.** Reservations and reports are also counted per day
   ([server statistics](server-statistics.md#what-is-counted)): reserved push
@@ -429,6 +460,38 @@ Answers:
 - **Logs.** Nothing about a report is logged; the stored row holds no token,
   name or payload.
 
+### Agent refusals
+
+`POST /api/client/sport/attempts/rejected` accepts
+`{"attempt":"sport-free:11:1","lessonId":9001}`. The attempt is the event's
+exact `id`. Send this only for a definitive My ITMO refusal, after ruling
+out a booking that already succeeded. Do not send a reason. Full capacity,
+loss of session, transport failures and user cancellations are not refusals.
+
+- Only the active self-hosted `itmo-widgets-agent` with `sport`, live
+  My ITMO refresh access, a current poll and the same approval as on
+  authentication may report. Approval must precede or equal the reservation.
+  The owner's unexpired event must match the attempt and queue. Events are
+  per owner, not per connection: this is an agent assertion, not a My ITMO
+  receipt or proof of which of the owner's agents executed the attempt.
+- An invalid key or non-positive lesson id is 400. A foreign, unknown,
+  mismatched or device attempt is 404. Missing authorisation or event is 403.
+- Under the owner lock only the current `AGENT` reservation for that entry,
+  number, timestamp and lesson can cancel it. The entry must be `NOTIFIED`
+  or just have reached `GAVE_UP_NOTIFYING` on its exact last attempt.
+  The original event, the 15-minute agent interval and the actual eligibility
+  deadline must still hold. A changed auto match, a confirmed booking,
+  cancellation, satisfaction, expiry or replacement prevents the transition.
+- Success returns `data: {}`, including an obsolete or repeated report while
+  still authorised. Only a committed cancellation triggers one best-effort
+  [notification](notifications.md) to the owner's devices. There is no
+  device report, quota change, extra attempt or retry of the notification.
+- Deploy Backend before the updated agent. Old agents keep sending a
+  lesson-wide `cancel` without this alert. A newer agent on an older Backend
+  must treat an unsupported route (403 under the previous agent policy) or
+  failed report as unconfirmed, never fall back to cancelling a whole lesson.
+  The existing queue rules still apply.
+
 ## One active instance
 
 Backend may run as several processes against one database, but only the
@@ -440,9 +503,9 @@ Two consequences are load bearing rather than incidental:
   ITMO call, push or agent event, and fences the transactions it acts on, so a
   second process never reserves or delivers an attempt for the same entry.
   Per-owner row locks keep each individual transition correct.
-- The minute limits pass picks bound-auto or free notifications by the tick's
-  Moscow minute (odd: auto, even: free), not by a flag in memory, so the
-  cadence survives a restart or a change of the active process.
+- The polling backoff and the time of the next forecast pass are local to
+  the process. A new leader can check both queues immediately. Attempts and
+  their timestamps survive a restart or failover in PostgreSQL.
 
 A single host stays the default: `deploy/compose.yaml` runs one backend
 container, which always holds the lease.

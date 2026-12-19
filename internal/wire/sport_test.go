@@ -93,6 +93,15 @@ func (d sportQueuePush[P]) MarshalJSON() ([]byte, error) {
 	return jsonx.MarshalOmitNull(d.sportQueuePushData)
 }
 
+func TestAgentSportRejectionFixtures(t *testing.T) {
+	req := contract.Request[wire.SportRejectedAttemptRequest](t, "requests/SportRejectedAttemptRequest.json")
+	contract.RoundTripHTTP[struct{}](t, "http/client/reportAgentSportRejection.json")
+	rejected := contract.RoundTripFCM[wire.SportAgentRejectedPayload](t, "fcm/SPORT_AGENT_REJECTED_PAYLOAD.json")
+	if rejected.FcmType() != "SPORT_AGENT_REJECTED_PAYLOAD" || len(rejected.SportLessons) != 1 || req.LessonID != rejected.SportLessons[0].ID || req.Attempt != "sport-free:11:1" {
+		t.Fatal("wrong rejection fixtures")
+	}
+}
+
 func TestSportFCMFixtures(t *testing.T) {
 	booked := contract.RoundTripFCM[wire.SportAgentBookedPayload](t, "fcm/SPORT_AGENT_BOOKED_PAYLOAD.json")
 	if got := booked.FcmType(); got != "SPORT_AGENT_BOOKED_PAYLOAD" {

@@ -229,6 +229,10 @@ agent | GET | /api/sport/free-sign/entry/my | sport | true
 agent | POST | /api/sport/auto-sign/lesson/42/cancel | sport | true
 agent | POST | /api/sport/free-sign/lesson/42/mark-satisfied | sport | true
 agent | POST | /api/sport/sign/sync | sport | true
+agent | POST | /api/client/sport/attempts/rejected | sport | true
+agent | POST | /api/client/sport/attempts/rejected | sport:queue | false
+mcp | POST | /api/client/sport/attempts/rejected | sport | false
+web | POST | /api/client/sport/attempts/rejected | user | false
 agent | POST | /api/schedule/lessons/sync | schedule:write | true
 agent | GET | /api/friends | friends:read | true
 agent | GET | /api/friends | sport | false

@@ -60,6 +60,8 @@ const (
 	// PushLocKeysSportSuccess is the title of a booking a self-hosted agent made; the NSE uses it for its own
 	// bookings too.
 	PushLocKeysSportSuccess = "notification_sport_success"
+	// PushLocKeysSportFailure is the existing argument-free title for a refused sport sign-up.
+	PushLocKeysSportFailure = "notification_sport_failure"
 	// PushLocKeysSportLesson has `loc-args`: the section name and the lesson start as `dd.MM HH:mm` in Europe/Moscow.
 	PushLocKeysSportLesson = "notification_sport_lesson"
 	// PushLocKeysDeviceConnectedTitle is the title of a new connection; added to the app's catalog with the pairing UI.

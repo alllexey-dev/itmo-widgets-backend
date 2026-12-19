@@ -44,6 +44,7 @@ var routes = []route{
 	// The body determines which watch grants the agent needs. The service checks every one.
 	{method: "POST", path: whole("/api/client/signals"), clients: []wire.ClientType{wire.ClientTypeAgent}},
 	{method: "GET", path: whole("/api/client/events"), clients: []wire.ClientType{wire.ClientTypeAgent}, events: true},
+	{method: "POST", path: whole("/api/client/sport/attempts/rejected"), scope: wire.ConnectionScopeSport, clients: []wire.ClientType{wire.ClientTypeAgent}},
 	{method: "GET", path: whole("/api/app/.+")},
 	{method: "GET", path: whole("/api/sport/(auto|free)-sign/entry/my"), scope: wire.ConnectionScopeSport},
 	{method: "POST", path: whole("/api/sport/(auto|free)-sign/lesson/" + idPart + "/(mark-satisfied|cancel)"), scope: wire.ConnectionScopeSport},

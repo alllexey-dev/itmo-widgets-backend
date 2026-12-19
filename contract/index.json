@@ -176,6 +176,14 @@
     "minCore": "1.8.0"
   },
   {
+    "id": "SPORT_AGENT_REJECTED_PAYLOAD",
+    "kind": "fcm",
+    "method": null,
+    "path": null,
+    "file": "fcm/SPORT_AGENT_REJECTED_PAYLOAD.json",
+    "minCore": "1.8.0"
+  },
+  {
     "id": "SPORT_AUTO_SIGN_LESSONS_PAYLOAD",
     "kind": "fcm",
     "method": null,
@@ -246,6 +254,14 @@
     "path": null,
     "file": "requests/SportLessonIds.json",
     "minCore": "1.2.0"
+  },
+  {
+    "id": "SportRejectedAttemptRequest",
+    "kind": "request",
+    "method": null,
+    "path": null,
+    "file": "requests/SportRejectedAttemptRequest.json",
+    "minCore": "1.8.0"
   },
   {
     "id": "SportSectionOccurrenceRequest",
@@ -1205,6 +1221,14 @@
     "method": "POST",
     "path": "/api/client/pair/renew",
     "file": "http/client/renewPairing.json",
+    "minCore": "1.8.0"
+  },
+  {
+    "id": "reportAgentSportRejection",
+    "kind": "http",
+    "method": "POST",
+    "path": "/api/client/sport/attempts/rejected",
+    "file": "http/client/reportAgentSportRejection.json",
     "minCore": "1.8.0"
   },
   {

@@ -40,6 +40,7 @@ func wireConnections(a *App) module.Module {
 	provide[auth.ClientSessions](a, m.Sessions())
 	provide[ports.SheetAgentPresence](a, m)
 	provide[ports.AgentEvents](a, m.Events())
+	provide[ports.AgentSportReports](a, m)
 	provide[ports.AgentReachability](a, m.Reachability())
 	provide[ports.ConnectionLastUsed](a, m.LastUsed())
 	provide[ports.ConnectionsAdmin](a, m.Admin())

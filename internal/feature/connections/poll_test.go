@@ -191,3 +191,29 @@ func TestEventOfAnotherInstanceReachesParkedPoll(t *testing.T) {
 		t.Fatalf("slice %+v", s)
 	}
 }
+
+func TestRemoteEventBetweenFinalReadAndFirstTick(t *testing.T) {
+	h := newHarness(t)
+	h.m.poller.recheck = 10 * time.Millisecond
+	agent := h.agentPolling()
+	// The interrupt subscription is made after the last page read, before waiting.
+	// Commit through another instance at precisely this point, without a local wake.
+	h.m.poller.interrupts = func() <-chan struct{} {
+		must(t, h.db.InTx(h.ctx, func(ctx context.Context) error {
+			last, err := h.m.store.lockSequence(ctx, agent.UserID)
+			if err != nil {
+				return err
+			}
+			return h.m.store.insertEvent(ctx, agent.UserID, last+1, "sport-free:9:1", sportT,
+				[]byte(`{}`), h.clock.Now(), h.clock.Now().Add(time.Hour))
+		}))
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(h.ctx, 3*time.Second)
+	defer cancel()
+	page, err := h.m.poller.poll(ctx, agent, 0, 30, "none")
+	must(t, err)
+	if len(page.events) != 1 || page.events[0].DedupKey != "sport-free:9:1" || page.nextCursor != 1 {
+		t.Fatalf("slice %+v", page)
+	}
+}

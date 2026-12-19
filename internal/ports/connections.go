@@ -32,6 +32,12 @@ type AgentReachability interface {
 	IsLive(ctx context.Context, userID uuid.UUID, scope wire.ConnectionScope) (bool, error)
 }
 
+// AgentSportReports rechecks the exact connection and the still-live event
+// for an agent reservation. The sport queue calls it under the owner lock.
+type AgentSportReports interface {
+	CanReportSport(ctx context.Context, owner, connection uuid.UUID, approvedAt, reservedAt time.Time, eventID, eventType string) (bool, error)
+}
+
 // ConnectionLastUsed is the connection part of a user's last activity.
 //
 // Consumer: activity (UserLastSeen). Joins the caller's tx (read).

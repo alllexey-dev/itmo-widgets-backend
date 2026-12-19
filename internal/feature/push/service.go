@@ -248,6 +248,16 @@ func (s *Service) HasDeliverableDevice(ctx context.Context, userID uuid.UUID) (b
 	return exists, err
 }
 
+// HasAlertingIOSDevice implements ports.Deliverability.
+func (s *Service) HasAlertingIOSDevice(ctx context.Context, userID uuid.UUID) (bool, error) {
+	var exists bool
+	err := s.db.InReadTx(ctx, func(ctx context.Context) (err error) {
+		exists, err = s.store.existsAlertingIOS(ctx, userID)
+		return err
+	})
+	return exists, err
+}
+
 // DevicesByInstall implements ports.InstallDevices: the user's latest device per install.
 func (s *Service) DevicesByInstall(ctx context.Context, userID uuid.UUID) (map[uuid.UUID]ports.InstallDevice, error) {
 	var devices []device

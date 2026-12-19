@@ -40,6 +40,8 @@ type PushSender interface {
 type Deliverability interface {
 	// HasDeliverableDevice mirrors DeviceRepository.existsDeliverableByUserId.
 	HasDeliverableDevice(ctx context.Context, userID uuid.UUID) (bool, error)
+	// HasAlertingIOSDevice covers all iOS targets until passive sport pushes have been verified on a device.
+	HasAlertingIOSDevice(ctx context.Context, userID uuid.UUID) (bool, error)
 }
 
 // PushProvider is who delivers to a device's token; NONE is a device without a token (Kotlin PushProvider).

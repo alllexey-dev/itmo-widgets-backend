@@ -41,6 +41,7 @@ var standIns = map[reflect.Type]any{
 	key[ports.AgentReachability]():  noAgents{},
 	key[auth.ConnectionResolver]():  nil,
 	key[auth.ClientSessions]():      nil,
+	key[ports.AgentSportReports]():  nil,
 	// social: friendship notices are delivered to nobody.
 	key[ports.FriendshipNotifier](): noFriendshipNotices{},
 	// isu_verification: its job is not registered, so nothing is kicked or fetched and nobody is a known flow member;
@@ -68,6 +69,7 @@ func (noPush) SendTyped(context.Context, uuid.UUID, string, any, time.Time, wire
 	return nil
 }
 
+func (noPush) HasAlertingIOSDevice(context.Context, uuid.UUID) (bool, error) { return false, nil }
 func (noPush) HasDeliverableDevice(context.Context, uuid.UUID) (bool, error) { return false, nil }
 
 type noClients struct{}

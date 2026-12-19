@@ -462,6 +462,13 @@ func (s sqlDevices) HasDeliverableDevice(ctx context.Context, userID uuid.UUID) 
 	return ok, err
 }
 
+func (s sqlDevices) HasAlertingIOSDevice(ctx context.Context, userID uuid.UUID) (bool, error) {
+	var ok bool
+	err := s.d.Q(ctx).QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM push_devices WHERE user_id = $1
+		AND fcm_token IS NOT NULL AND alerts_allowed AND platform = 'IOS')`, userID).Scan(&ok)
+	return ok, err
+}
+
 // The outside world.
 
 type sentPush struct {

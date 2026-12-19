@@ -1859,6 +1859,37 @@
         ]
       }
     },
+    "/api/client/sport/attempts/rejected": {
+      "post": {
+        "operationId": "client_reportAgentSportRejection",
+        "description": "A self-hosted agent with sport reports a confirmed My ITMO refusal for one reserved AGENT attempt. Never send a reason. Repeated or superseded attempts make no change.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SportRejectedAttemptRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseUnit"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "sport"
+        ]
+      }
+    },
     "/api/client/status": {
       "put": {
         "operationId": "client_status",
@@ -15347,6 +15378,25 @@
         "required": [
           "cells",
           "sheetId"
+        ]
+      },
+      "SportRejectedAttemptRequest": {
+        "type": "object",
+        "properties": {
+          "attempt": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^sport-(auto|free):[1-9][0-9]{0,17}:[1-9][0-9]{0,8}$"
+          },
+          "lessonId": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "attempt",
+          "lessonId"
         ]
       }
     }

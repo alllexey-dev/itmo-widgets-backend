@@ -13,7 +13,7 @@ import (
 // Queue transitions of the job passes (Kotlin SportQueueTransitionService). Only ids cross scheduler boundaries;
 // every write reloads state after the owner lock, each in its own transaction.
 
-// debounce is the least time between two attempts of one entry.
+// debounce is the conservative interval for an unreported attempt or an agent.
 const debounce = 15 * time.Minute
 
 // intent is a committed reservation, not a promise that FCM has accepted or delivered it.
@@ -89,11 +89,18 @@ func (s *service) prepareAuto(ctx context.Context, c candidate, lessonID int64, 
 			expireEntry(&e.entryState, now)
 			return s.st.updateAuto(ctx, e)
 		}
-		ex, err := s.executor(ctx, c.UserID)
-		if err != nil || ex == "" {
+		ex, exhausted, err := s.nextAttempt(ctx, kindAuto, c, lessonID, e.entryState, now)
+		if err != nil {
 			return err
 		}
-		if !canReserve(e.LastNotifiedAt, e.Attempts, e.MaxAttempts, now) {
+		if exhausted {
+			if err := s.fence(ctx); err != nil {
+				return fenceFailed(err)
+			}
+			e.Status = wire.QueueEntryStatusGaveUpNotifying
+			return s.st.updateAuto(ctx, e)
+		}
+		if ex == "" {
 			return nil
 		}
 		if err := s.fence(ctx); err != nil {
@@ -146,11 +153,18 @@ func (s *service) prepareFree(ctx context.Context, c candidate, lessonID int64) 
 			expireEntry(&e.entryState, now)
 			return s.st.updateFree(ctx, e)
 		}
-		ex, err := s.executor(ctx, c.UserID)
-		if err != nil || ex == "" {
+		ex, exhausted, err := s.nextAttempt(ctx, kindFree, c, lessonID, e.entryState, now)
+		if err != nil {
 			return err
 		}
-		if !canReserve(e.LastNotifiedAt, e.Attempts, e.MaxAttempts, now) {
+		if exhausted {
+			if err := s.fence(ctx); err != nil {
+				return fenceFailed(err)
+			}
+			e.Status = wire.QueueEntryStatusGaveUpNotifying
+			return s.st.updateFree(ctx, e)
+		}
+		if ex == "" {
 			return nil
 		}
 		if err := s.fence(ctx); err != nil {
@@ -293,10 +307,6 @@ func (s *service) executor(ctx context.Context, userID uuid.UUID) (executor, err
 		return "", err
 	}
 	return executorPush, nil
-}
-
-func canReserve(last *time.Time, attempts, maximum int, now time.Time) bool {
-	return attempts < maximum && (last == nil || !last.Add(debounce).After(now))
 }
 
 func notificationStatus(attempts, maximum int) wire.QueueEntryStatus {
