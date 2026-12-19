@@ -10,8 +10,8 @@
 //     thread did).
 //   - A job never overlaps itself: a firing while its previous run is still going is skipped, not queued. Jobs of the
 //     same non-empty Group never run at the same time either: a firing while another job of the group runs is
-//     skipped. Sport lesson updates and sport limits (J2 and J3) share a group, because both reserve attempts on the
-//     same queues.
+//     skipped, unless a cron job opts into WaitForGroup. Sport lessons (J2) wait for a busy limits poll (J3)
+//     because they reserve attempts on the same queues and another lesson refresh is ten minutes away.
 //   - Missed firings are not caught up: after a skip, a long run or a pause the next firing is computed from the
 //     current time. Every job resumes from database state.
 //   - A Leader job (the zero Scope) fires only while the Gate says this process holds the leader lease
@@ -74,6 +74,8 @@ type Job struct {
 	Scope Scope
 	// Group, when not empty, makes the job exclusive with every other job of the same group.
 	Group string
+	// WaitForGroup defers one scheduled cron firing until the group frees up. No backlog on lease loss.
+	WaitForGroup bool
 	// Run does the work. Its context is cancelled by StopLeaderJobs (Leader jobs), Stop, and the context of Start.
 	Run func(ctx context.Context) error
 }
@@ -109,6 +111,7 @@ type job struct {
 	schedule string
 
 	next      time.Time
+	waiting   bool // a scheduled cron firing deferred until another job of its group finishes
 	running   bool
 	scheduled bool // the running run was a scheduled firing of an Every job: its end plans the next one
 	cancel    context.CancelFunc
@@ -167,6 +170,9 @@ func (s *Scheduler) Add(j Job) error {
 	}
 	if j.Every < 0 || j.InitialDelay < 0 {
 		return fmt.Errorf("sched: job %s: negative delay", j.Name)
+	}
+	if j.WaitForGroup && (j.Group == "" || j.Cron == "") {
+		return fmt.Errorf("sched: job %s: WaitForGroup needs a grouped cron job", j.Name)
 	}
 	added := &job{Job: j}
 	switch {
@@ -295,6 +301,7 @@ func (s *Scheduler) RunDue() []string {
 		if j.next.IsZero() || j.next.After(now) {
 			continue
 		}
+		j.waiting = false
 		ok := s.fire(j, now, held, true)
 		switch {
 		case j.Every == 0:
@@ -354,6 +361,10 @@ func (s *Scheduler) fire(j *job, now time.Time, held, scheduled bool) bool {
 	case j.Group != "":
 		for _, other := range s.jobs {
 			if other != j && other.Group == j.Group && other.running {
+				if scheduled && j.WaitForGroup {
+					j.waiting = true
+					return false
+				}
 				s.log.Info("job skipped: another job of its group runs", "job", j.Name, "group", j.Group, "running", other.Name)
 				return false
 			}
@@ -388,6 +399,14 @@ func (s *Scheduler) run(ctx context.Context, j *job) {
 	}
 	if j.scheduled && s.running() {
 		j.next = j.lastEnd.Add(j.Every)
+	}
+	if j.Group != "" && s.running() {
+		// Wake the scheduler rather than starting a job here. RunDue checks the gate and the group again.
+		for _, other := range s.jobs {
+			if other.waiting && other.Group == j.Group {
+				other.next = j.lastEnd
+			}
+		}
 	}
 	j.scheduled = false
 	took := j.lastEnd.Sub(j.lastStart)
@@ -426,6 +445,10 @@ func (s *Scheduler) StopLeaderJobs() {
 	defer s.mu.Unlock()
 	s.epoch++
 	for _, j := range s.jobs {
+		if j.Scope == Leader && j.waiting {
+			j.waiting = false
+			j.next = j.cron.Next(s.clock.Now())
+		}
 		if j.running && j.Scope == Leader && j.cancel != nil {
 			j.cancel()
 			s.log.Info("leader job cancelled: the lease is lost", "job", j.Name)

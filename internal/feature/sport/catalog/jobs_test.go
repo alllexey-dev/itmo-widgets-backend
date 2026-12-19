@@ -66,6 +66,9 @@ func TestJobSchedules(t *testing.T) {
 	}
 	for name, w := range want {
 		j, ok := got[name]
+		if j.WaitForGroup != (name == JobLessons) {
+			t.Fatalf("only the lesson cron should wait for a busy poll: %s", name)
+		}
 		if !ok || j.Cron != w.cron || j.Every != w.every || j.Group != w.group || j.Scope != sched.Leader {
 			t.Fatalf("job %s: %+v", name, j)
 		}
@@ -377,7 +380,7 @@ func TestLimitsServeBothQueuesAndReconcileOnceAMinute(t *testing.T) {
 	const auto = "auto map[101:{20 0} 102:{-1 3}]"
 	const free = "free map[101:{20 0} 102:{-1 3}]"
 	const reconcile = "reconcile map[101:0 102:3]"
-	want := []string{reconcile, auto, free, auto, free, reconcile, auto, free}
+	want := []string{auto, reconcile, free, auto, free, auto, reconcile, free}
 	if got := h.runs.called(); !slices.Equal(got, want) {
 		t.Fatalf("passes %q", got)
 	}
@@ -449,7 +452,7 @@ func TestLeaseLostMidRefreshStopsBeforePasses(t *testing.T) {
 	if err := h2.s.processLimits(h2.ctx()); !errors.Is(err, errLeaseLost) {
 		t.Fatalf("err %v", err)
 	}
-	if got := h2.runs.called(); !slices.Equal(got, []string{"reconcile map[]"}) {
+	if got := h2.runs.called(); !slices.Equal(got, []string{"auto map[]"}) {
 		t.Fatalf("passes %q", got)
 	}
 }
@@ -539,7 +542,7 @@ func TestLimitsStopBetweenQueuesOnLeaseLoss(t *testing.T) {
 	if err := h.s.processLimits(h.ctx()); !errors.Is(err, errLeaseLost) {
 		t.Fatalf("err %v", err)
 	}
-	if got := h.runs.called(); !slices.Equal(got, []string{"reconcile map[]", "auto map[]"}) {
+	if got := h.runs.called(); !slices.Equal(got, []string{"auto map[]", "reconcile map[]"}) {
 		t.Fatalf("passes %q", got)
 	}
 }

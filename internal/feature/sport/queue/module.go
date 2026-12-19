@@ -98,7 +98,7 @@ func (m *Module) Name() string { return Name }
 // Routes registers the four controllers of the queues.
 func (m *Module) Routes(r *httpx.Router) { routes(r, m.api) }
 
-// Jobs are J4, J5 and J7.
+// Jobs are J4, J5, J7 and the unanswered-push check.
 func (m *Module) Jobs() []sched.Job { return m.s.jobs() }
 
 // Runs are the passes the catalog jobs drive.

@@ -54,7 +54,7 @@ var errLeaseLost = errors.New("sport: the leader lease is not held")
 func (s *service) jobs() []sched.Job {
 	return []sched.Job{
 		{Name: JobDictionaries, Cron: "0 0 * * * *", Run: s.refreshDictionaries},
-		{Name: JobLessons, Cron: "0 */10 * * * *", Group: jobGroup, Run: s.refreshLessons},
+		{Name: JobLessons, Cron: "0 */10 * * * *", Group: jobGroup, WaitForGroup: true, Run: s.refreshLessons},
 		{Name: JobLimits, Every: limitsPoll, InitialDelay: limitsPoll, Group: jobGroup, Run: s.processLimits},
 		{Name: JobLogRetention, Cron: "0 15 4 * * *", Run: s.cleanupUpdateLogs},
 		{Name: JobStartup, Every: startupPoll, Group: jobGroup, Run: s.startup},
@@ -365,6 +365,14 @@ func (s *service) pollLimits(ctx context.Context) error {
 		s.safely("places limits", err)
 	}
 
+	// Visit bound entries before binding fresh forecasts. Even an immediate FULL reply to
+	// a fresh push must wait for another read of the limits, not reuse this same snapshot.
+	if err := s.mayAct(ctx); err != nil {
+		return err
+	}
+	if err := s.runs.NotifyAutoQueue(ctx, limits); err != nil {
+		return err
+	}
 	if now := s.clock.Now(); !now.Before(s.limits.reconcileAt) {
 		if err := s.mayAct(ctx); err != nil {
 			return err
@@ -377,12 +385,6 @@ func (s *service) pollLimits(ctx context.Context) error {
 		if err := s.runs.ReconcileForecasts(ctx, available); err != nil {
 			return err
 		}
-	}
-	if err := s.mayAct(ctx); err != nil {
-		return err
-	}
-	if err := s.runs.NotifyAutoQueue(ctx, limits); err != nil {
-		return err
 	}
 	if err := s.mayAct(ctx); err != nil {
 		return err

@@ -84,6 +84,12 @@ top-level `notification`; FCM passes `data`, `recipient_isu` and a sport push's
 | `aps.interruption-level` | `time-sensitive` for sport (`active` on a build without the entitlement), `active` for the rest |
 | `aps.alert` | `title-loc-key`, `loc-key` and `loc-args`, no title or body copy |
 
+Sport attempts are still sent as alerts on all iOS versions. As long as
+an alert can reach any iPhone on the account, [repeat attempts](sport-automation.md#retry-intervals)
+by push for the same entry are spaced at least five minutes apart. Changing
+this to a passive alert requires first verifying escalation by the extension
+on a device and releasing a compatible build.
+
 Each key is a frozen key of the app's string catalog
 (`scripts/strings-frozen-keys.txt` in ITMO.Widgets, `wire.PushLocKeys*` here), so iOS
 renders the Russian text from its own `Localizable`:
