@@ -523,7 +523,43 @@ func TestOwnPrivacyRoundTripsEveryAudienceIndependently(t *testing.T) {
 	}
 }
 
-func TestTheBirthdayAudienceIsOptionalAndNullUntilChosen(t *testing.T) {
+func TestNewAccountSharesItsBirthdayWithFriendsEvenForALegacyClient(t *testing.T) {
+	f := setup(t)
+	enroll := func() {
+		t.Helper()
+		if res := f.srv.Do(t, http.MethodPut, "/api/users/me/consent", `{"version":1}`, apitest.Bearer(viewerISU)); res.Status != 200 {
+			t.Fatalf("consent: %d", res.Status)
+		}
+	}
+	enroll()
+	if got := object(t, f.get(t, "/api/users/me/privacy"))["birthdayVisibility"]; got != "FRIENDS" {
+		t.Fatalf("new account birthday: %v", got)
+	}
+	const legacy = `{"scheduleVisibility":"NOBODY","sportVisibility":"FRIENDS","friendsVisibility":"ALL"`
+	if got := object(t, f.putPrivacy(t, legacy+"}"))["birthdayVisibility"]; got != "FRIENDS" {
+		t.Fatalf("legacy update changed the default: %v", got)
+	}
+	if got := object(t, f.putPrivacy(t, legacy+`,"birthdayVisibility":"NOBODY"}`))["birthdayVisibility"]; got != "NOBODY" {
+		t.Fatalf("explicit opt-out: %v", got)
+	}
+	enroll()
+	if got := object(t, f.get(t, "/api/users/me/privacy"))["birthdayVisibility"]; got != "NOBODY" {
+		t.Fatalf("re-enrolling changed the choice: %v", got)
+	}
+}
+
+func TestExistingUnchosenBirthdayStaysHiddenOnEnrollment(t *testing.T) {
+	f := setup(t)
+	f.insert(t, viewerISU, userOpts{notEnrolled: true})
+	if res := f.srv.Do(t, http.MethodPut, "/api/users/me/consent", `{"version":1}`, apitest.Bearer(viewerISU)); res.Status != 200 {
+		t.Fatalf("consent: %d", res.Status)
+	}
+	if got, ok := object(t, f.get(t, "/api/users/me/privacy"))["birthdayVisibility"]; !ok || got != nil {
+		t.Fatalf("existing birthday audience: %v (present %v)", got, ok)
+	}
+}
+
+func TestAnExistingBirthdayAudienceIsOptionalAndNullUntilChosen(t *testing.T) {
 	f := setup(t)
 	f.insert(t, viewerISU, userOpts{})
 	f.exec(t, `UPDATE user_settings SET auto_sign_limit = 4`)
