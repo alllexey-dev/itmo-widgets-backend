@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- New accounts share the day and month of birth with accepted friends by
+  default, on every client version. Existing accounts keep their choice,
+  including no choice (hidden). No schema change or backfill (ITMO.Widgets#736).
+
 - Backend runs as the Go program (`cmd/backend`, `internal/`) instead of the
   Kotlin/Spring Boot application ([decision 0046](docs/decisions/0046-go-rewrite.md)).
   Clients: nothing changes; the routes, JSON, status and error codes, FCM
