@@ -44,7 +44,7 @@ type Deps struct {
 	// Locker serializes private connection edits with each other and account deletion.
 	Locker ownerLocker
 	// Optional until a client grant for this data exists.
-	Revoker sheetWatchRevoker
+	Revoker ports.SheetSyncRevoker
 	// Analyzer replaces the unix socket client (tests); nil is the socket at Config.SocketPath.
 	Analyzer Analyzer
 }

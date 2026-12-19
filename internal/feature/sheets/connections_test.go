@@ -7,8 +7,8 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -57,11 +57,23 @@ func (w *syncWorld) LockByID(ctx context.Context, id uuid.UUID) (bool, error) {
 	return err == nil, err
 }
 
-func (w *syncWorld) api(method, path string, body any, status int) *apitest.Result {
+func (w *syncWorld) api(method, path string, body any, status int, with ...apitest.With) *apitest.Result {
 	w.t.Helper()
-	res := w.server.Do(w.t, method, path, body, apitest.Bearer(viewerISU))
+	res := w.server.Do(w.t, method, path, body, append([]apitest.With{apitest.Bearer(viewerISU)}, with...)...)
 	if res.Status != status {
 		w.t.Fatalf("%s: status %d, want %d", method, res.Status, status)
+	}
+	if status == http.StatusOK {
+		var got wire.SheetConnections
+		res.Data(w.t, &got)
+		tag := ""
+		if got.Enabled && got.Generation != nil {
+			tag = fmt.Sprintf(`"%s:%d"`, *got.Generation, got.Revision)
+		}
+		if got.Entries == nil || got.Enabled != (got.Generation != nil) || got.Revision < 0 ||
+			res.Header.Get("ETag") != tag || res.Header.Get("Cache-Control") != "no-store" {
+			w.t.Fatalf("%s: incomplete response or incorrect ETag", method)
+		}
 	}
 	return res
 }
@@ -83,12 +95,21 @@ func (w *syncWorld) get() wire.SheetConnections {
 	return result
 }
 
-func put(g uuid.UUID, at int64, config string) string {
-	return fmt.Sprintf(`{"generation":"%s","updatedAt":%d,"connection":%s}`, g, at, config)
+func put(config string) string {
+	return `{"connection":` + config + `}`
 }
-func del(g uuid.UUID, at int64) string {
-	return fmt.Sprintf("%s?generation=%s&updatedAt=%d", entryPath, g, at)
+
+func match(g uuid.UUID, revision int64) apitest.With {
+	return apitest.Header("If-Match", fmt.Sprintf(`"%s:%d"`, g, revision))
 }
+
+func requireConflict(t *testing.T, res *apitest.Result, reason string) {
+	t.Helper()
+	if res.ErrorCode(t) != "conflict" || !strings.Contains(string(res.Body), "sheet_sync_"+reason) {
+		t.Fatalf("want sheet_sync_%s conflict", reason)
+	}
+}
+
 func off(g uuid.UUID) string {
 	return fmt.Sprintf(`{"enabled":false,"generation":"%s"}`, g)
 }
@@ -121,44 +142,45 @@ func TestSheetSyncPhoneOnly(t *testing.T) {
 
 func TestSheetSyncOwnGenerationAndErasure(t *testing.T) {
 	w := newSyncWorld(t)
-	if got := w.get(); got.Enabled || got.Generation != nil || len(got.Entries) != 0 {
+	if got := w.get(); got.Enabled || got.Generation != nil || got.Revision != 0 || len(got.Entries) != 0 {
 		t.Fatal("not off by default")
 	}
-	w.api("PUT", entryPath, put(uuid.New(), 10, sampleConnection), 409)
+	requireConflict(t, w.api("PUT", entryPath, put(sampleConnection), 409, match(uuid.New(), 0)), "revision")
 	g := w.enable()
-	if g != w.enable() {
-		t.Fatal("a repeated enable rotated the generation")
+	if g != w.enable() || w.get().Revision != 0 {
+		t.Fatal("repeated opt-in changed an empty generation")
 	}
-	w.api("PUT", entryPath, put(g, 10, sampleConnection), 200)
-	w.api("PUT", connectionPath+"/42/2026-2", put(g, 10, sampleConnection), 200)
-	w.api("DELETE", del(g, 11), nil, 200)
+	w.api("PUT", entryPath, put(sampleConnection), 200, match(g, 0))
+	w.api("PUT", connectionPath+"/42/2026-2", put(sampleConnection), 200, match(g, 1))
+	w.api("DELETE", entryPath, nil, 200, match(g, 2))
 	var other wire.SheetConnections
 	w.server.Do(t, "PUT", syncPath, `{"enabled":true}`, apitest.Bearer(viewerISU+1)).Data(t, &other)
 	if other.Generation == nil || *other.Generation == g || len(other.Entries) != 0 {
 		t.Fatal("owner isolation")
 	}
-	w.api("PUT", syncPath, off(*other.Generation), 409)
+	requireConflict(t, w.api("PUT", syncPath, off(*other.Generation), 409), "generation")
 	w.api("PUT", syncPath, `{"enabled":false}`, 409)
-	if got := w.get(); len(got.Entries) != 2 || string(got.Entries[0].Connection) != "null" || got.Entries[1].PeriodKey != "2026-2" {
-		t.Fatal("GET lost a tombstone or a period")
+	w.api("PUT", syncPath, `{"enabled":false,"generation":null}`, 409)
+	if got := w.get(); len(got.Entries) != 1 || got.Revision != 3 || got.Entries[0].PeriodKey != "2026-2" || w.enable() != g {
+		t.Fatal("GET lost a period or kept a deleted entry")
 	}
 	w.api("PUT", syncPath, off(g), 200)
-	if got := w.get(); got.Enabled || got.Generation != nil || len(got.Entries) != 0 {
+	if got := w.get(); got.Enabled || got.Generation != nil || got.Revision != 0 || len(got.Entries) != 0 {
 		t.Fatal("opt out did not clear the state")
 	}
 	var count int
-	if err := w.db.Q(t.Context()).QueryRow(t.Context(), `SELECT count(*) FROM sheet_connections WHERE user_id=$1`, w.viewer).Scan(&count); err != nil || count != 0 {
+	if err := w.db.Q(t.Context()).QueryRow(t.Context(), `SELECT count(*) FROM sheet_sync WHERE user_id=$1`, w.viewer).Scan(&count); err != nil || count != 0 {
 		t.Fatalf("remaining rows: %d, %v", count, err)
 	}
-	w.api("PUT", entryPath, put(g, 12, sampleConnection), 409)
+	w.api("PUT", entryPath, put(sampleConnection), 409, match(g, 3))
 	w.api("PUT", syncPath, fmt.Sprintf(`{"enabled":true,"generation":"%s"}`, g), 409)
 	if next := w.enable(); next == g {
 		t.Fatal("reused old generation")
 	}
-	w.api("PUT", entryPath, put(g, 13, sampleConnection), 409)
-	w.api("DELETE", del(g, 14), nil, 409)
+	w.api("PUT", entryPath, put(sampleConnection), 409, match(g, 0))
+	w.api("DELETE", entryPath, nil, 409, match(g, 0))
 	w.api("PUT", syncPath, off(g), 409)
-	if got := w.get(); !got.Enabled || len(got.Entries) != 0 {
+	if got := w.get(); !got.Enabled || got.Revision != 0 || len(got.Entries) != 0 {
 		t.Fatal("stale edit reached a new generation")
 	}
 	if ok, err := w.m.Enabled(t.Context(), w.other); err != nil || !ok {
@@ -169,86 +191,111 @@ func TestSheetSyncOwnGenerationAndErasure(t *testing.T) {
 	}
 }
 
-func TestSheetSyncReturnsWinnerIncludingDeleteTies(t *testing.T) {
+func TestSheetSyncConditionalEditsAlwaysReturnFullSnapshot(t *testing.T) {
 	w := newSyncWorld(t)
 	g := w.enable()
-	first := sampleConnection
-	other := strings.Replace(first, "AUTO", "MANUAL", 1)
-	for i, tc := range []struct {
-		at       int64
-		value    string
-		wantTime int64
-		want     string
-	}{
-		{10, "", 10, "null"}, {9, first, 10, "null"}, {10, first, 10, "null"},
-		{11, first, 11, first}, {11, other, 11, first}, {10, "", 11, first},
-		{12, other, 12, other}, {12, "", 12, "null"}, {12, "", 12, "null"}, {12, first, 12, "null"},
-	} {
-		var res *apitest.Result
-		if tc.value == "" {
-			res = w.api("DELETE", del(g, tc.at), nil, 200)
-		} else {
-			res = w.api("PUT", entryPath, put(g, tc.at, tc.value), 200)
-		}
-		var got wire.SheetConnectionEntry
-		res.Data(t, &got)
-		if got.SubjectID != 42 || got.PeriodKey != "2026-1" || got.UpdatedAt != tc.wantTime || contract.Equal([]byte(tc.want), got.Connection) != nil {
-			t.Fatalf("edit %d returned the wrong winner", i)
-		}
+	other := connectionPath + "/5/2026-2"
+	cfg := strings.Replace(sampleConnection, "AUTO", "MANUAL", 1)
+	var got wire.SheetConnections
+	w.api("PUT", entryPath, put(sampleConnection), 200, match(g, 0))
+	// The first response was lost. Retrying, even on a different key, cannot overwrite the winner.
+	requireConflict(t, w.api("PUT", entryPath, put(sampleConnection), 409, match(g, 0)), "revision")
+	w.api("PUT", other, put(cfg), 409, match(g, 0))
+	w.api("DELETE", entryPath, nil, 409, match(g, 2))
+	w.api("PUT", other, put(cfg), 200, match(g, 1)).Data(t, &got)
+	if got.Revision != 2 || len(got.Entries) != 2 || got.Entries[0].SubjectID != 5 || got.Entries[1].SubjectID != 42 ||
+		contract.Equal([]byte(cfg), got.Entries[0].Connection) != nil || contract.Equal([]byte(sampleConnection), got.Entries[1].Connection) != nil {
+		t.Fatal("wrong full snapshot or ordering")
+	}
+	w.api("DELETE", entryPath, nil, 200, match(g, 2)).Data(t, &got)
+	if got.Revision != 3 || len(got.Entries) != 1 || got.Entries[0].SubjectID != 5 {
+		t.Fatal("DELETE lost a sibling or left a deleted entry")
+	}
+	requireConflict(t, w.api("DELETE", entryPath, nil, 409, match(g, 2)), "revision")
+	requireConflict(t, w.api("PUT", entryPath, put(sampleConnection), 409, match(g, 2)), "revision")
+	if got := w.get(); got.Revision != 3 || len(got.Entries) != 1 {
+		t.Fatal("a stale write resurrected a deletion")
 	}
 }
 
-func TestSheetSyncRejectsIncompatibleVersionAndInvalidMetadata(t *testing.T) {
+func TestSheetSyncOnlyAcceptsOneExactStrongPrecondition(t *testing.T) {
 	w := newSyncWorld(t)
 	g := w.enable()
-	now := testNow.Add(5 * time.Minute).UnixMilli()
-	w.api("PUT", entryPath, put(g, now, sampleConnection), 200)
-	w.api("PUT", entryPath, put(g, now+1, sampleConnection), 400)
-	w.api("DELETE", del(g, now+1), nil, 400)
-	w.api("DELETE", del(g, 0), nil, 400)
-	w.api("DELETE", del(g, 1)+"&updatedAt=2", nil, 400)
-	w.api("DELETE", del(g, 1)+"&userId=1", nil, 400)
-	w.api("DELETE", del(g, 1), "{}", 400)
-	w.api("GET", connectionPath+"?userId=1", nil, 400)
-	for _, path := range []string{"/0/2026-1", "/42/0000-1", "/42/2026-3", "/42/2026-02", "/42/invalid"} {
-		w.api("PUT", connectionPath+path, put(g, 1, sampleConnection), 400)
+	tag := fmt.Sprintf(`"%s:0"`, g)
+	for _, method := range []string{"PUT", "DELETE"} {
+		var body any
+		if method == "PUT" {
+			body = put(sampleConnection)
+		}
+		w.api(method, entryPath, body, 400)
+		for _, bad := range []string{"", "*", "W/" + tag, tag + "," + tag, tag[1 : len(tag)-1], `"` + tag + `"`,
+			`"00000000-0000-0000-0000-000000000000:0"`, `"not-a-uuid:0"`, `"AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA:0"`,
+			strings.Replace(tag, ":0", ":00", 1), strings.Replace(tag, ":0", ":-1", 1), strings.Replace(tag, ":0", ":+0", 1),
+			strings.Replace(tag, ":0", ":9223372036854775808", 1)} {
+			w.api(method, entryPath, body, 400, apitest.Header("If-Match", bad))
+		}
+		w.api(method, entryPath, body, 400, match(g, 0), func(_ testing.TB, _ *apitest.Server, r *http.Request) {
+			r.Header.Add("If-Match", tag)
+		})
+		for _, query := range []string{"?userId=1", "?updatedAt=1", "?generation=" + g.String(), "?"} {
+			w.api(method, entryPath+query, body, 400, match(g, 0))
+		}
 	}
-	for _, body := range []string{`{}`, `{"enabled":null}`, `{"enabled":1}`, `{"enabled":true,"userId":"secret"}`, `{"enabled":false,"enabled":true}`, `{"enabled":true}{}`} {
+	w.api("DELETE", entryPath, "{}", 400, match(g, 0))
+	w.api("GET", connectionPath+"?userId=1", nil, 400)
+	w.api("PUT", syncPath+"?enabled=true", off(g), 400)
+	for _, path := range []string{"/0/2026-1", "/42/0000-1", "/42/2026-3", "/42/2026-02", "/42/invalid"} {
+		w.api("PUT", connectionPath+path, put(sampleConnection), 400, match(g, 0))
+	}
+	for _, body := range []string{`{}`, `{"enabled":null}`, `{"enabled":1}`, `{"enabled":true,"userId":"secret"}`, `{"enabled":false,"enabled":true}`, `{"enabled":true}{}`, `{"enabled":true,"generation":"not-a-uuid"}`} {
 		w.api("PUT", syncPath, body, 400)
 	}
-	w.exec(`UPDATE sheet_connections SET connection='{"format":3}' WHERE user_id=$1`, w.viewer)
-	w.clock.Advance(time.Hour)
-	w.api("PUT", entryPath, put(g, now+2, sampleConnection), 409)
-	w.api("DELETE", del(g, now+3), nil, 409)
-	if got := w.get(); len(got.Entries) != 1 || string(got.Entries[0].Connection) != `{"format":3}` {
-		t.Fatal("unknown format was changed")
+	if got := w.get(); got.Revision != 0 || len(got.Entries) != 0 {
+		t.Fatal("invalid request changed the account")
 	}
+}
+
+func TestSheetSyncProtectsFutureFormatsEvenAcrossKeys(t *testing.T) {
+	w := newSyncWorld(t)
+	g := w.enable()
+	w.api("PUT", entryPath, put(sampleConnection), 200, match(g, 0))
+	const future = `{"format":3,"future":{"untouched":true}}`
+	w.exec(`UPDATE sheet_sync SET settings=jsonb_set(settings,'{5:2026-1}',$2::jsonb) WHERE user_id=$1`, w.viewer, future)
+	for _, path := range []string{entryPath, connectionPath + "/5/2026-1"} {
+		requireConflict(t, w.api("PUT", path, put(sampleConnection), 409, match(g, 1)), "format")
+		requireConflict(t, w.api("DELETE", path, nil, 409, match(g, 1)), "format")
+	}
+	if got := w.get(); got.Revision != 1 || len(got.Entries) != 2 || contract.Equal([]byte(future), got.Entries[0].Connection) != nil {
+		t.Fatal("future connection was rewritten")
+	}
+	w.api("PUT", syncPath, off(g), 200)
 }
 
 func TestSheetSyncConcurrentWriters(t *testing.T) {
 	w := newSyncWorld(t)
 	g := w.enable()
 	var wg sync.WaitGroup
+	var successes atomic.Int32
 	start := make(chan struct{})
 	for i := 1; i <= 24; i++ {
 		wg.Go(func() {
 			<-start
-			res := w.server.Do(t, "PUT", entryPath, put(g, int64(i), sampleConnection), apitest.Bearer(viewerISU))
-			if res.Status != 200 {
+			path := fmt.Sprintf("%s/%d/2026-1", connectionPath, i)
+			res := w.server.Do(t, "PUT", path, put(sampleConnection), apitest.Bearer(viewerISU), match(g, 0))
+			switch res.Status {
+			case 200:
+				successes.Add(1)
+			case 409:
+				requireConflict(t, res, "revision")
+			default:
 				t.Errorf("PUT: %d", res.Status)
 			}
 		})
 	}
-	wg.Go(func() {
-		<-start
-		if res := w.server.Do(t, "DELETE", del(g, 24), nil, apitest.Bearer(viewerISU)); res.Status != 200 {
-			t.Errorf("DELETE: %d", res.Status)
-		}
-	})
 	close(start)
 	wg.Wait()
-	if got := w.get(); len(got.Entries) != 1 || got.Entries[0].UpdatedAt != 24 || string(got.Entries[0].Connection) != "null" {
-		t.Fatal("lost the newest delete")
+	if got := w.get(); successes.Load() != 1 || len(got.Entries) != 1 || got.Revision != 1 {
+		t.Fatal("the same precondition was consumed more than once")
 	}
 }
 
@@ -257,11 +304,10 @@ func TestSheetSyncOptOutRacingOfflineWritesCannotRestoreThem(t *testing.T) {
 	g := w.enable()
 	var wg sync.WaitGroup
 	start := make(chan struct{})
-	for i := range 12 {
+	for range 12 {
 		wg.Go(func() {
 			<-start
-			res := w.server.Do(t, "PUT", entryPath, put(g, int64(i+1), sampleConnection), apitest.Bearer(viewerISU))
-			// A committed prior edit is erased; later edits must be refused.
+			res := w.server.Do(t, "PUT", entryPath, put(sampleConnection), apitest.Bearer(viewerISU), match(g, 0))
 			if res.Status != 200 && res.Status != 409 {
 				t.Errorf("concurrent write: %d", res.Status)
 			}
@@ -270,7 +316,7 @@ func TestSheetSyncOptOutRacingOfflineWritesCannotRestoreThem(t *testing.T) {
 	close(start)
 	w.api("PUT", syncPath, off(g), 200)
 	wg.Wait()
-	if got := w.get(); got.Enabled || len(got.Entries) != 0 {
+	if got := w.get(); got.Enabled || got.Revision != 0 || len(got.Entries) != 0 {
 		t.Fatal("write re-enabled syncing")
 	}
 	if w.enable() == g || len(w.get().Entries) != 0 {
@@ -281,11 +327,11 @@ func TestSheetSyncOptOutRacingOfflineWritesCannotRestoreThem(t *testing.T) {
 func TestSheetSyncRejectsUnexpectedFieldsWithoutEchoingThem(t *testing.T) {
 	w := newSyncWorld(t)
 	g := w.enable()
-	ok := put(g, 1, sampleConnection)
+	ok := put(sampleConnection)
 	for _, field := range []string{"userId", "owner", "isu", "name", "rowKey", "rowOccurrence", "row", "keyKind",
 		"subjectName", "url", "tabName", "headerPath", "value", "officialValue", "baseline", "summary"} {
-		body := put(g, 1, `{"`+field+`":"synthetic-private-data",`+sampleConnection[1:])
-		if res := w.api("PUT", entryPath, body, 400); strings.Contains(string(res.Body), "synthetic-private-data") {
+		body := put(`{"` + field + `":"synthetic-private-data",` + sampleConnection[1:])
+		if res := w.api("PUT", entryPath, body, 400, match(g, 0)); strings.Contains(string(res.Body), "synthetic-private-data") {
 			t.Fatal("echoed a rejected field")
 		}
 	}
@@ -296,18 +342,19 @@ func TestSheetSyncRejectsUnexpectedFieldsWithoutEchoingThem(t *testing.T) {
 		strings.Replace(ok, `"column":3`, `"column":3,"\u0063olumn":4`, 1),
 		strings.Replace(ok, `"kind":"direct"`, `"kind":"direct","headerPath":"secret"`, 1),
 		strings.Replace(ok, `"column":3`, `"column":3,"row":1`, 1),
-		strings.Replace(ok, `"updatedAt":1`, `"updatedAt":"1"`, 1),
-		strings.Replace(ok, g.String(), "not-a-uuid", 1),
-		strings.Replace(ok, g.String(), uuid.Nil.String(), 1),
-		put(g, 1, "null"),
+		`{"updatedAt":1,` + ok[1:],
+		`{"revision":0,` + ok[1:],
+		`{"writerId":"invalid",` + ok[1:],
+		`{"connection":null,` + ok[1:],
+		put("null"),
 		ok + strings.Repeat(" ", maxConnectionBytes+1-len(ok)),
 	} {
-		w.api("PUT", entryPath, body, 400)
+		w.api("PUT", entryPath, body, 400, match(g, 0))
 	}
 	if len(w.get().Entries) != 0 {
 		t.Fatal("persisted invalid configuration")
 	}
-	w.api("PUT", entryPath, ok+strings.Repeat(" ", maxConnectionBytes-len(ok)), 200)
+	w.api("PUT", entryPath, ok+strings.Repeat(" ", maxConnectionBytes-len(ok)), 200, match(g, 0))
 }
 
 // Build valid, near-maximum trees from repeated cells, not padding or arbitrary text.
@@ -328,15 +375,17 @@ func compute(n string) string {
 func TestSheetSyncFormulaShapesAndBounds(t *testing.T) {
 	w := newSyncWorld(t)
 	g := w.enable()
-	at := int64(0)
+	revision := int64(0)
 	check := func(valid bool, value string) {
 		t.Helper()
-		at++
 		want := 400
 		if valid {
 			want = 200
 		}
-		w.api("PUT", entryPath, put(g, at, value), want)
+		w.api("PUT", entryPath, put(value), want, match(g, revision))
+		if valid {
+			revision++
+		}
 	}
 	for _, choice := range []string{"AUTO", "AUTO_CHECK", "MANUAL", "AI"} {
 		check(true, strings.Replace(sampleConnection, "AUTO", choice, 1))
@@ -397,20 +446,27 @@ func TestSheetSyncAccountLimitsRollBackAndAllowDeletion(t *testing.T) {
 	w := newSyncWorld(t)
 	g := w.enable()
 	large := compute(manyCells(251))
-	n := maxOwnerBytes / len(large)
-	w.exec(`INSERT INTO sheet_connections(user_id,subject_id,period_key,updated_at,connection)
-		SELECT $1,i,'2026-1',1,$2::json FROM generate_series(1,$3::int) i`, w.viewer, large, n)
-	w.api("PUT", connectionPath+"/129/2026-1", put(g, 2, large), 409)
-	if len(w.get().Entries) != n {
+	var size int
+	if err := w.db.Q(t.Context()).QueryRow(t.Context(), `SELECT octet_length(jsonb_build_object('99:2026-1',$1::jsonb)::text)`, large).Scan(&size); err != nil {
+		t.Fatal(err)
+	}
+	n := maxOwnerBytes / size
+	const seed = `UPDATE sheet_sync SET settings=(SELECT jsonb_object_agg(i::text||':2026-1',$2::jsonb)
+		FROM generate_series(1,$3::int) i) WHERE user_id=$1`
+	w.exec(seed, w.viewer, large, n)
+	requireConflict(t, w.api("PUT", connectionPath+"/129/2026-1", put(large), 409, match(g, 0)), "limit")
+	if got := w.get(); len(got.Entries) != n || got.Revision != 0 {
 		t.Fatal("byte cap failed to roll back")
 	}
-	w.exec(`INSERT INTO sheet_connections(user_id,subject_id,period_key,updated_at)
-		SELECT $1,i,'2026-1',1 FROM generate_series($2::int,128) i`, w.viewer, n+1)
-	w.api("PUT", connectionPath+"/129/2026-1", put(g, 3, sampleConnection), 409)
-	w.api("DELETE", strings.Replace(del(g, 3), "/42/", "/129/", 1), nil, 409)
-	w.api("DELETE", strings.Replace(del(g, 3), "/42/", "/1/", 1), nil, 200)
-	if got := w.get(); len(got.Entries) != 128 || string(got.Entries[0].Connection) != "null" {
-		t.Fatal("cannot delete at the cap")
+	w.exec(seed, w.viewer, sampleConnection, 128)
+	requireConflict(t, w.api("PUT", connectionPath+"/129/2026-1", put(sampleConnection), 409, match(g, 0)), "limit")
+	w.api("DELETE", entryPath, nil, 200, match(g, 0))
+	if got := w.get(); len(got.Entries) != 127 || got.Revision != 1 {
+		t.Fatal("deletion did not free a slot")
+	}
+	w.api("PUT", connectionPath+"/129/2026-1", put(sampleConnection), 200, match(g, 1))
+	if got := w.get(); len(got.Entries) != 128 || got.Revision != 2 {
+		t.Fatal("cannot reuse a freed slot")
 	}
 }
 
@@ -430,7 +486,7 @@ func (r *testRevoker) RevokeSheetWatch(ctx context.Context, owner uuid.UUID) err
 func TestSheetSyncOptOutAndGrantRevocationAreAtomic(t *testing.T) {
 	w := newSyncWorld(t)
 	g := w.enable()
-	w.api("PUT", entryPath, put(g, 1, sampleConnection), 200)
+	w.api("PUT", entryPath, put(sampleConnection), 200, match(g, 0))
 	revoker := &testRevoker{err: errors.New("synthetic revocation failure")}
 	w.m.s.revoker = revoker
 	w.api("PUT", syncPath, off(g), 500)
@@ -448,19 +504,38 @@ func TestSheetSyncGolden(t *testing.T) {
 	w := newSyncWorld(t)
 	body := contract.Read(t, "requests/SheetSyncRequest.json")
 	syncReq := contract.Request[wire.SheetSyncRequest](t, "requests/SheetSyncRequest.json")
-	w.exec(`INSERT INTO sheet_connection_sync(user_id,generation) VALUES ($1,$2)`, w.viewer, syncReq.Generation)
+	w.exec(`INSERT INTO sheet_sync(user_id,generation) VALUES ($1,$2)`, w.viewer, syncReq.Generation)
 	for _, tc := range []struct {
 		method, path, fixture string
 		body                  []byte
+		with                  []apitest.With
 	}{
-		{"PUT", syncPath, "setSheetSync", body},
-		{"PUT", entryPath, "putSheetConnection", contract.Read(t, "requests/PutSheetConnectionRequest.json")},
-		{"GET", connectionPath, "sheetConnections", nil},
-		{"DELETE", del(*syncReq.Generation, 1700000000001), "deleteSheetConnection", nil},
+		{"PUT", syncPath, "setSheetSync", body, nil},
+		{"PUT", entryPath, "putSheetConnection", contract.Read(t, "requests/PutSheetConnectionRequest.json"), []apitest.With{match(*syncReq.Generation, 0)}},
+		{"GET", connectionPath, "sheetConnections", nil, nil},
+		{"DELETE", entryPath, "deleteSheetConnection", nil, []apitest.With{match(*syncReq.Generation, 1)}},
 	} {
-		res := w.api(tc.method, tc.path, tc.body, 200)
+		res := w.api(tc.method, tc.path, tc.body, 200, tc.with...)
 		if err := contract.Equal(contract.Read(t, "http/sheets/"+tc.fixture+".json"), res.Body); err != nil {
 			t.Errorf("%s: %v", tc.fixture, err)
 		}
 	}
+}
+
+func TestSheetSyncSuccessfulNoOpsConsumeTheirTagsAndOverflowNeverWraps(t *testing.T) {
+	w := newSyncWorld(t)
+	g := w.enable()
+	w.api("DELETE", entryPath, nil, 200, match(g, 0))
+	requireConflict(t, w.api("PUT", entryPath, put(sampleConnection), 409, match(g, 0)), "revision")
+	w.api("PUT", entryPath, put(sampleConnection), 200, match(g, 1))
+	w.api("PUT", entryPath, put(sampleConnection), 200, match(g, 2))
+	if got := w.get(); got.Revision != 3 || len(got.Entries) != 1 {
+		t.Fatal("an accepted write left a reusable tag")
+	}
+	w.exec(`UPDATE sheet_sync SET revision=9223372036854775807 WHERE user_id=$1`, w.viewer)
+	requireConflict(t, w.api("DELETE", entryPath, nil, 409, match(g, 9223372036854775807)), "limit")
+	if got := w.get(); got.Revision != 9223372036854775807 || len(got.Entries) != 1 {
+		t.Fatal("revision wrapped or a failed delete took effect")
+	}
+	w.api("PUT", syncPath, off(g), 200)
 }

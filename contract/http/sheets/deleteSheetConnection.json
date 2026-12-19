@@ -1,10 +1,10 @@
 {
   "success": true,
   "data": {
-    "subjectId": 42,
-    "periodKey": "2026-1",
-    "updatedAt": 1700000000001,
-    "connection": null
+    "enabled": true,
+    "generation": "00000000-0000-4000-8000-000000000791",
+    "revision": 2,
+    "entries": []
   },
   "error": null
 }

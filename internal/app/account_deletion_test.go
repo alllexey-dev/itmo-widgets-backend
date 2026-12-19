@@ -128,9 +128,8 @@ func (w *deletionWorld) profile() {
 	w.exec(`INSERT INTO study_groups (id, name, course, qualification_id, faculty_id) VALUES ($1, 'K3221', 3, $2, $2)`,
 		w.group, syntheticID)
 	for _, user := range []uuid.UUID{w.deleted, w.other} {
-		w.exec(`INSERT INTO sheet_connection_sync (user_id) VALUES ($1)`, user)
-		w.exec(`INSERT INTO sheet_connections (user_id, subject_id, period_key, updated_at, connection)
-			VALUES ($1, 100, '2026-1', 1, '{"format":2}'), ($1, 101, '2026-1', 2, NULL)`, user)
+		w.exec(`INSERT INTO sheet_sync (user_id,revision,settings)
+			VALUES ($1, 2, '{"100:2026-1":{"format":2}}')`, user)
 		w.exec(`INSERT INTO user_study_groups (user_id, group_id) VALUES ($1, $2)`, user, w.group)
 		w.exec(`INSERT INTO push_devices (id, user_id, fcm_token, device_name, last_login) VALUES ($1, $2, $3, 'Pixel', $4)`,
 			uuid.New(), user, "synthetic-fcm-"+user.String(), ts)
@@ -602,7 +601,7 @@ var handledReferences = []string{
 	"teacher_review_votes.user_id", "external_teacher_review_votes.user_id", "teacher_summaries.hidden_by",
 	"connection_users.user_id", "connection_events.user_id", "connection_pair_challenges.opened_by",
 	"client_installs.user_id", "stats_user_active_weeks.user_id", "moderation_notices.recipient_id",
-	"sport_attempts.user_id", "sheet_connection_sync.user_id",
+	"sport_attempts.user_id", "sheet_sync.user_id",
 }
 
 func TestAccountDeletionHandlesEveryReferenceToUsers(t *testing.T) {
@@ -648,8 +647,7 @@ func TestAccountDeletionRemovesTheAccount(t *testing.T) {
 			}
 			for _, q := range []string{
 				`SELECT count(*) FROM user_settings WHERE user_id = $1`,
-				`SELECT count(*) FROM sheet_connection_sync WHERE user_id = $1`,
-				`SELECT count(*) FROM sheet_connections WHERE user_id = $1`,
+				`SELECT count(*) FROM sheet_sync WHERE user_id = $1`,
 				`SELECT count(*) FROM user_study_groups WHERE user_id = $1`,
 				`SELECT count(*) FROM user_roles WHERE user_id = $1`,
 				`SELECT count(*) FROM push_devices WHERE user_id = $1`,
@@ -678,7 +676,7 @@ func TestAccountDeletionRemovesTheAccount(t *testing.T) {
 			if n := f.int(`SELECT count(*) FROM schedule_lessons WHERE user_isu = $1`, delISU); n != 0 {
 				t.Errorf("lessons: %d", n)
 			}
-			for _, table := range []string{"sheet_connection_sync", "sheet_connections", "user_study_groups", "user_roles", "push_devices", "sport_bookings", "connections",
+			for _, table := range []string{"sheet_sync", "user_study_groups", "user_roles", "push_devices", "sport_bookings", "connections",
 				"user_restrictions"} {
 				if n := f.int(`SELECT count(*) FROM `+table+` WHERE user_id = $1`, placeholder); n != 0 {
 					t.Errorf("placeholder's %s: %d", table, n)
@@ -893,8 +891,7 @@ func (f *deletionFixture) othersState() []string {
 	for _, q := range []string{
 		"SELECT * FROM users WHERE id IN (" + ids + ") ORDER BY isu",
 		"SELECT * FROM user_settings WHERE user_id IN (" + ids + ") ORDER BY user_id",
-		"SELECT * FROM sheet_connection_sync WHERE user_id IN (" + ids + ") ORDER BY user_id",
-		"SELECT * FROM sheet_connections WHERE user_id IN (" + ids + ") ORDER BY user_id, subject_id, period_key",
+		"SELECT * FROM sheet_sync WHERE user_id IN (" + ids + ") ORDER BY user_id",
 		"SELECT * FROM user_study_groups WHERE user_id IN (" + ids + ") ORDER BY user_id",
 		"SELECT * FROM push_devices WHERE user_id IN (" + ids + ") ORDER BY id",
 		"SELECT * FROM friendships WHERE requester_id IN (" + ids + ") AND addressee_id IN (" + ids + ") ORDER BY id",

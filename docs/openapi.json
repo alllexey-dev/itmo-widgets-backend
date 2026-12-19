@@ -2753,7 +2753,7 @@
     "/api/sheets/connections": {
       "get": {
         "operationId": "sheetConnection_sheetConnections",
-        "description": "App ITMO.ID bearer only. See docs/contracts/sheet-connections.md.",
+        "description": "App ITMO.ID bearer only. No query parameters. See docs/contracts/sheet-connections.md.",
         "responses": {
           "200": {
             "content": {
@@ -2763,7 +2763,17 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "Full snapshot",
+            "headers": {
+              "ETag": {
+                "description": "Current generation and revision in quotes. Present only while enabled.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^\"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:(0|[1-9][0-9]{0,18})\"$",
+                  "example": "\"00000000-0000-4000-8000-000000000791:1\""
+                }
+              }
+            }
           }
         },
         "tags": [
@@ -2774,7 +2784,7 @@
     "/api/sheets/connections/sync": {
       "put": {
         "operationId": "sheetConnection_setSheetSync",
-        "description": "App ITMO.ID bearer only. See docs/contracts/sheet-connections.md.",
+        "description": "App ITMO.ID bearer only. No query parameters. See docs/contracts/sheet-connections.md.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -2794,7 +2804,27 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "Full snapshot",
+            "headers": {
+              "ETag": {
+                "description": "Current generation and revision in quotes. Present only while enabled.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^\"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:(0|[1-9][0-9]{0,18})\"$",
+                  "example": "\"00000000-0000-4000-8000-000000000791:1\""
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "conflict: sheet_sync_generation (not the current generation).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseSheetConnections"
+                }
+              }
+            }
           }
         },
         "tags": [
@@ -2805,7 +2835,7 @@
     "/api/sheets/connections/{subjectId}/{periodKey}": {
       "put": {
         "operationId": "sheetConnection_putSheetConnection",
-        "description": "App ITMO.ID bearer only. See docs/contracts/sheet-connections.md.",
+        "description": "App ITMO.ID bearer only. No query parameters. See docs/contracts/sheet-connections.md.",
         "parameters": [
           {
             "in": "path",
@@ -2824,6 +2854,17 @@
             "schema": {
               "type": "string",
               "pattern": "^[1-9][0-9]{3}-[12]$"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": true,
+            "description": "One strong ETag of the whole current snapshot. No wildcard, weak tags or lists.",
+            "schema": {
+              "type": "string",
+              "pattern": "^\"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:(0|[1-9][0-9]{0,18})\"$",
+              "example": "\"00000000-0000-4000-8000-000000000791:1\""
             }
           }
         ],
@@ -2842,11 +2883,31 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseSheetConnectionEntry"
+                  "$ref": "#/components/schemas/ApiResponseSheetConnections"
                 }
               }
             },
-            "description": "OK"
+            "description": "Full snapshot",
+            "headers": {
+              "ETag": {
+                "description": "Current generation and revision in quotes. Present only while enabled.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^\"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:(0|[1-9][0-9]{0,18})\"$",
+                  "example": "\"00000000-0000-4000-8000-000000000791:1\""
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "conflict: sheet_sync_revision (off or stale tag), sheet_sync_format or sheet_sync_limit. Fetch the current snapshot before any new edit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseSheetConnections"
+                }
+              }
+            }
           }
         },
         "tags": [
@@ -2855,7 +2916,7 @@
       },
       "delete": {
         "operationId": "sheetConnection_deleteSheetConnection",
-        "description": "App ITMO.ID bearer only. See docs/contracts/sheet-connections.md.",
+        "description": "App ITMO.ID bearer only. No query parameters. See docs/contracts/sheet-connections.md. No request body.",
         "parameters": [
           {
             "in": "path",
@@ -2877,25 +2938,14 @@
             }
           },
           {
-            "in": "query",
-            "name": "generation",
+            "in": "header",
+            "name": "If-Match",
             "required": true,
+            "description": "One strong ETag of the whole current snapshot. No wildcard, weak tags or lists.",
             "schema": {
               "type": "string",
-              "format": "uuid",
-              "not": {
-                "const": "00000000-0000-0000-0000-000000000000"
-              }
-            }
-          },
-          {
-            "in": "query",
-            "name": "updatedAt",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "format": "int64",
-              "minimum": 1
+              "pattern": "^\"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:(0|[1-9][0-9]{0,18})\"$",
+              "example": "\"00000000-0000-4000-8000-000000000791:1\""
             }
           }
         ],
@@ -2904,11 +2954,31 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseSheetConnectionEntry"
+                  "$ref": "#/components/schemas/ApiResponseSheetConnections"
                 }
               }
             },
-            "description": "OK"
+            "description": "Full snapshot",
+            "headers": {
+              "ETag": {
+                "description": "Current generation and revision in quotes. Present only while enabled.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^\"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:(0|[1-9][0-9]{0,18})\"$",
+                  "example": "\"00000000-0000-4000-8000-000000000791:1\""
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "conflict: sheet_sync_revision (off or stale tag), sheet_sync_format or sheet_sync_limit. Fetch the current snapshot before any new edit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseSheetConnections"
+                }
+              }
+            }
           }
         },
         "tags": [
@@ -9368,40 +9438,6 @@
           "success"
         ]
       },
-      "ApiResponseSheetConnectionEntry": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/SheetConnectionEntry"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "error": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/ErrorDetails"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "success": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "data",
-          "error",
-          "success"
-        ]
-      },
       "ApiResponseSheetConnections": {
         "type": "object",
         "additionalProperties": false,
@@ -11961,25 +11997,11 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "generation": {
-            "type": "string",
-            "format": "uuid",
-            "not": {
-              "const": "00000000-0000-0000-0000-000000000000"
-            }
-          },
-          "updatedAt": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 1
-          },
           "connection": {
             "$ref": "#/components/schemas/SheetConnection"
           }
         },
         "required": [
-          "generation",
-          "updatedAt",
           "connection"
         ]
       },
@@ -12363,18 +12385,25 @@
             "type": "string",
             "pattern": "^[1-9][0-9]{3}-[12]$"
           },
-          "updatedAt": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 1
-          },
           "connection": {
             "oneOf": [
               {
                 "$ref": "#/components/schemas/SheetConnection"
               },
               {
-                "type": "null"
+                "type": "object",
+                "description": "Future format. Leave the entire snapshot untouched.",
+                "properties": {
+                  "format": {
+                    "type": "integer",
+                    "not": {
+                      "const": 2
+                    }
+                  }
+                },
+                "required": [
+                  "format"
+                ]
               }
             ]
           }
@@ -12382,7 +12411,6 @@
         "required": [
           "subjectId",
           "periodKey",
-          "updatedAt",
           "connection"
         ]
       },
@@ -12628,6 +12656,11 @@
               }
             ]
           },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
           "entries": {
             "type": "array",
             "items": {
@@ -12640,8 +12673,10 @@
         "required": [
           "enabled",
           "generation",
+          "revision",
           "entries"
-        ]
+        ],
+        "description": "Complete account snapshot. Off: generation null, revision 0 and entries empty. On: all active entries ordered by subject and period."
       },
       "SheetRuleResponse": {
         "type": "object",

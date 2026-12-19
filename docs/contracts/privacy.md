@@ -168,13 +168,21 @@ grades. Counts for small samples are suppressed.
 [Sheet connection sync](sheet-connections.md) is a separate opt-in, off by
 default. Only after explicit consent may the app sync existing or new
 connections for a row confirmed by the owner's ISU. Only that account's app
-bearer can access them. A name-based or ambiguous row stays local.
+bearer can access the full settings. A name-based or ambiguous row stays local.
 Backend stores the subject, period, sheet and optional link IDs, tab and
-column references, header digests, formula choices and edit metadata.
+column references, header digests, formula choices and the snapshot's
+generation and revision.
 These are private: a sheet ID can identify the sheet and a digest can be
 recognizable. No workbook, row key, occurrence, names, raw headers, labels,
 AI summary, read value or baseline is part of the sync contract. Turning
-sync off or deleting the account erases all rows including tombstones.
+sync off or deleting the account erases the entire snapshot.
+
+An agent with a separate `watch:sheets` grant may read only the sheet ID
+and the tab, column and header digest for each input to the chosen total.
+It resolves the owner's row on its own machine. It gets neither the
+formula nor the separate official total displayed alongside it. No copy
+is stored on Backend per agent. Turning sync off revokes sheet watching;
+opting in again does not restore grants.
 
 ## Authentication
 

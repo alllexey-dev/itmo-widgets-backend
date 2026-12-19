@@ -30,7 +30,7 @@ const (
 type service struct {
 	st      *store
 	locker  ownerLocker
-	revoker sheetWatchRevoker
+	revoker ports.SheetSyncRevoker
 	links   ports.SharedLinks
 	clock   clock.Clock
 	enabled bool
