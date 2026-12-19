@@ -613,6 +613,37 @@ waiting poll also rechecks the user's sequence every 5 seconds, so an event
 appended by another instance arrives at most that much later; the registry
 cache reloads every minute, at once on the instance that wrote it.
 
+## Deferred session storage
+
+V47 adds internal storage only. No HTTP or event surface, key handling or new
+registry grant is enabled by it. The self-hosted public `itmo-widgets-agent`
+must explicitly confirm keeping its latest protocol-2 ITMO pairing within two
+minutes of the claim. A QR claim by itself never enables delivery. The pairing
+marker stays on the connection after J8 removes the old challenge.
+
+- The phone names its connection, pairing, exact approval and current delivery
+  version (initially zero). Publishing increments the version, not the approval.
+  Repeating an identical pending offer does not extend its lifetime. Only one
+  sealed blob (48 to 16384 bytes) can wait, at most seven days and never past
+  the proposed session's expiry. The agent reads it without consuming it.
+- Only a matching agent acknowledgement moves the approval and switches
+  the active session and ITMO grants. The phone must have approved the grants;
+  they must still be allowed by the registry. A smaller grant set requires
+  closing the old session first. Changing Widgets scopes is not a delivery.
+- A cancellation, rejection, timeout, revocation, incompatible registry change, closing
+  the current session or starting a QR renewal removes the pending blob without
+  activating the proposed session. No pending delivery blocks disconnection.
+- The unused session (old after acknowledgement, proposed after cancellation)
+  remains reserved for phone-side logout until confirmed closed or expired.
+  The [client session filter](#the-client_session-rule) covers both session ids.
+  A new publish must wait for cleanup. A registered agent's QR renewal also
+  needs the current session closed before approval and resets the pairing marker.
+  The phone must identify the exact session it closed; a late report for an old
+  session cannot close the replacement. Legacy pairings need no such marker.
+- After cleanup the slot retains only the latest delivery id, version and phase
+  on the connection. Retries reference the delivery id and version. Removing
+  the account or connection erases the entire slot.
+
 ## Storage and privacy
 
 - `connection_clients` and `connection_client_grants` (V39): the

@@ -22,6 +22,7 @@ var golden = map[string]int32{
 	"32": -1504047617, "33": -2036756537, "34": -91238154, "35": 1379401005, "36": -1201622293,
 	"37": 2114205931, "38": 843408855, "39": -115470765, "40": 1864904193, "41": -2116792248,
 	"42": 636955585, "43": -739277631, "44": 747923740, "45": 1852341471, "46": -1857412357,
+	"47": 1868066453,
 }
 
 func TestEmbeddedScriptsReproduceTheGoldenChecksums(t *testing.T) {
@@ -49,7 +50,7 @@ func TestEmbeddedScriptsReproduceTheGoldenChecksums(t *testing.T) {
 	if first := scripts[0]; first.Version != "1" {
 		t.Fatalf("scripts are not in version order: first is %s", first.File)
 	}
-	if last := scripts[len(scripts)-1]; last.Version != "46" || last.Description != "sheet connections" || last.File != "V46__sheet_connections.sql" {
+	if last := scripts[len(scripts)-1]; last.Version != "47" || last.Description != "session delivery" || last.File != "V47__session_delivery.sql" {
 		t.Fatalf("last script is %s", last.File)
 	}
 }

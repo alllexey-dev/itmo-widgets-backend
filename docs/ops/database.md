@@ -90,6 +90,7 @@ is. Names since `V34__table_names.sql`:
 | Push and clients | `push_devices`, `client_installs`, `connections`, `connection_users`, `connection_events`, `connection_pair_challenges`, `connection_clients`, `connection_client_grants`, `connection_client_keys`, `connection_client_assertions` | a push registration, an install the `X-Client` header reports, a connected client, its user's event log (and the inert agent beta grant), a pairing, a registered client app, a grant it may request, a confidential client's public key and an assertion id it used |
 | Sheet rules | `sheet_rules`, `sheet_rule_state` | the AI rule of a Google sheet, the state of the analysis job |
 | Private sheet connections | `sheet_sync` | one consenting owner's generation, revision and complete settings object |
+| Agent sign-in | `connection_session_deliveries` | one sealed offer or the receipt and session awaiting closure per participating connection |
 | Statistics | `stats_daily`, `stats_people_daily`, `stats_clients_daily`, `stats_user_active_weeks` | a daily counter, the nightly active people and builds, an account's active week |
 | Service | `app_settings`, `service_credentials`, `admin_audit`, `job_leader` | a setting, a service credential, an admin action, the one leader lease of background work |
 
@@ -111,8 +112,15 @@ no match. The previous binary can run on V45.
 No account is opted in by the migration. Each enabled account has one
 `sheet_sync` row: `generation`, whole-snapshot `revision` and a JSONB
 `settings` object keyed by `<subjectId>:<periodKey>`. Opt-out deletes
-the row; account deletion cascades to it. The table is additive; use the
-V46 [deletion script](account-deletion.sql) even after image rollback.
+the row; account deletion cascades to it. The table is additive.
+
+`V47__session_delivery.sql` adds nullable pairing markers and one
+[deferred session slot](../contracts/connections.md#deferred-session-storage)
+per participating agent. No backfill, route or additional grant. J8 discards
+expired ciphertext and unused session ids past expiry. The previous image
+can run on the expanded schema while delivery is disabled. Never enable
+delivery with old readers: they do not recognize reserved sessions.
+Use the V47 [deletion script](account-deletion.sql) even after image rollback.
 
 Only tables were renamed in V34: columns, constraints, indexes and sequences
 keep their names, so `fk_user_active_weeks_user` belongs to

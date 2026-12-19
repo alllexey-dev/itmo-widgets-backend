@@ -20,6 +20,7 @@ type accountDeletion struct{ db *db.DB }
 // accountStatements delete the rows of the account $1.
 var accountStatements = []string{
 	`DELETE FROM connection_pair_challenges WHERE opened_by = $1`,
+	`DELETE FROM connection_session_deliveries WHERE connection_id IN (SELECT id FROM connections WHERE user_id = $1)`,
 	`DELETE FROM connections WHERE user_id = $1`,
 	`DELETE FROM connection_events WHERE user_id = $1`,
 	`DELETE FROM connection_users WHERE user_id = $1`,

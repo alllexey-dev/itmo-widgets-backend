@@ -181,6 +181,9 @@ func (s *service) revoke(ctx context.Context, userID, id uuid.UUID) error {
 		if err := s.store.expireForConnection(ctx, id); err != nil {
 			return err
 		}
+		if err := s.store.cancelDelivery(ctx, id); err != nil {
+			return err
+		}
 		s.log.Info("connection revoked", "connection", id, "user", userID)
 		return nil
 	})
@@ -220,19 +223,29 @@ func (s *service) itmoClosed(ctx context.Context, userID, id uuid.UUID) error {
 		if c.RevokedAt != nil {
 			return apierr.BusinessRulef("The client is disconnected; report the ended session instead")
 		}
-		c.ItmoStatus = wire.ItmoStatusClosed
-		c.ItmoGrants = []string{}
-		if c.ItmoSid != nil {
-			now := s.clock.Now()
-			c.ItmoEndedAt = &now
+		if c.DeliveryPairingID != nil {
+			return ErrDeliveryExactSession
 		}
-		c.ItmoSid, c.ItmoExpiresAt = nil, nil
-		if err := s.store.saveConnection(ctx, c); err != nil {
-			return err
-		}
-		s.log.Info("connection ITMO access taken back", "connection", id, "user", userID)
-		return nil
+		return s.closeSession(ctx, c)
 	})
+}
+
+func (s *service) closeSession(ctx context.Context, c *connection) error {
+	if err := s.store.cancelDelivery(ctx, c.ID); err != nil {
+		return err
+	}
+	c.ItmoStatus = wire.ItmoStatusClosed
+	c.ItmoGrants = []string{}
+	if c.ItmoSid != nil {
+		now := s.clock.Now()
+		c.ItmoEndedAt = &now
+	}
+	c.ItmoSid, c.ItmoExpiresAt = nil, nil
+	if err := s.store.saveConnection(ctx, c); err != nil {
+		return err
+	}
+	s.log.Info("connection ITMO access taken back", "connection", c.ID, "user", c.UserID)
+	return nil
 }
 
 // reportStatus is PUT /api/client/status: the ITMO session state at once, the version when it is sent.

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- V47 adds internal [session delivery storage](docs/contracts/connections.md#deferred-session-storage)
+  for a paired agent. No new routes or grants (ITMO.Widgets#789).
 - Backend runs as the Go program (`cmd/backend`, `internal/`) instead of the
   Kotlin/Spring Boot application ([decision 0046](docs/decisions/0046-go-rewrite.md)).
   Clients: nothing changes; the routes, JSON, status and error codes, FCM
