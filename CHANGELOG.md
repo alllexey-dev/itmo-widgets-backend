@@ -30,6 +30,13 @@
   `lease_holder` and `lease_expires_at` columns of the three job state tables
   for the Go rewrite ([database](docs/ops/database.md#tables)). Expand-only:
   no behavior change for the Kotlin image, which ignores them.
+- V47 adds [session delivery](docs/contracts/session-delivery.md) for an
+  explicitly registered agent (ITMO.Widgets#789). The pilot switch
+  `AGENT_DELIVERY_ENABLED` defaults to false. No new grants. Contract change:
+  `openapi`, `registerDelivery`, `agentDelivery`, `decideDelivery`, `ownerDelivery`,
+  `publishDelivery`, `cancelDelivery`, `closeDeliverySession`, `DeliveryOffer`,
+  `RegisterDeliveryRequest`, `DeliveryDecisionRequest`, `CancelDeliveryRequest`
+  and `DeliveryClosedRequest`.
 - Subject links: `POST /api/links/match` previews a public spreadsheet
   against the author's verified flows. Moderators see the counts on
   shared revisions; a poor or unknown fit is left for manual review.
@@ -543,6 +550,13 @@
   cannot be parsed instead of clearing them; the log line names only the error
   class. The `@Retryable` on `UserGroupUpdater` that could not retry inside
   the caller's transaction is gone.
+- Private [sheet connection sync](docs/contracts/sheet-connections.md)
+  follows the owner's connected self-hosted ITMO.Widgets agents. Existing
+  and new choices require a row confirmed by the owner's ISU. Edits use
+  the snapshot's `ETag`; the last disconnect or account deletion erases
+  it. V46 adds `sheet_sync` and cleanup triggers, independent of AI rules
+  (ITMO.Widgets#791). Contract change: `openapi`, `PutSheetConnectionRequest`,
+  `sheetConnections`, `putSheetConnection`, `deleteSheetConnection`.
 
 ## 1.9.1 — 2026-10-11
 

@@ -29,6 +29,8 @@ const (
 // existence does not leak.
 type service struct {
 	st      *store
+	locker  ownerLocker
+	agents  ports.SheetAgentPresence
 	links   ports.SharedLinks
 	clock   clock.Clock
 	enabled bool

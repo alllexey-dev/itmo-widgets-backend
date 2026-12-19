@@ -1,10 +1,42 @@
 [
   {
+    "id": "CancelDeliveryRequest",
+    "kind": "request",
+    "method": null,
+    "path": null,
+    "file": "requests/CancelDeliveryRequest.json",
+    "minCore": "1.8.0"
+  },
+  {
     "id": "DEVICE_CONNECTED_PAYLOAD",
     "kind": "fcm",
     "method": null,
     "path": null,
     "file": "fcm/DEVICE_CONNECTED_PAYLOAD.json",
+    "minCore": "1.8.0"
+  },
+  {
+    "id": "DeliveryClosedRequest",
+    "kind": "request",
+    "method": null,
+    "path": null,
+    "file": "requests/DeliveryClosedRequest.json",
+    "minCore": "1.8.0"
+  },
+  {
+    "id": "DeliveryDecisionRequest",
+    "kind": "request",
+    "method": null,
+    "path": null,
+    "file": "requests/DeliveryDecisionRequest.json",
+    "minCore": "1.8.0"
+  },
+  {
+    "id": "DeliveryOffer",
+    "kind": "request",
+    "method": null,
+    "path": null,
+    "file": "requests/DeliveryOffer.json",
     "minCore": "1.8.0"
   },
   {
@@ -78,6 +110,22 @@
     "path": null,
     "file": "requests/PinSubjectLinkRequest.json",
     "minCore": "1.7.0"
+  },
+  {
+    "id": "PutSheetConnectionRequest",
+    "kind": "request",
+    "method": null,
+    "path": null,
+    "file": "requests/PutSheetConnectionRequest.json",
+    "minCore": "1.8.0"
+  },
+  {
+    "id": "RegisterDeliveryRequest",
+    "kind": "request",
+    "method": null,
+    "path": null,
+    "file": "requests/RegisterDeliveryRequest.json",
+    "minCore": "1.8.0"
   },
   {
     "id": "RegisterDeviceRequest",
@@ -568,6 +616,14 @@
     "minCore": "1.8.0"
   },
   {
+    "id": "agentDelivery",
+    "kind": "http",
+    "method": "GET",
+    "path": "/api/client/itmo-delivery",
+    "file": "http/client/agentDelivery.json",
+    "minCore": "1.8.0"
+  },
+  {
     "id": "appVersionInfo",
     "kind": "http",
     "method": "GET",
@@ -589,6 +645,14 @@
     "method": "POST",
     "path": "/api/users/me/pair/{challengeId}/approve",
     "file": "http/connections/approvePairing.json",
+    "minCore": "1.8.0"
+  },
+  {
+    "id": "cancelDelivery",
+    "kind": "http",
+    "method": "POST",
+    "path": "/api/users/me/connections/{id}/itmo-delivery/cancel",
+    "file": "http/connections/cancelDelivery.json",
     "minCore": "1.8.0"
   },
   {
@@ -672,6 +736,14 @@
     "minCore": "1.8.0"
   },
   {
+    "id": "closeDeliverySession",
+    "kind": "http",
+    "method": "POST",
+    "path": "/api/users/me/connections/{id}/itmo-delivery/closed",
+    "file": "http/connections/closeDeliverySession.json",
+    "minCore": "1.8.0"
+  },
+  {
     "id": "connectionItmoClosed",
     "kind": "http",
     "method": "POST",
@@ -744,6 +816,14 @@
     "minCore": "1.7.0"
   },
   {
+    "id": "decideDelivery",
+    "kind": "http",
+    "method": "POST",
+    "path": "/api/client/itmo-delivery/decision",
+    "file": "http/client/decideDelivery.json",
+    "minCore": "1.8.0"
+  },
+  {
     "id": "deleteMyAccount",
     "kind": "http",
     "method": "DELETE",
@@ -758,6 +838,14 @@
     "path": "/api/teachers/{isu}/reviews/mine",
     "file": "http/reviews/deleteMyTeacherReview.json",
     "minCore": "1.7.0"
+  },
+  {
+    "id": "deleteSheetConnection",
+    "kind": "http",
+    "method": "DELETE",
+    "path": "/api/sheets/connections/{subjectId}/{periodKey}",
+    "file": "http/sheets/deleteSheetConnection.json",
+    "minCore": "1.8.0"
   },
   {
     "id": "deleteSubjectLink",
@@ -984,6 +1072,14 @@
     "minCore": "1.2.0"
   },
   {
+    "id": "ownerDelivery",
+    "kind": "http",
+    "method": "GET",
+    "path": "/api/users/me/connections/{id}/itmo-delivery",
+    "file": "http/connections/ownerDelivery.json",
+    "minCore": "1.8.0"
+  },
+  {
     "id": "pairJwks",
     "kind": "http",
     "method": "GET",
@@ -1000,11 +1096,35 @@
     "minCore": "1.7.0"
   },
   {
+    "id": "publishDelivery",
+    "kind": "http",
+    "method": "POST",
+    "path": "/api/users/me/connections/{id}/itmo-delivery",
+    "file": "http/connections/publishDelivery.json",
+    "minCore": "1.8.0"
+  },
+  {
+    "id": "putSheetConnection",
+    "kind": "http",
+    "method": "PUT",
+    "path": "/api/sheets/connections/{subjectId}/{periodKey}",
+    "file": "http/sheets/putSheetConnection.json",
+    "minCore": "1.8.0"
+  },
+  {
     "id": "reauth_required",
     "kind": "error",
     "method": null,
     "path": null,
     "file": "errors/reauth_required.json",
+    "minCore": "1.8.0"
+  },
+  {
+    "id": "registerDelivery",
+    "kind": "http",
+    "method": "POST",
+    "path": "/api/client/itmo-delivery/register",
+    "file": "http/client/registerDelivery.json",
     "minCore": "1.8.0"
   },
   {
@@ -1134,6 +1254,14 @@
     "path": "/api/friends/{isu}/request",
     "file": "http/friends/sendFriendRequest.json",
     "minCore": "1.2.0"
+  },
+  {
+    "id": "sheetConnections",
+    "kind": "http",
+    "method": "GET",
+    "path": "/api/sheets/connections",
+    "file": "http/sheets/sheetConnections.json",
+    "minCore": "1.8.0"
   },
   {
     "id": "sheetRule",

@@ -128,6 +128,8 @@ func (w *deletionWorld) profile() {
 	w.exec(`INSERT INTO study_groups (id, name, course, qualification_id, faculty_id) VALUES ($1, 'K3221', 3, $2, $2)`,
 		w.group, syntheticID)
 	for _, user := range []uuid.UUID{w.deleted, w.other} {
+		w.exec(`INSERT INTO sheet_sync (user_id,revision,settings)
+			VALUES ($1, 2, '{"100:2026-1":{"format":2}}')`, user)
 		w.exec(`INSERT INTO user_study_groups (user_id, group_id) VALUES ($1, $2)`, user, w.group)
 		w.exec(`INSERT INTO push_devices (id, user_id, fcm_token, device_name, last_login) VALUES ($1, $2, $3, 'Pixel', $4)`,
 			uuid.New(), user, "synthetic-fcm-"+user.String(), ts)
@@ -148,6 +150,10 @@ func (w *deletionWorld) profile() {
 				itmo_expires_at)
 			VALUES ($1, $2, 'AGENT', 'Synthetic agent', 'sport', $3, $4, $4, 'synthetic-sid', $5)`,
 			connection, user, hash, ts, worldNow.Add(24*time.Hour))
+		w.exec(`INSERT INTO connection_session_deliveries (connection_id, delivery_id, version, phase, sid, sid_expires_at,
+				pairing_id, expected_approved_at, itmo_grants, published_at, expires_at, sealed_blob)
+			VALUES ($1, $2, 1, 'PENDING', 'synthetic-new', $3, $4, $5, ARRAY['itmo:refresh:student-personal-cabinet'],
+				$5, $3, decode(repeat('00', 48), 'hex'))`, connection, uuid.New(), worldNow.Add(time.Hour), uuid.New(), ts)
 		code := "SYN23456"
 		if user == w.deleted {
 			code = "SYN12345"
@@ -586,7 +592,7 @@ var deleters = []struct {
 	{"service", func(f *deletionFixture, isu int) error { return f.service.DeleteAccount(f.ctx, isu) }},
 }
 
-// Foreign keys to users as of V45; a new one needs a matching step in docs/ops/account-deletion.sql and in the
+// Foreign keys to users as of V47; a new one needs a matching step in docs/ops/account-deletion.sql and in the
 // account deletion of the feature that owns the table.
 var handledReferences = []string{
 	"user_settings.user_id", "user_study_groups.user_id", "push_devices.user_id", "sport_slot_subscriptions.user_id",
@@ -599,7 +605,7 @@ var handledReferences = []string{
 	"teacher_review_votes.user_id", "external_teacher_review_votes.user_id", "teacher_summaries.hidden_by",
 	"connection_users.user_id", "connection_events.user_id", "connection_pair_challenges.opened_by",
 	"client_installs.user_id", "stats_user_active_weeks.user_id", "moderation_notices.recipient_id",
-	"sport_attempts.user_id",
+	"sport_attempts.user_id", "sheet_sync.user_id",
 }
 
 func TestAccountDeletionHandlesEveryReferenceToUsers(t *testing.T) {
@@ -645,6 +651,7 @@ func TestAccountDeletionRemovesTheAccount(t *testing.T) {
 			}
 			for _, q := range []string{
 				`SELECT count(*) FROM user_settings WHERE user_id = $1`,
+				`SELECT count(*) FROM sheet_sync WHERE user_id = $1`,
 				`SELECT count(*) FROM user_study_groups WHERE user_id = $1`,
 				`SELECT count(*) FROM user_roles WHERE user_id = $1`,
 				`SELECT count(*) FROM push_devices WHERE user_id = $1`,
@@ -670,10 +677,15 @@ func TestAccountDeletionRemovesTheAccount(t *testing.T) {
 					t.Errorf("%s: %d", q, n)
 				}
 			}
+			if f.int(`SELECT count(*) FROM connection_session_deliveries`) != 1 ||
+				f.int(`SELECT count(*) FROM connection_session_deliveries d JOIN connections c
+					ON c.id = d.connection_id WHERE c.user_id = $1 AND d.sealed_blob IS NOT NULL`, f.other) != 1 {
+				t.Error("account deletion did not preserve exactly the other owner's pending delivery")
+			}
 			if n := f.int(`SELECT count(*) FROM schedule_lessons WHERE user_isu = $1`, delISU); n != 0 {
 				t.Errorf("lessons: %d", n)
 			}
-			for _, table := range []string{"user_study_groups", "user_roles", "push_devices", "sport_bookings", "connections",
+			for _, table := range []string{"sheet_sync", "user_study_groups", "user_roles", "push_devices", "sport_bookings", "connections",
 				"user_restrictions"} {
 				if n := f.int(`SELECT count(*) FROM `+table+` WHERE user_id = $1`, placeholder); n != 0 {
 					t.Errorf("placeholder's %s: %d", table, n)
@@ -888,6 +900,7 @@ func (f *deletionFixture) othersState() []string {
 	for _, q := range []string{
 		"SELECT * FROM users WHERE id IN (" + ids + ") ORDER BY isu",
 		"SELECT * FROM user_settings WHERE user_id IN (" + ids + ") ORDER BY user_id",
+		"SELECT * FROM sheet_sync WHERE user_id IN (" + ids + ") ORDER BY user_id",
 		"SELECT * FROM user_study_groups WHERE user_id IN (" + ids + ") ORDER BY user_id",
 		"SELECT * FROM push_devices WHERE user_id IN (" + ids + ") ORDER BY id",
 		"SELECT * FROM friendships WHERE requester_id IN (" + ids + ") AND addressee_id IN (" + ids + ") ORDER BY id",

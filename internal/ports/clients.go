@@ -44,6 +44,10 @@ type ClientInstalls interface {
 	// Mirrors ClientActivityService.installs.
 	Installs(ctx context.Context, userID uuid.UUID) ([]ClientInstall, error)
 
+	// HasInstallSession checks whether any app install uses sid. Joins the caller's transaction.
+	// Connections may reserve a different session only; no install or owner details leave this port.
+	HasInstallSession(ctx context.Context, sid string) (bool, error)
+
 	// MarkPushSignedOut records that the install's push registration was dropped from another device. Joins the
 	// caller's tx. Mirrors ClientActivityService.markPushSignedOut.
 	MarkPushSignedOut(ctx context.Context, userID, instanceID uuid.UUID) error

@@ -10,7 +10,7 @@
 -- are withdrawn, reports on them are removed. Moderation history and the admin audit point at the placeholder
 -- instead of the account.
 --
--- Covers the schema of V1–V45. A later migration that references users needs a
+-- Covers the schema of V1-V47. A later migration that references users needs a
 -- matching change here and in AccountDeletionRunbookTest. V44 (job_leader and the lease columns of the three job
 -- state tables) holds instance names, no account data: nothing here touches it. Running it again for the same
 -- ISU changes nothing; an account recreated after the deletion is deleted into a new placeholder.
@@ -278,6 +278,9 @@ BEGIN
     DELETE FROM connection_pair_challenges WHERE opened_by = v_user OR connection_id IN (SELECT id FROM connections WHERE user_id = v_user);
     GET DIAGNOSTICS v_rows = ROW_COUNT;
     INSERT INTO account_deletion_report (table_name, action, affected) VALUES ('connection_pair_challenges', 'deleted', v_rows);
+    DELETE FROM connection_session_deliveries WHERE connection_id IN (SELECT id FROM connections WHERE user_id = v_user);
+    GET DIAGNOSTICS v_rows = ROW_COUNT;
+    INSERT INTO account_deletion_report (table_name, action, affected) VALUES ('connection_session_deliveries', 'deleted', v_rows);
     DELETE FROM connections WHERE user_id = v_user;
     GET DIAGNOSTICS v_rows = ROW_COUNT;
     INSERT INTO account_deletion_report (table_name, action, affected) VALUES ('connections', 'deleted', v_rows);
@@ -300,6 +303,9 @@ BEGIN
     DELETE FROM user_study_groups WHERE user_id = v_user;
     GET DIAGNOSTICS v_rows = ROW_COUNT;
     INSERT INTO account_deletion_report (table_name, action, affected) VALUES ('user_study_groups', 'deleted', v_rows);
+    DELETE FROM sheet_sync WHERE user_id = v_user;
+    GET DIAGNOSTICS v_rows = ROW_COUNT;
+    INSERT INTO account_deletion_report (table_name, action, affected) VALUES ('sheet_sync', 'deleted', v_rows);
     DELETE FROM user_settings WHERE user_id = v_user;
     GET DIAGNOSTICS v_rows = ROW_COUNT;
     INSERT INTO account_deletion_report (table_name, action, affected) VALUES ('user_settings', 'deleted', v_rows);
