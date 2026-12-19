@@ -363,6 +363,9 @@ func (m *Module) rejectDelivery(ctx context.Context, actor *auth.Connection, id 
 }
 
 func (m *Module) cancelOffer(ctx context.Context, s deliveryState, id uuid.UUID, version int64) error {
+	if s.c.DeliveryPairingID == nil {
+		return ErrDeliveryRegistration
+	}
 	if id == uuid.Nil || s.slot.ID != id || s.slot.Version != version || s.slot.Phase == acked {
 		return ErrDeliveryStale
 	}
@@ -373,6 +376,9 @@ func (m *Module) cancelOffer(ctx context.Context, s deliveryState, id uuid.UUID,
 // to cleanup in the meantime. It can never make the report clear a different active or pending sid.
 func (m *Module) closeDeliverySession(ctx context.Context, owner, conn uuid.UUID, sid string) error {
 	return m.deliveryTx(ctx, owner, conn, false, func(ctx context.Context, s deliveryState) error {
+		if s.c.DeliveryPairingID == nil {
+			return ErrDeliveryRegistration
+		}
 		if s.slot.Phase != pending && s.slot.sid != nil && *s.slot.sid == sid {
 			return m.store.forgetDeliverySession(ctx, conn)
 		}

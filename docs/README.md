@@ -25,6 +25,7 @@
 - [Server statistics](contracts/server-statistics.md) - daily counters of
   pairing steps, pushes, My ITMO calls, friendship changes and HTTP answers:
   what is counted, the labels, what is never stored, retention.
+- [Deferred session delivery](contracts/session-delivery.md) - disabled agent pilot and recovery after a lost response.
 - [Connected clients](contracts/connections.md) - agents, MCP servers and the
   web as connections: enrollment, scopes, pairing, connection tokens and the
   `iw_client` cookie, the `client_session` rule, «Устройства», revoke, the

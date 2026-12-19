@@ -24,7 +24,7 @@ func TestOnlyTheDatabaseIsRequired(t *testing.T) {
 		t.Fatal(err)
 	}
 	if c.HTTP.Port != 8080 || c.App.Android.Version != "2.1" || c.App.IOS.MinVersion != "2.3" ||
-		!c.Connections.AgentEnabled || c.Connections.WebIdle != 30*24*time.Hour || c.Connections.AdminMaxAge != 7*24*time.Hour ||
+		!c.Connections.AgentEnabled || c.Connections.AgentDeliveryEnabled || c.Connections.WebIdle != 30*24*time.Hour || c.Connections.AdminMaxAge != 7*24*time.Hour ||
 		c.Account.RecentAuth != 10*time.Minute || c.Retention.SportUpdateLogDays != 90 || c.SportSections.QueueOrder != "ALTERNATING" ||
 		c.ReviewsSync.Enabled || c.ReviewsSync.RequestDelay != 1500*time.Millisecond || c.AISummary.ProxyPort != 3128 ||
 		c.AISummary.ThinkingBudget != nil || c.AISummary.Provider != "gemini" || c.SheetRules.Model != "claude-sonnet-5-5" ||
@@ -38,12 +38,12 @@ func TestOnlyTheDatabaseIsRequired(t *testing.T) {
 }
 
 func TestValuesAreReadAndProblemsNameTheVariableOnly(t *testing.T) {
-	c, err := Load(env("WEB_CONNECTION_IDLE", "45d", "AGENT_ENABLED", "false", "GEMINI_THINKING_BUDGET", "0",
+	c, err := Load(env("WEB_CONNECTION_IDLE", "45d", "AGENT_ENABLED", "false", "AGENT_DELIVERY_ENABLED", "true", "GEMINI_THINKING_BUDGET", "0",
 		"SPORT_SECTION_QUEUE_ORDER", "fifo", "NODE_NAME", "n2", "TRUSTED_PROXIES", "10.77.0.0/24, 127.0.0.1"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Connections.WebIdle != 45*24*time.Hour || c.Connections.AgentEnabled || *c.AISummary.ThinkingBudget != 0 ||
+	if c.Connections.WebIdle != 45*24*time.Hour || c.Connections.AgentEnabled || !c.Connections.AgentDeliveryEnabled || *c.AISummary.ThinkingBudget != 0 ||
 		c.SportSections.QueueOrder != "FIFO" || c.Node.Name != "n2" || len(c.HTTP.TrustedProxies) != 2 {
 		t.Fatalf("got %+v", c)
 	}

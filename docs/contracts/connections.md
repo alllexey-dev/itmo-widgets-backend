@@ -168,6 +168,7 @@ to send a choice back.
 Phone-only routes take the app's ITMO.ID bearer alone: `/api/users/me/pair/**`,
 `PUT /api/users/me/consent`, `PUT /api/users/me/id-token`, `/api/device/**`,
 `POST /api/users/me/connections/{id}/itmo-ended`,
+`/api/users/me/connections/{id}/itmo-delivery` and its subpaths,
 `POST /api/users/me/connections/{id}/itmo-closed`, `POST /api/sport/attempts/report`,
 `/api/sheets/connections` and its subpaths, and widening scopes. Any other
 connection request is 403 `access_denied` before a handler runs
@@ -443,6 +444,9 @@ Released apps log and drop the unknown type.
 
 ## Client routes
 
+The optional [session delivery pilot](session-delivery.md) has separate
+agent and phone routes. It is off by default.
+
 | Route | Clients | Body | Data |
 |---|---|---|---|
 | `GET /api/client/me` | any | - | `ClientMe {isu, name, pictureUrl, groups, roles, connection: ConnectionInfo}` |
@@ -598,6 +602,7 @@ is a fixed value there.
 | Environment variable | Default | Meaning |
 |---|---|---|
 | `AGENT_ENABLED` | `true` | agents for every enrolled user; off answers agents 403 `permission_denied` and routes every attempt to devices |
+| `AGENT_DELIVERY_ENABLED` | `false` | [deferred session delivery](session-delivery.md) for a registered self-hosted agent |
 | `MCP_ENABLED` | `true` | MCP servers for every enrolled user |
 | - (liveness) | `3m` | an agent is live while it polled within this; more than a minute |
 | - (max per client) | `5` | live connections per user and registry entry without its own `maxPerUser` |
@@ -615,8 +620,8 @@ cache reloads every minute, at once on the instance that wrote it.
 
 ## Deferred session storage
 
-V47 adds internal storage only. No HTTP or event surface, key handling or new
-registry grant is enabled by it. The self-hosted public `itmo-widgets-agent`
+V47 stores one slot for the [session delivery pilot](session-delivery.md).
+It grants no new access. The self-hosted public `itmo-widgets-agent`
 must explicitly confirm keeping its latest protocol-2 ITMO pairing within two
 minutes of the claim. A QR claim by itself never enables delivery. The pairing
 marker stays on the connection after J8 removes the old challenge.

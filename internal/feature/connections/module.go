@@ -129,7 +129,10 @@ func New(deps Deps) *Module {
 func (m *Module) Name() string { return Name }
 
 // Routes registers pairing, the devices page and the client routes.
-func (m *Module) Routes(r *httpx.Router) { m.handlers.routes(r) }
+func (m *Module) Routes(r *httpx.Router) {
+	m.handlers.routes(r)
+	m.deliveryRoutes(r)
+}
 
 // Jobs are the pairing expiry (J8) and the retention (J9), both Leader, and the registry reload (J10), Local.
 func (m *Module) Jobs() []sched.Job { return m.jobs.list() }
