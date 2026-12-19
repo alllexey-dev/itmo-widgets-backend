@@ -22,17 +22,17 @@ var russianScopes = map[wire.ConnectionScope]scopeText{
 	wire.ConnectionScopeLinksRead:     {"Ссылки предметов", "Читает ссылки и чаты предметов"},
 	wire.ConnectionScopeSportQueue:    {"Очереди на физкультуру", "Может вставать в очереди и выходить из них"},
 	wire.ConnectionScopeUser:          {"Всё, что видно в приложении", "Кроме входа в ИТМО"},
-	wire.ConnectionScopeWatchSchedule: {"Изменения расписания", "Проверяет ваше расписание в Мой ИТМО и сообщает телефону об изменениях"},
-	wire.ConnectionScopeWatchMarks:    {"Оценки и баллы", "Проверяет зачётку Мой ИТМО и подключённые таблицы, сообщает телефону об изменениях"},
-	wire.ConnectionScopeWatchBars:     {"Оценки в БАРС", "Проверяет баллы в БАРС через отдельный доступ к сеансу ИТМО и сообщает телефону об изменениях"},
-	wire.ConnectionScopeWatchQR:       {"Изменения пропуска", "Проверяет электронный пропуск и сообщает телефону, когда код изменился"},
+	wire.ConnectionScopeWatchSchedule: {"Изменения расписания", "Замечает новые пары, переносы, отмены и смену аудитории"},
+	wire.ConnectionScopeWatchMarks:    {"Оценки и баллы", "Проверяет зачётку и ячейки таблиц, от которых зависит итог"},
+	wire.ConnectionScopeWatchBars:     {"Оценки в БАРС", "Читает баллы через отдельный вход в ITMO.ID"},
+	wire.ConnectionScopeWatchQR:       {"Код пропуска", "Просит телефон обновить пропуск, когда меняется QR-код"},
 }
 
 var englishScopes = map[wire.ConnectionScope]scopeText{
-	wire.ConnectionScopeWatchSchedule: {"Schedule changes", "Checks your My ITMO schedule and tells your phone when it changes"},
-	wire.ConnectionScopeWatchMarks:    {"Grades and scores", "Checks the My ITMO record book and connected sheets and tells your phone when they change"},
-	wire.ConnectionScopeWatchBars:     {"BARS grades", "Uses separately granted ITMO session access to check BARS scores and tell your phone when they change"},
-	wire.ConnectionScopeWatchQR:       {"Pass changes", "Checks your digital pass and tells your phone when the code changes"},
+	wire.ConnectionScopeWatchSchedule: {"Schedule changes", "Checks for new, moved or cancelled classes and room changes"},
+	wire.ConnectionScopeWatchMarks:    {"Grades and scores", "Checks your record book and the cells used for your spreadsheet totals"},
+	wire.ConnectionScopeWatchBars:     {"BARS grades", "Reads your scores through a separate ITMO.ID sign-in"},
+	wire.ConnectionScopeWatchQR:       {"Pass code", "Asks your phone to refresh the pass when its QR code changes"},
 }
 
 var (
