@@ -3854,7 +3854,7 @@
           {
             "in": "query",
             "name": "watch",
-            "description": "Set to 1 only when the phone understands watch scopes and separate BARS and sheet consent.",
+            "description": "Set to 1 only when the phone understands watch scopes and separate BARS access.",
             "required": false,
             "schema": {
               "type": "integer",
@@ -3948,7 +3948,7 @@
           {
             "in": "query",
             "name": "watch",
-            "description": "Set to 1 only when the phone understands watch scopes and separate BARS and sheet consent.",
+            "description": "Set to 1 only when the phone understands watch scopes and separate BARS access.",
             "required": false,
             "schema": {
               "type": "integer",
@@ -4072,7 +4072,7 @@
           {
             "in": "query",
             "name": "watch",
-            "description": "Set to 1 only when the phone understands watch scopes and separate BARS and sheet consent.",
+            "description": "Set to 1 only when the phone understands watch scopes and separate BARS access.",
             "required": false,
             "schema": {
               "type": "integer",
@@ -4133,7 +4133,7 @@
           {
             "in": "query",
             "name": "watch",
-            "description": "Set to 1 only when the phone understands watch scopes and separate BARS and sheet consent.",
+            "description": "Set to 1 only when the phone understands watch scopes and separate BARS access.",
             "required": false,
             "schema": {
               "type": "integer",
@@ -9845,7 +9845,6 @@
                 "watch:schedule",
                 "watch:marks",
                 "watch:bars",
-                "watch:sheets",
                 "watch:qr"
               ]
             }
@@ -10399,7 +10398,6 @@
                 "watch:schedule",
                 "watch:marks",
                 "watch:bars",
-                "watch:sheets",
                 "watch:qr"
               ]
             }
@@ -11977,7 +11975,6 @@
               "watch:schedule",
               "watch:marks",
               "watch:bars",
-              "watch:sheets",
               "watch:qr"
             ]
           },
@@ -13486,7 +13483,6 @@
                 "watch:schedule",
                 "watch:marks",
                 "watch:bars",
-                "watch:sheets",
                 "watch:qr"
               ]
             }

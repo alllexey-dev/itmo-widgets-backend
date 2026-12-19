@@ -2,15 +2,11 @@ package connections
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"slices"
 	"strings"
 
-	"github.com/google/uuid"
-
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/apierr"
-	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/db"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/ports"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/wire"
 )
@@ -51,8 +47,6 @@ func watchDependency(scope wire.ConnectionScope) (string, bool) {
 		return grantItmoRefresh, true
 	case wire.ConnectionScopeWatchBars:
 		return grantItmoSSO, true
-	case wire.ConnectionScopeWatchSheets:
-		return "", true
 	}
 	return "", false
 }
@@ -65,13 +59,6 @@ func watchAgent(c *ports.ConnectionClient) bool {
 func mustBeOptional(c *ports.ConnectionClient, id string) bool {
 	scope, ok := grantScope(id)
 	return (ok && isWatch(scope)) || (watchAgent(c) && id == grantItmoSSO)
-}
-
-func syncEnabled(ctx context.Context, consent ports.SheetSyncConsent, user uuid.UUID) (bool, error) {
-	if consent == nil {
-		return false, nil
-	}
-	return consent.Enabled(ctx, user)
 }
 
 // usableWatch rechecks the registry, not its minute-old cache. At CONNECT the
@@ -92,20 +79,10 @@ func (s *service) usableWatch(ctx context.Context, c *connection, scopes []wire.
 		if !ok || !slices.Contains(grants, widgetsGrant(scope)) {
 			continue
 		}
-		if scope == wire.ConnectionScopeWatchSheets {
-			enabled, err := syncEnabled(ctx, s.sheetSync, c.UserID)
-			if err != nil {
-				return nil, err
-			}
-			if !enabled {
-				continue
-			}
-		} else {
-			if !slices.Contains(grants, dep) || !slices.Contains(c.ItmoGrants, dep) ||
-				c.ItmoSid == nil || c.ItmoEndedAt != nil || c.ItmoExpiresAt == nil || !c.ItmoExpiresAt.After(s.clock.Now()) ||
-				c.ItmoStatus == wire.ItmoStatusClosed || (requireOK && c.ItmoStatus != wire.ItmoStatusOk) {
-				continue
-			}
+		if !slices.Contains(grants, dep) || !slices.Contains(c.ItmoGrants, dep) ||
+			c.ItmoSid == nil || c.ItmoEndedAt != nil || c.ItmoExpiresAt == nil || !c.ItmoExpiresAt.After(s.clock.Now()) ||
+			c.ItmoStatus == wire.ItmoStatusClosed || (requireOK && c.ItmoStatus != wire.ItmoStatusOk) {
+			continue
 		}
 		allowed = append(allowed, scope)
 	}
@@ -142,17 +119,13 @@ func updatedScopes(stored string, selected []wire.ConnectionScope, aware bool) s
 	return strings.Join(append([]string{formatScopes(known)}, unknown...), ",")
 }
 
-func (c *connection) dropBarsWatch() {
+// Only retain BARS alongside a live SSO grant. Apply the same rule to every
+// saved session, including pairing, status and replacement acknowledgements.
+func (c *connection) reconcileBarsWatch() {
+	if c.ItmoStatus != wire.ItmoStatusClosed && c.ItmoSid != nil && c.ItmoEndedAt == nil && slices.Contains(c.ItmoGrants, grantItmoSSO) {
+		return
+	}
 	c.Scopes = strings.Join(slices.DeleteFunc(strings.Split(c.Scopes, ","), func(s string) bool {
 		return s == string(wire.ConnectionScopeWatchBars)
 	}), ",")
-}
-
-// RevokeSheetWatch joins the sync owner's transaction. The old permission must
-// not reappear when sync is enabled again, even across a pending approval.
-func (m *Module) RevokeSheetWatch(ctx context.Context, owner uuid.UUID) error {
-	if !db.Active(ctx) {
-		return errors.New("sheet watch revocation requires the owner's transaction")
-	}
-	return m.store.revokeSheetWatch(ctx, owner, m.deps.Clock.Now())
 }

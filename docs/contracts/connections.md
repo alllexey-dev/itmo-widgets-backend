@@ -142,7 +142,7 @@ into new fields or routes only. Requests send scope ids; answers carry them as
 | `links:read` | - | `GET /api/subjects/{subjectId}/links` |
 | `sport:queue` | - | `GET /api/sport/auto-sign/limits`, `POST /api/sport/{auto,free}-sign/entry/create`, `GET /api/sport/{auto,free}-sign/entry/my`, `POST /api/sport/{auto,free}-sign/entry/{id}/cancel` |
 | `user` | - | every route but the client routes of other types and the phone-only routes below; admin and moderation by role |
-| `watch:schedule`, `watch:marks`, `watch:bars`, `watch:sheets`, `watch:qr` | - | `POST /api/client/signals` for the corresponding kind; only `watch:sheets` allows `GET /api/client/sheets` ([watch list](#watch-list)) |
+| `watch:schedule`, `watch:marks`, `watch:bars`, `watch:qr` | - | `POST /api/client/signals` for the corresponding kind; only `watch:marks` allows `GET /api/client/sheets` ([watch list](#watch-list)) |
 
 ### Watch grants
 
@@ -151,7 +151,7 @@ The registry is **not seeded** with them. Existing connections acquire nothing
 on registration, client upgrade or renewal. The synthetic protocol-2 preview is
 `openPairingWatch`.
 
-- Request explicit `widgets:watch:<kind>` grants in a protocol-2 CONNECT.
+- Request explicit `widgets:watch:<source>` grants in a protocol-2 CONNECT.
   A watch grant is always optional. The phone may preselect schedule, marks
   and QR for a new connection. Neither protocol-1 defaults nor explicit
   protocol-1 scopes can request any watch access.
@@ -165,16 +165,15 @@ on registration, client upgrade or renewal. The synthetic protocol-2 preview is
   A watch-aware phone can widen only with the app bearer and current grants.
   Agent claim and `GET /api/client/me` include eligible watch scopes.
 - Schedule, My ITMO grades and pass changes need the My ITMO refresh grant.
-  BARS requires separately selected `itmo:sso`; neither it nor BARS nor sheets
+  BARS requires separately selected `itmo:sso`; neither it nor BARS
   may be required or on by default for the agent. Closing the ITMO session,
   reporting it closed or replacing it without SSO revokes `watch:bars`.
   Reporting `ok` again cannot restore the scope.
-- Sheets require a separate live sync opt-in, checked on approval, scope edit,
-  plan lookup and signal. No provider means denied. The app binds the provider
-  after both modules are built. Turning sync off calls
-  `SheetSyncRevoker.RevokeSheetWatch` in the owner's transaction. It removes
-  sheet access, expires the owner's opened sheet requests and revokes
-  unclaimed approvals holding it. Enabling sync again does not restore access.
+- One grade permission (`watch:marks`) covers My ITMO grades and the inputs
+  to a connected sheet. The app syncs verified choices automatically when
+  an agent is connected. No separate switch or confirmation is needed.
+  Storage is not an agent grant: an older sport-only pairing cannot read
+  the settings. Revoke grade access to stop both checks by this agent.
 
 ### Scope texts
 
@@ -481,7 +480,7 @@ Released apps log and drop the unknown type.
 |---|---|---|---|
 | `GET /api/client/me` | any | - | `ClientMe {isu, name, pictureUrl, groups, roles, connection: ConnectionInfo}` |
 | `GET /api/client/events?after=&wait=&itmo=` | `agent` | - | `ClientEventsPage`, see [events](#events) |
-| `GET /api/client/sheets` | `itmo-widgets-agent` with `watch:sheets` | - | `List<WatchedSheet>`, see [watch list](#watch-list) |
+| `GET /api/client/sheets` | `itmo-widgets-agent` with `watch:marks` | - | `List<WatchedSheet>`, see [watch list](#watch-list) |
 | `POST /api/client/signals` | `itmo-widgets-agent` | `ClientSignalsRequest {kinds: CheckKind[]}` | `{}`, see [check signals](#check-signals) |
 | `PUT /api/client/status` | `agent`, `mcp` | `ClientStatusRequest {itmo: "ok"\|"closed"\|"none", version?}` | `{}` |
 | `POST /api/client/pair/renew` | any | `RenewChallengeRequest {keyCommitment, grants?, clientAssertion?}` | `CreatedChallenge` |
@@ -502,9 +501,9 @@ for settings. No new status or timestamp on the devices page is needed.
 After a long offline interval the latest answer replaces all older plans.
 
 The caller must be the same active, claimed, self-hosted agent as for a
-sheet signal, with a live registry grant, connection scope and the owner's
-separate sheet sync consent. Missing consent or provider means 403, not an
-empty plan. Stop checking and discard remembered sheet fingerprints on
+sheet signal. Require the current registry and connection grant for
+grades, and the agent's own live My ITMO session. Missing access or a
+missing provider means 403, not an empty plan. Stop checking and discard remembered sheet fingerprints on
 revocation. A transient failure never means that a sheet was removed.
 
 Each `WatchedSheet` has only `sheetId` and `cells`. Each cell has the
@@ -538,7 +537,7 @@ sides and require a live, unexpired session in state `ok`.
 |---|---|---|
 | `schedule`, `marks`, `qr` | `watch:schedule`, `watch:marks`, `watch:qr` | `itmo:refresh:student-personal-cabinet` |
 | `bars` | `watch:bars` | `itmo:sso` |
-| `sheets` | `watch:sheets` | separate sheet sync consent, no ITMO grant |
+| `sheets` | `watch:marks` | `itmo:refresh:student-personal-cabinet` |
 
 - One to five names, lowercase. Duplicates count towards the size limit
   and are then removed in order. A bad body (400) or any missing permission

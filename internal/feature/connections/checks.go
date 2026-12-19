@@ -3,7 +3,6 @@ package connections
 import (
 	"context"
 	"maps"
-	"slices"
 	"sync"
 	"time"
 
@@ -24,11 +23,10 @@ const (
 
 // checkSignals forwards only source names to the owner's phone. It has no event log or job.
 type checkSignals struct {
-	store     *store
-	clock     clock.Clock
-	sender    ports.CheckRequestSender
-	sheetSync ports.SheetSyncConsent
-	window    signalWindow
+	store  *store
+	clock  clock.Clock
+	sender ports.CheckRequestSender
+	window signalWindow
 }
 
 func (s *checkSignals) submit(ctx context.Context, agent *auth.Connection, kinds []wire.CheckKind) error {
@@ -43,6 +41,10 @@ func (s *checkSignals) submit(ctx context.Context, agent *auth.Connection, kinds
 	var itmo []string
 	for _, kind := range kinds {
 		scope := wire.ConnectionScope("watch:" + string(kind))
+		// Sheet inputs and My ITMO grades have one permission, but wake different phone checks.
+		if kind == wire.CheckKindSheets {
+			scope = wire.ConnectionScopeWatchMarks
+		}
 		dep, ok := watchDependency(scope)
 		if !ok {
 			return apierr.InvalidBody()
@@ -52,17 +54,7 @@ func (s *checkSignals) submit(ctx context.Context, agent *auth.Connection, kinds
 		}
 		scopes = append(scopes, string(scope))
 	}
-	if slices.Contains(kinds, wire.CheckKindSheets) {
-		enabled, err := syncEnabled(ctx, s.sheetSync, agent.UserID)
-		if err != nil {
-			return err
-		}
-		if !enabled {
-			return apierr.Denied()
-		}
-	}
-
-	allowed, err := s.store.canSignal(ctx, agent.ConnectionID, agent.UserID, agent.ApprovedAt, scopes, distinct(itmo), s.clock.Now())
+	allowed, err := s.store.canSignal(ctx, agent.ConnectionID, agent.UserID, agent.ApprovedAt, distinct(scopes), distinct(itmo), s.clock.Now())
 	if err != nil {
 		return err
 	}

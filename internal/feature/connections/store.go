@@ -121,6 +121,7 @@ func (s *store) insertConnection(ctx context.Context, c *connection) error {
 // saveConnection writes the fields a service changes on a loaded connection; the per-request ones (last_used_at,
 // last_poll_at) change only through their own updates.
 func (s *store) saveConnection(ctx context.Context, c *connection) error {
+	c.reconcileBarsWatch()
 	_, err := s.q(ctx).Exec(ctx, `UPDATE connections SET version = $2, scopes = $3, token_hash = $4, approved_at = $5,
 		revoked_at = $6, itmo_sid = $7, itmo_expires_at = $8, itmo_status = $9, itmo_ended_at = $10, itmo_grants = $11,
 		identity = $12 WHERE id = $1`,
@@ -653,21 +654,4 @@ func (s *store) watchGrants(ctx context.Context, id string) ([]string, error) {
 		WHERE a.id=$1 AND a.kind='agent' AND a.status='active' AND a.deployment='self_hosted'
 	)`, id).Scan(&grants)
 	return grants, err
-}
-
-// Expire only this owner's opened CONNECTs asking for sheets and unclaimed
-// approvals actually holding it. RENEW does not grant Widgets scopes.
-func (s *store) revokeSheetWatch(ctx context.Context, owner uuid.UUID, now time.Time) error {
-	_, err := s.q(ctx).Exec(ctx, `WITH removed AS (
-		UPDATE connections SET scopes=array_to_string(array_remove(string_to_array(scopes, ','), $2), ','),
-			revoked_at=CASE WHEN token_hash IS NULL THEN $3 ELSE revoked_at END
-		WHERE user_id=$1 AND revoked_at IS NULL AND $2=ANY(string_to_array(scopes, ','))
-		RETURNING id,token_hash
-	)
-	UPDATE connection_pair_challenges SET status='EXPIRED',sealed_bundle=NULL
-	WHERE opened_by=$1 AND kind='CONNECT' AND (
-		(status='PENDING' AND $2=ANY(string_to_array(scopes, ','))) OR
-		(status='APPROVED' AND connection_id IN (SELECT id FROM removed WHERE token_hash IS NULL))
-	)`, owner, string(wire.ConnectionScopeWatchSheets), now)
-	return err
 }

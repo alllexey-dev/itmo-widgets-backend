@@ -32,9 +32,11 @@ func (s *watchSource) WatchSheets(ctx context.Context, id uuid.UUID) ([]ports.Wa
 func TestWatchSheetsOnlyAuthorisedAgentsReadTheCurrentAccountSetting(t *testing.T) {
 	h := signalSetup(t)
 	user := h.user()
-	a, id := h.agent(user, "watch:sheets")
-	b, _ := h.agent(user, "watch:sheets")
-	other, _ := h.agent(h.user(), "watch:sheets")
+	a, id := h.agent(user, "watch:marks")
+	b, _ := h.agent(user, "watch:marks")
+	otherOwner := h.user()
+	other, _ := h.agent(otherOwner, "watch:marks")
+	legacy, _ := h.agent(user, "sport")
 	get := func(token string, want int) *apitest.Result {
 		t.Helper()
 		result := h.server.Do(t, "GET", watchSheetPath, nil, apitest.Authorization("Bearer "+token))
@@ -46,17 +48,15 @@ func TestWatchSheetsOnlyAuthorisedAgentsReadTheCurrentAccountSetting(t *testing.
 	get(a, 403)
 	h.grants()
 	get(a, 403)
-	consent := &testSheetConsent{owner: user}
+	get(legacy, 403)
 	source := &watchSource{plans: []ports.WatchedSheet{{
 		SheetID: "synthetic_sheet_id_42",
 		Cells:   []ports.WatchedCell{{GID: 1, Column: 3, HeaderHash: sampleHeaderHash}},
 	}}}
-	h.m.BindSheets(consent, source)
-	get(a, 403)
-	consent.on = true
-	get(other, 403)
+	h.m.BindSheets(source)
+	get(legacy, 403)
 	if len(source.read) > 0 {
-		t.Fatal("looked up a plan before validating consent")
+		t.Fatal("looked up a plan without grade access")
 	}
 	first := get(a, 200)
 	if first.Header.Get("Cache-Control") != "private, no-store" {
@@ -75,14 +75,17 @@ func TestWatchSheetsOnlyAuthorisedAgentsReadTheCurrentAccountSetting(t *testing.
 			t.Fatal("removed plan still returned")
 		}
 	}
-	consent.on = false
+	get(other, 200)
+	h.exec(`UPDATE connections SET itmo_status='CLOSED' WHERE id=$1`, id)
 	get(a, 403)
-	consent.on = true
+	h.exec(`UPDATE connections SET itmo_status='OK', itmo_grants='{}' WHERE id=$1`, id)
+	get(a, 403)
+	h.exec(`UPDATE connections SET itmo_grants=$2 WHERE id=$1`, id, []string{grantItmoRefresh})
 	h.exec(`UPDATE connections SET scopes='sport' WHERE id=$1`, id)
 	get(a, 403)
-	h.exec(`DELETE FROM connection_client_grants WHERE grant_id='widgets:watch:sheets'`)
+	h.exec(`DELETE FROM connection_client_grants WHERE grant_id='widgets:watch:marks'`)
 	get(b, 403)
-	if !reflect.DeepEqual(source.read, []uuid.UUID{user, user, user, user}) {
+	if !reflect.DeepEqual(source.read, []uuid.UUID{user, user, user, user, otherOwner}) {
 		t.Fatal("unexpected access to sheet plans")
 	}
 }

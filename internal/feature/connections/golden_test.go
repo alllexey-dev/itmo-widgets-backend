@@ -202,7 +202,7 @@ func TestGoldenOpen(t *testing.T) {
 		}
 		var scopes []wire.ScopeInfo
 		grants := []wire.PairingGrant{{ID: grantItmoRefresh, Required: true}, {ID: grantItmoSSO}}
-		for _, kind := range wire.CheckKind("").EnumValues() {
+		for _, kind := range []string{"schedule", "marks", "bars", "qr"} {
 			info := scopeInfo(ctx, wire.ConnectionScope("watch:"+kind))
 			scopes = append(scopes, info)
 			grants = append(grants, wire.PairingGrant{ID: widgetsGrant(info.ID), Title: &info.Title, Description: &info.Description})
@@ -278,7 +278,7 @@ func sampleWatchPlan() []wire.WatchedSheet {
 }
 
 func TestGoldenWatchSheets(t *testing.T) {
-	w := newWebHarness(t, agentConnectionID, "watch:sheets")
+	w := newWebHarness(t, agentConnectionID, "watch:marks")
 	w.b.watched = sampleWatchPlan()
 	w.golden(t, "http/client/clientSheets.json", "GET", watchSheetPath, nil, asAgent())
 	wantCalls(t, w.b.taken(), "watchSheets "+agentConnectionID.String())

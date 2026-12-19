@@ -88,7 +88,7 @@ var scopeOrder = []wire.ConnectionScope{
 	wire.ConnectionScopeReviewsRead, wire.ConnectionScopeLinksRead, wire.ConnectionScopeSportQueue,
 	wire.ConnectionScopeUser,
 	wire.ConnectionScopeWatchSchedule, wire.ConnectionScopeWatchMarks, wire.ConnectionScopeWatchBars,
-	wire.ConnectionScopeWatchSheets, wire.ConnectionScopeWatchQR,
+	wire.ConnectionScopeWatchQR,
 }
 
 func scopeIndex(s wire.ConnectionScope) int { return slices.Index(scopeOrder, s) }

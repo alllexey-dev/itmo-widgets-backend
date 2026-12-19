@@ -471,9 +471,6 @@ func (p *pairing) approve(ctx context.Context, userID, challengeID uuid.UUID, re
 			if req.Itmo != nil {
 				c.ItmoSid, c.ItmoExpiresAt, c.ItmoEndedAt = sid, expires, nil
 				c.ItmoGrants = nonNil(d.itmoGrants)
-				if !slices.Contains(c.ItmoGrants, grantItmoSSO) {
-					c.dropBarsWatch()
-				}
 			}
 			if err := p.store.saveConnection(ctx, c); err != nil {
 				return err

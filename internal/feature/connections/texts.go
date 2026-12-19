@@ -23,17 +23,15 @@ var russianScopes = map[wire.ConnectionScope]scopeText{
 	wire.ConnectionScopeSportQueue:    {"Очереди на физкультуру", "Может вставать в очереди и выходить из них"},
 	wire.ConnectionScopeUser:          {"Всё, что видно в приложении", "Кроме входа в ИТМО"},
 	wire.ConnectionScopeWatchSchedule: {"Изменения расписания", "Проверяет ваше расписание в Мой ИТМО и сообщает телефону об изменениях"},
-	wire.ConnectionScopeWatchMarks:    {"Оценки в Мой ИТМО", "Проверяет баллы и оценки в зачётке и сообщает телефону об изменениях"},
+	wire.ConnectionScopeWatchMarks:    {"Оценки и баллы", "Проверяет зачётку Мой ИТМО и подключённые таблицы, сообщает телефону об изменениях"},
 	wire.ConnectionScopeWatchBars:     {"Оценки в БАРС", "Проверяет баллы в БАРС через отдельный доступ к сеансу ИТМО и сообщает телефону об изменениях"},
-	wire.ConnectionScopeWatchSheets:   {"Баллы в таблицах", "Проверяет баллы в подключённых таблицах при включённой синхронизации и сообщает телефону об изменениях"},
 	wire.ConnectionScopeWatchQR:       {"Изменения пропуска", "Проверяет электронный пропуск и сообщает телефону, когда код изменился"},
 }
 
 var englishScopes = map[wire.ConnectionScope]scopeText{
 	wire.ConnectionScopeWatchSchedule: {"Schedule changes", "Checks your My ITMO schedule and tells your phone when it changes"},
-	wire.ConnectionScopeWatchMarks:    {"My ITMO grades", "Checks record book scores and grades and tells your phone when they change"},
+	wire.ConnectionScopeWatchMarks:    {"Grades and scores", "Checks the My ITMO record book and connected sheets and tells your phone when they change"},
 	wire.ConnectionScopeWatchBars:     {"BARS grades", "Uses separately granted ITMO session access to check BARS scores and tell your phone when they change"},
-	wire.ConnectionScopeWatchSheets:   {"Sheet scores", "Checks scores in connected sheets while sync is on and tells your phone when they change"},
 	wire.ConnectionScopeWatchQR:       {"Pass changes", "Checks your digital pass and tells your phone when the code changes"},
 }
 

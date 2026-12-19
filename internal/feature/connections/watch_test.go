@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,15 +15,6 @@ import (
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/wire"
 )
 
-type testSheetConsent struct {
-	owner uuid.UUID
-	on    bool
-}
-
-func (s *testSheetConsent) Enabled(_ context.Context, owner uuid.UUID) (bool, error) {
-	return s.owner == owner && s.on, nil
-}
-
 func watchContext() context.Context {
 	return phoneContext(httptest.NewRequest("GET", "/?watch=1", nil))
 }
@@ -30,8 +22,8 @@ func watchContext() context.Context {
 func watchRegistry(h *harness) ports.ConnectionClient {
 	c := h.entry("itmo-widgets-agent")
 	c.Grants = append(c.Grants, ports.ClientGrant{ID: grantItmoSSO})
-	for _, kind := range wire.CheckKind("").EnumValues() {
-		c.Grants = append(c.Grants, ports.ClientGrant{ID: "widgets:watch:" + kind, RequestedByDefault: kind != "bars" && kind != "sheets"})
+	for _, kind := range []string{"schedule", "marks", "bars", "qr"} {
+		c.Grants = append(c.Grants, ports.ClientGrant{ID: "widgets:watch:" + kind, RequestedByDefault: kind != "bars"})
 	}
 	return c
 }
@@ -50,7 +42,7 @@ func TestWatchScopePolicyAndLegacyDefaults(t *testing.T) {
 		func(c *ports.ConnectionClient) { c.Kind = wire.ClientTypeMcp },
 		func(c *ports.ConnectionClient) { c.Deployment = wire.ClientDeploymentHosted },
 		func(c *ports.ConnectionClient) { clientGrant(c, "widgets:watch:bars").RequestedByDefault = true },
-		func(c *ports.ConnectionClient) { clientGrant(c, "widgets:watch:sheets").Required = true },
+		func(c *ports.ConnectionClient) { clientGrant(c, "widgets:watch:marks").Required = true },
 		func(c *ports.ConnectionClient) { clientGrant(c, grantItmoSSO).RequestedByDefault = true },
 		func(c *ports.ConnectionClient) {
 			c.Grants = slices.DeleteFunc(c.Grants, func(g ports.ClientGrant) bool { return g.ID == grantItmoSSO })
@@ -69,7 +61,7 @@ func TestWatchScopePolicyAndLegacyDefaults(t *testing.T) {
 			t.Fatal("protocol 1 acquired new defaults")
 		}
 	}
-	for _, id := range []string{"widgets:watch:bars", "widgets:watch:sheets", "widgets:watch:marks", grantItmoSSO} {
+	for _, id := range []string{"widgets:watch:bars", "widgets:watch:marks", grantItmoSSO} {
 		grants := grantReqs("widgets:sport", id)
 		(*grants)[1].Required = ptr(true)
 		_, err := h.m.pairing.create(h.ctx, h.clientRequest(reg.ID, grants), pgIP)
@@ -178,64 +170,35 @@ func TestWatchOldPhoneAndRenewalCannotRewriteHiddenScopes(t *testing.T) {
 	wantCode(t, err, apierr.PermissionDenied)
 }
 
-func TestWatchSheetsChecksConsentAndRevokesOnlyThisOwnersApprovals(t *testing.T) {
+func TestOneGradePermissionCoversSheetInputsWithoutAnotherGrant(t *testing.T) {
 	h := signalSetup(t)
-	owner, other := h.user(), h.user()
-	ctx := watchContext()
 	reg := watchRegistry(h.harness)
 	h.save(reg)
-	req := h.clientRequest(reg.ID, grantReqs("widgets:sport", "widgets:watch:sheets"))
-	open := func() wire.CreatedChallenge {
-		ch := h.create(req)
-		_, err := h.m.pairing.open(ctx, owner, ch.Code, ptr(2))
-		must(t, err)
-		return ch
-	}
-	grant := watchApproval("widgets:sport", "widgets:watch:sheets", grantItmoRefresh)
-	connected := open()
-	_, err := h.m.pairing.approve(ctx, owner, connected.ChallengeID, grant)
-	wantCode(t, err, apierr.PermissionDenied)
-	consent := &testSheetConsent{owner: owner, on: true}
-	h.m.service.sheetSync = consent
-	h.m.checks.sheetSync = consent
-	id, err := h.m.pairing.approve(ctx, owner, connected.ChallengeID, grant)
+	ctx := watchContext()
+	owner := h.user()
+	created := h.create(h.clientRequest(reg.ID, grantReqs("widgets:sport", "widgets:watch:marks")))
+	preview, err := h.m.pairing.open(ctx, owner, created.Code, ptr(2))
 	must(t, err)
-	token := *h.claimed(connected).token
-	consent.on = false
+	if len(preview.RequestedScopes) != 2 || !slices.ContainsFunc(preview.RequestedScopes, func(sc wire.ScopeInfo) bool {
+		return sc.ID == wire.ConnectionScopeWatchMarks && strings.Contains(sc.Description, "таблиц")
+	}) {
+		t.Fatal("missing combined grade permission")
+	}
+	id, err := h.m.pairing.approve(ctx, owner, created.ChallengeID, watchApproval("widgets:sport", "widgets:watch:marks", grantItmoRefresh))
+	must(t, err)
+	token := *h.claimed(created).token
+	must(t, h.m.service.reportStatus(ctx, id, wire.ItmoStatusOk, nil))
+	if h.scopes(id) != "sport,watch:marks" {
+		t.Fatal("one permission expected")
+	}
+	h.post(token, `{"kinds":["marks","sheets"]}`, 200, "")
+	if len(h.push.calls) != 1 || !slices.Equal(h.push.calls[0].kinds, []wire.CheckKind{wire.CheckKindMarks, wire.CheckKindSheets}) {
+		t.Fatal("lost distinct checks")
+	}
+	_, err = h.m.service.updateScopes(ctx, owner, id, []wire.ConnectionScope{wire.ConnectionScopeSport}, true)
+	must(t, err)
 	h.post(token, `{"kinds":["sheets"]}`, 403, "access_denied")
-	_, err = h.m.service.updateScopes(ctx, owner, id, []wire.ConnectionScope{wire.ConnectionScopeSport, wire.ConnectionScopeWatchSheets}, true)
-	wantCode(t, err, apierr.PermissionDenied)
-	consent.on = true
-	h.post(token, `{"kinds":["sheets"]}`, 200, "")
-	opened := open()
-	unclaimed := open()
-	unclaimedID, err := h.m.pairing.approve(ctx, owner, unclaimed.ChallengeID, grant)
-	must(t, err)
-	unowned := h.create(req)
-	foreign := h.create(req)
-	_, err = h.m.pairing.open(ctx, other, foreign.Code, ptr(2))
-	must(t, err)
-	if err := h.m.RevokeSheetWatch(ctx, owner); err == nil {
-		t.Fatal("revocation outside owner transaction")
-	}
-	var revoker ports.SheetSyncRevoker = h.m
-	must(t, h.db.InTx(ctx, func(ctx context.Context) error {
-		if _, err := h.m.deps.Locker.LockByID(ctx, owner); err != nil {
-			return err
-		}
-		consent.on = false
-		return revoker.RevokeSheetWatch(ctx, owner)
-	}))
-	consent.on = true
-	h.clock.Advance(time.Minute)
-	h.post(token, `{"kinds":["sheets"]}`, 403, "access_denied")
-	if h.scopes(id) != "sport" || h.count("SELECT count(*) FROM connections WHERE id=$1 AND revoked_at IS NOT NULL", unclaimedID) != 1 {
-		t.Fatal("sync re-enrolment could resurrect sheet access")
-	}
-	if h.count("SELECT count(*) FROM connection_pair_challenges WHERE id IN ($1,$2) AND status='EXPIRED' AND sealed_bundle IS NULL", opened.ChallengeID, unclaimed.ChallengeID) != 2 ||
-		h.count("SELECT count(*) FROM connection_pair_challenges WHERE id IN ($1,$2) AND status='PENDING'", unowned.ChallengeID, foreign.ChallengeID) != 2 {
-		t.Fatal("wrong sheet challenges expired")
-	}
+	h.post(token, `{"kinds":["marks"]}`, 403, "access_denied")
 }
 
 func TestWatchBarsClosedAgentReportOrHeartbeatIsPermanent(t *testing.T) {

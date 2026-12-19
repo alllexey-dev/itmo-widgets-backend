@@ -249,8 +249,8 @@ func validateClient(c *ports.ConnectionClient) error {
 			return apierr.InvalidRequestDataf("Watch grants and the agent's SSO must be optional")
 		}
 		if g.RequestedByDefault && (g.ID == widgetsGrant(wire.ConnectionScopeWatchBars) ||
-			g.ID == widgetsGrant(wire.ConnectionScopeWatchSheets) || (watchAgent(c) && g.ID == grantItmoSSO)) {
-			return apierr.InvalidRequestDataf("SSO, BARS and sheet watching require an explicit choice")
+			(watchAgent(c) && g.ID == grantItmoSSO)) {
+			return apierr.InvalidRequestDataf("SSO and BARS require an explicit choice")
 		}
 	}
 	if len(distinct(ids)) != len(ids) {

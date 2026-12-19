@@ -15,7 +15,7 @@ import (
 func (f *facade) watchSheets(ctx context.Context, agent *auth.Connection) ([]wire.WatchedSheet, error) {
 	m := f.m
 	s := m.service
-	scope := string(wire.ConnectionScopeWatchSheets)
+	scope := string(wire.ConnectionScopeWatchMarks)
 	if agent == nil || agent.Client != string(wire.ClientTypeAgent) || !slices.Contains(agent.Scopes, scope) ||
 		!s.access.enabled(wire.ClientTypeAgent) || s.locker == nil || m.watched == nil {
 		return nil, apierr.Denied()
@@ -29,18 +29,11 @@ func (f *facade) watchSheets(ctx context.Context, agent *auth.Connection) ([]wir
 		if !found {
 			return apierr.Denied()
 		}
-		allowed, err := s.store.canSignal(ctx, agent.ConnectionID, agent.UserID, agent.ApprovedAt, []string{scope}, nil, s.clock.Now())
+		allowed, err := s.store.canSignal(ctx, agent.ConnectionID, agent.UserID, agent.ApprovedAt, []string{scope}, []string{grantItmoRefresh}, s.clock.Now())
 		if err != nil {
 			return err
 		}
 		if !allowed {
-			return apierr.Denied()
-		}
-		enabled, err := syncEnabled(ctx, s.sheetSync, agent.UserID)
-		if err != nil {
-			return err
-		}
-		if !enabled {
 			return apierr.Denied()
 		}
 		plans, err := m.watched.WatchSheets(ctx, agent.UserID)

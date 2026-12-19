@@ -6,18 +6,6 @@ import (
 	"github.com/google/uuid"
 )
 
-// SheetSyncConsent is the owner's current, separate opt-in to syncing connected
-// sheets. A missing provider means no consent. Reads join the caller's transaction.
-type SheetSyncConsent interface {
-	Enabled(ctx context.Context, owner uuid.UUID) (bool, error)
-}
-
-// SheetSyncRevoker is provided by connections. Call it when turning off or
-// deleting sync, inside the same transaction with the owner locked.
-type SheetSyncRevoker interface {
-	RevokeSheetWatch(ctx context.Context, owner uuid.UUID) error
-}
-
 // WatchedCell selects one input of the user's chosen total. The header hash
 // is scoped to the sheet and tab. A moved or missing header must be checked.
 type WatchedCell struct {
@@ -34,7 +22,7 @@ type WatchedSheet struct {
 }
 
 // SheetWatchSource is the private sheets module. Read only under the owner
-// lock after the caller has checked the agent and live watch:sheets grant.
+// lock after the caller has checked the agent and live watch:marks grant.
 type SheetWatchSource interface {
 	WatchSheets(ctx context.Context, owner uuid.UUID) ([]WatchedSheet, error)
 }

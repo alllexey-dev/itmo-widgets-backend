@@ -71,7 +71,7 @@ func (h *signalHarness) grants() {
 	h.exec(`INSERT INTO connection_client_grants(client_id,grant_id,required,requested_by_default,position)
 		SELECT 'itmo-widgets-agent', grant_id, false, false, ord+20
 		FROM unnest($1::text[]) WITH ORDINALITY AS grants(grant_id,ord)`,
-		[]string{"widgets:watch:schedule", "widgets:watch:marks", "widgets:watch:bars", "widgets:watch:sheets", "widgets:watch:qr", grantItmoSSO})
+		[]string{"widgets:watch:schedule", "widgets:watch:marks", "widgets:watch:bars", "widgets:watch:qr", grantItmoSSO})
 }
 
 func (h *signalHarness) agent(owner uuid.UUID, scopes string) (string, uuid.UUID) {
@@ -151,12 +151,13 @@ func TestClientSignalsCurrentRegistryAndOwnerGrantsBeforeAllSideEffects(t *testi
 	}
 }
 
-func TestClientSignalsBarsRequiresSSOAndLiveSessionButSheetsDoNot(t *testing.T) {
+func TestClientSignalsGradesAndSheetsShareTheRefreshGrantButNotSSO(t *testing.T) {
 	h := signalSetup(t)
 	owner := h.user()
-	token, id := h.agent(owner, "watch:bars,watch:qr,watch:sheets")
+	token, id := h.agent(owner, "watch:bars,watch:qr,watch:marks")
 	h.grants()
 	const bars = `{"kinds":["bars"]}`
+	h.post(token, `{"kinds":["sheets"]}`, 200, "")
 	h.post(token, bars, 403, "access_denied")
 	h.exec(`UPDATE connections SET itmo_grants=$2, itmo_status='CLOSED' WHERE id=$1`, id, []string{grantItmoSSO})
 	h.post(token, bars, 403, "access_denied")
@@ -168,8 +169,6 @@ func TestClientSignalsBarsRequiresSSOAndLiveSessionButSheetsDoNot(t *testing.T) 
 	must(t, h.m.service.itmoClosed(h.ctx, owner, id))
 	h.post(token, bars, 403, "access_denied")
 	h.post(token, `{"kinds":["sheets"]}`, 403, "access_denied")
-	h.m.checks.sheetSync = &testSheetConsent{owner: owner, on: true}
-	h.post(token, `{"kinds":["sheets"]}`, 200, "")
 	if len(h.push.calls) != 2 {
 		t.Fatal("wrong number of checks")
 	}
@@ -209,16 +208,15 @@ func TestClientSignalsLimitBatchIsAtomicAndMultipleAgentsCoalesceByOwner(t *test
 
 func TestClientSignalsScopeRemovedAfterAuthentication(t *testing.T) {
 	h := signalSetup(t)
-	token, id := h.agent(h.user(), "watch:marks,watch:sheets")
+	token, id := h.agent(h.user(), "watch:marks,watch:qr")
 	h.grants()
 	agent, err := h.m.resolver.Resolve(h.ctx, token)
 	must(t, err)
-	h.m.checks.sheetSync = &testSheetConsent{owner: agent.UserID, on: true}
-	h.exec(`UPDATE connections SET scopes='watch:marks' WHERE id=$1`, id)
+	h.exec(`UPDATE connections SET scopes='watch:qr' WHERE id=$1`, id)
 	err = h.m.checks.submit(h.ctx, agent, []wire.CheckKind{"marks", "sheets"})
 	wantCode(t, err, apierr.AccessDenied)
-	h.post(token, `{"kinds":["marks"],"userId":"00000000-0000-0000-0000-000000000001"}`, 200, "")
-	if !reflect.DeepEqual(h.push.calls, []signalCall{{agent.UserID, []wire.CheckKind{"marks"}}}) {
+	h.post(token, `{"kinds":["qr"],"userId":"00000000-0000-0000-0000-000000000001"}`, 200, "")
+	if !reflect.DeepEqual(h.push.calls, []signalCall{{agent.UserID, []wire.CheckKind{"qr"}}}) {
 		t.Fatal("stale grants or client-supplied recipient used")
 	}
 }

@@ -30,7 +30,6 @@ type service struct {
 	log         *slog.Logger
 	pushDevices ports.InstallDevices
 	installs    ports.ClientInstalls
-	sheetSync   ports.SheetSyncConsent
 	locker      ports.UserLocker
 }
 
@@ -140,8 +139,8 @@ func (s *service) updateScopes(ctx context.Context, userID, id uuid.UUID, scopes
 		if slices.ContainsFunc(scopes, isWatch) && !knowsWatch(ctx) {
 			return apierr.UpdateRequiredf("Update the app to manage watch access")
 		}
-		// Use the same lock order as sync revocation: owner before connection.
-		if slices.Contains(scopes, wire.ConnectionScopeWatchSheets) {
+		// Serialize grade access changes with an agent reading the current sheet plan.
+		if knowsWatch(ctx) {
 			found, err := s.locker.LockByID(ctx, userID)
 			if err != nil {
 				return err
@@ -242,7 +241,6 @@ func (s *service) itmoClosed(ctx context.Context, userID, id uuid.UUID) error {
 			return apierr.BusinessRulef("The client is disconnected; report the ended session instead")
 		}
 		c.ItmoStatus = wire.ItmoStatusClosed
-		c.dropBarsWatch()
 		c.ItmoGrants = []string{}
 		if c.ItmoSid != nil {
 			now := s.clock.Now()
@@ -268,9 +266,6 @@ func (s *service) reportStatus(ctx context.Context, id uuid.UUID, itmo wire.Itmo
 			return connectionNotFound()
 		}
 		c.ItmoStatus = itmo
-		if itmo == wire.ItmoStatusClosed {
-			c.dropBarsWatch()
-		}
 		if version != nil {
 			v, err := cleanText(*version, maxVersion, "version")
 			if err != nil {
