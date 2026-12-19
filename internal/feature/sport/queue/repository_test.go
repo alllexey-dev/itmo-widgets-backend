@@ -382,7 +382,7 @@ func TestRepositoryBoundEntriesFilterAndOrder(t *testing.T) {
 	h.repoEntry(prototype, repoEntryOpt{real: &other.ID})
 	h.repoEntry(prototype, repoEntryOpt{})
 
-	if got := repoCandidateIDs(must(h.s.st.boundCandidates(h.ctx(), real.ID))); !slices.Equal(got, []int64{waiting, notified}) {
+	if got := repoCandidateIDs(must(h.s.st.boundCandidates(h.ctx(), []int64{real.ID}))[real.ID]); !slices.Equal(got, []int64{waiting, notified}) {
 		t.Fatalf("%v", got)
 	}
 	if got := repoIDs(must(h.s.st.notCancelledAutoByRealLesson(h.ctx(), user, real.ID))); !slices.Equal(got, []int64{satisfied}) {

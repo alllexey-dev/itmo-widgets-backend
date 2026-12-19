@@ -98,15 +98,16 @@ type MyItmo struct {
 
 // Connections is the connected clients feature (docs/contracts/connections.md).
 type Connections struct {
-	AgentEnabled       bool
-	MCPEnabled         bool
-	Liveness           time.Duration
-	MaxPerClient       int
-	WebIdle            time.Duration
-	AdminMaxAge        time.Duration
-	Audience           string
-	IdentityPrivateKey string // base64 of a PKCS#8 Ed25519 key; empty: the identity grant is unavailable
-	IdentityKeyID      string
+	AgentEnabled         bool
+	AgentDeliveryEnabled bool
+	MCPEnabled           bool
+	Liveness             time.Duration
+	MaxPerClient         int
+	WebIdle              time.Duration
+	AdminMaxAge          time.Duration
+	Audience             string
+	IdentityPrivateKey   string // base64 of a PKCS#8 Ed25519 key; empty: the identity grant is unavailable
+	IdentityKeyID        string
 }
 
 // IdentityKey is the key identity tokens are signed with, nil when IdentityPrivateKey is empty. PEM armour lines and
@@ -258,15 +259,16 @@ func Load(lookup func(string) (string, bool), names []string) (*Config, error) {
 		},
 		MyItmo: MyItmo{RefreshToken: r.str("MY_ITMO_REFRESH_TOKEN", "")},
 		Connections: Connections{
-			AgentEnabled:       r.boolean("AGENT_ENABLED", true),
-			MCPEnabled:         r.boolean("MCP_ENABLED", true),
-			Liveness:           3 * time.Minute,
-			MaxPerClient:       5,
-			WebIdle:            r.duration("WEB_CONNECTION_IDLE", 30*24*time.Hour),
-			AdminMaxAge:        r.duration("WEB_ADMIN_MAX_AGE", 7*24*time.Hour),
-			Audience:           "https://widgets.alllexey.dev",
-			IdentityPrivateKey: r.str("CONNECTIONS_IDENTITY_KEY", ""),
-			IdentityKeyID:      r.str("CONNECTIONS_IDENTITY_KEY_ID", "identity-1"),
+			AgentEnabled:         r.boolean("AGENT_ENABLED", true),
+			AgentDeliveryEnabled: r.boolean("AGENT_DELIVERY_ENABLED", false),
+			MCPEnabled:           r.boolean("MCP_ENABLED", true),
+			Liveness:             3 * time.Minute,
+			MaxPerClient:         5,
+			WebIdle:              r.duration("WEB_CONNECTION_IDLE", 30*24*time.Hour),
+			AdminMaxAge:          r.duration("WEB_ADMIN_MAX_AGE", 7*24*time.Hour),
+			Audience:             "https://widgets.alllexey.dev",
+			IdentityPrivateKey:   r.str("CONNECTIONS_IDENTITY_KEY", ""),
+			IdentityKeyID:        r.str("CONNECTIONS_IDENTITY_KEY_ID", "identity-1"),
 		},
 		Account:    Account{RecentAuth: r.duration("ACCOUNT_RECENT_AUTH", 10*time.Minute)},
 		Moderation: Moderation{RevertWindow: 10 * time.Minute},

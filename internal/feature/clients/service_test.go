@@ -202,6 +202,11 @@ func TestItmoSessionOfTheOwnAppInstall(t *testing.T) {
 	if err := f.s.RecordItmoSession(ctx, f.user, &header, "sid-1"); err != nil {
 		t.Fatal(err)
 	}
+	for sid, want := range map[string]bool{"sid-1": true, "sid-foreign": false, "sid-ignored": false} {
+		if got, err := f.s.HasInstallSession(ctx, sid); err != nil || got != want {
+			t.Fatal("wrong session reservation", err)
+		}
+	}
 	if row := f.single(t); row.ItmoSid == nil || *row.ItmoSid != "sid-1" {
 		t.Fatal(row.ItmoSid)
 	}

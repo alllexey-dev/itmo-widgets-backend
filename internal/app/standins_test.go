@@ -6,7 +6,9 @@ import (
 	"testing"
 
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/config"
+	"github.com/alllexey-dev/itmo-widgets-backend/internal/ports"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/testkit/pgtest"
+	"github.com/alllexey-dev/itmo-widgets-backend/internal/wire"
 )
 
 // switchOff turns module name off: its FEATURE_<NAME>_ENABLED, or the switch of its own for the three that have one.
@@ -92,6 +94,28 @@ func TestEachModuleOff(t *testing.T) {
 			}
 			if errs := o.logs.lines("ERROR"); len(errs) != 0 {
 				t.Fatalf("errors logged:\n%s", strings.Join(errs, "\n"))
+			}
+		})
+	}
+}
+
+func TestCheckRequestPortFollowsThePushSwitch(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		t.Run(fmt.Sprint(enabled), func(t *testing.T) {
+			o := newOutside(t)
+			p := startProcess(t, o, pgtest.URL(t), func(cfg *config.Config) { cfg.SetFeature("push", enabled) })
+			id := enroll(t, p.d, ownerISU)
+			exec(t, p.d, `INSERT INTO push_devices (id, user_id, fcm_token, device_name, last_login)
+				VALUES (gen_random_uuid(), $1, 'synthetic-owner-token', 'Synthetic phone', now())`, id)
+			sender := provided[ports.CheckRequestSender](p.App)
+			if sender == nil {
+				t.Fatal("no port")
+			}
+			if err := sender.SendCheckRequest(t.Context(), id, []wire.CheckKind{wire.CheckKindQR}); err != nil {
+				t.Fatal(err)
+			}
+			if got := len(o.pushed()); got != map[bool]int{true: 1, false: 0}[enabled] {
+				t.Fatalf("push enabled=%v, got %d checks", enabled, got)
 			}
 		})
 	}

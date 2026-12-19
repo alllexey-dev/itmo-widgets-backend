@@ -60,6 +60,8 @@ const (
 	// PushLocKeysSportSuccess is the title of a booking a self-hosted agent made; the NSE uses it for its own
 	// bookings too.
 	PushLocKeysSportSuccess = "notification_sport_success"
+	// PushLocKeysSportFailure is the existing argument-free title for a refused sport sign-up.
+	PushLocKeysSportFailure = "notification_sport_failure"
 	// PushLocKeysSportLesson has `loc-args`: the section name and the lesson start as `dd.MM HH:mm` in Europe/Moscow.
 	PushLocKeysSportLesson = "notification_sport_lesson"
 	// PushLocKeysDeviceConnectedTitle is the title of a new connection; added to the app's catalog with the pairing UI.
@@ -94,4 +96,27 @@ func PushLocKeysModerationTitle(review bool, outcome string) string {
 		target = "review"
 	}
 	return "notification_moderation_" + target + "_" + strings.ToLower(outcome)
+}
+
+// CheckKind names a source the phone can recheck locally, never the source data.
+type CheckKind string
+
+const (
+	CheckKindSchedule CheckKind = "schedule"
+	CheckKindMarks    CheckKind = "marks"
+	CheckKindBars     CheckKind = "bars"
+	CheckKindSheets   CheckKind = "sheets"
+	CheckKindQR       CheckKind = "qr"
+)
+
+func (CheckKind) EnumValues() []string {
+	return []string{string(CheckKindSchedule), string(CheckKindMarks), string(CheckKindBars), string(CheckKindSheets), string(CheckKindQR)}
+}
+
+const CheckRequestPayloadType = "CHECK_REQUEST_PAYLOAD"
+
+// CheckRequestPayload is background-only. It deliberately does not implement FcmPayload,
+// whose sender requires a visible iOS alert.
+type CheckRequestPayload struct {
+	Kinds []CheckKind `json:"kinds" jsonx:"required"`
 }

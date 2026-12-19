@@ -30,6 +30,7 @@ type service struct {
 	log         *slog.Logger
 	pushDevices ports.InstallDevices
 	installs    ports.ClientInstalls
+	locker      ports.UserLocker
 }
 
 func connectionNotFound() error { return apierr.NotFoundf("Connection not found") }
@@ -67,7 +68,7 @@ func (s *service) devices(ctx context.Context, userID uuid.UUID, currentInstall 
 		}
 		out.Connections = []wire.ConnectionInfo{}
 		for _, c := range listed {
-			info, err := s.info(ctx, c)
+			info, err := s.info(ctx, c, knowsWatch(ctx))
 			if err != nil {
 				return err
 			}
@@ -99,7 +100,7 @@ func (s *service) get(ctx context.Context, id uuid.UUID) (wire.ConnectionInfo, e
 		if c == nil {
 			return connectionNotFound()
 		}
-		out, err = s.info(ctx, c)
+		out, err = s.info(ctx, c, true)
 		return err
 	})
 	return out, err
@@ -135,6 +136,24 @@ func (s *service) owned(ctx context.Context, userID, id uuid.UUID) (*connection,
 func (s *service) updateScopes(ctx context.Context, userID, id uuid.UUID, scopes []wire.ConnectionScope, mayWiden bool) (wire.ConnectionInfo, error) {
 	var out wire.ConnectionInfo
 	err := s.db.InTx(ctx, func(ctx context.Context) error {
+		if slices.ContainsFunc(scopes, isWatch) && !knowsWatch(ctx) {
+			return apierr.UpdateRequiredf("Update the app to manage watch access")
+		}
+		// Serialize grade access changes with an agent reading the current sheet plan.
+		if knowsWatch(ctx) {
+			found, err := s.locker.LockByID(ctx, userID)
+			if err != nil {
+				return err
+			}
+			if !found {
+				return connectionNotFound()
+			}
+		}
+		if slices.ContainsFunc(scopes, isWatch) {
+			if err := s.lockWatchRegistry(ctx, false); err != nil {
+				return err
+			}
+		}
 		c, err := s.live(ctx, userID, id)
 		if err != nil {
 			return err
@@ -154,12 +173,18 @@ func (s *service) updateScopes(ctx context.Context, userID, id uuid.UUID, scopes
 		if !mayWiden && !containsAll(held, scopes) {
 			return apierr.PermissionDeniedf("Scopes are widened from the app")
 		}
-		c.Scopes = formatScopes(scopes)
+		if err := s.requireWatch(ctx, c, scopes, true); err != nil {
+			return err
+		}
+		c.Scopes = updatedScopes(c.Scopes, scopes, knowsWatch(ctx))
+		if utf16Len(c.Scopes) > maxStoredScopes {
+			return apierr.InvalidRequestDataf("Too many scopes")
+		}
 		if err := s.store.saveConnection(ctx, c); err != nil {
 			return err
 		}
 		s.log.Info("connection scopes changed", "connection", id, "user", userID)
-		out, err = s.info(ctx, c)
+		out, err = s.info(ctx, c, knowsWatch(ctx))
 		return err
 	})
 	return out, err
@@ -179,6 +204,9 @@ func (s *service) revoke(ctx context.Context, userID, id uuid.UUID) error {
 			return err
 		}
 		if err := s.store.expireForConnection(ctx, id); err != nil {
+			return err
+		}
+		if err := s.store.cancelDelivery(ctx, id); err != nil {
 			return err
 		}
 		s.log.Info("connection revoked", "connection", id, "user", userID)
@@ -220,19 +248,29 @@ func (s *service) itmoClosed(ctx context.Context, userID, id uuid.UUID) error {
 		if c.RevokedAt != nil {
 			return apierr.BusinessRulef("The client is disconnected; report the ended session instead")
 		}
-		c.ItmoStatus = wire.ItmoStatusClosed
-		c.ItmoGrants = []string{}
-		if c.ItmoSid != nil {
-			now := s.clock.Now()
-			c.ItmoEndedAt = &now
+		if c.DeliveryPairingID != nil {
+			return ErrDeliveryExactSession
 		}
-		c.ItmoSid, c.ItmoExpiresAt = nil, nil
-		if err := s.store.saveConnection(ctx, c); err != nil {
-			return err
-		}
-		s.log.Info("connection ITMO access taken back", "connection", id, "user", userID)
-		return nil
+		return s.closeSession(ctx, c)
 	})
+}
+
+func (s *service) closeSession(ctx context.Context, c *connection) error {
+	if err := s.store.cancelDelivery(ctx, c.ID); err != nil {
+		return err
+	}
+	c.ItmoStatus = wire.ItmoStatusClosed
+	c.ItmoGrants = []string{}
+	if c.ItmoSid != nil {
+		now := s.clock.Now()
+		c.ItmoEndedAt = &now
+	}
+	c.ItmoSid, c.ItmoExpiresAt = nil, nil
+	if err := s.store.saveConnection(ctx, c); err != nil {
+		return err
+	}
+	s.log.Info("connection ITMO access taken back", "connection", c.ID, "user", c.UserID)
+	return nil
 }
 
 // reportStatus is PUT /api/client/status: the ITMO session state at once, the version when it is sent.
@@ -290,15 +328,25 @@ func (s *service) signOutInstall(ctx context.Context, userID, instanceID uuid.UU
 
 // info is ConnectionInfo: the registry's scopes of the client in order, then any it holds that the registry
 // dropped.
-func (s *service) info(ctx context.Context, c *connection) (wire.ConnectionInfo, error) {
+func (s *service) info(ctx context.Context, c *connection, watch bool) (wire.ConnectionInfo, error) {
 	client, err := s.registry.get(ctx, c.registryID())
 	if err != nil {
 		return wire.ConnectionInfo{}, err
 	}
 	held := c.scopeSet()
 	listed := distinct(append(clientScopes(client), sortScopes(held)...))
+	var allowed []wire.ConnectionScope
+	if watch {
+		allowed, err = s.usableWatch(ctx, c, listed, false)
+		if err != nil {
+			return wire.ConnectionInfo{}, err
+		}
+	}
 	scopes := make([]wire.ScopeGrant, 0, len(listed))
 	for _, sc := range listed {
+		if isWatch(sc) && !slices.Contains(allowed, sc) {
+			continue
+		}
 		scopes = append(scopes, wire.ScopeGrant{Scope: scopeInfo(ctx, sc), Granted: slices.Contains(held, sc)})
 	}
 	var lastUsed *time.Time

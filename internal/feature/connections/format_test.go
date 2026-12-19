@@ -229,6 +229,10 @@ agent | GET | /api/sport/free-sign/entry/my | sport | true
 agent | POST | /api/sport/auto-sign/lesson/42/cancel | sport | true
 agent | POST | /api/sport/free-sign/lesson/42/mark-satisfied | sport | true
 agent | POST | /api/sport/sign/sync | sport | true
+agent | POST | /api/client/sport/attempts/rejected | sport | true
+agent | POST | /api/client/sport/attempts/rejected | sport:queue | false
+mcp | POST | /api/client/sport/attempts/rejected | sport | false
+web | POST | /api/client/sport/attempts/rejected | user | false
 agent | POST | /api/schedule/lessons/sync | schedule:write | true
 agent | GET | /api/friends | friends:read | true
 agent | GET | /api/friends | sport | false
@@ -248,6 +252,15 @@ mcp | PUT | /api/teachers/123/reviews/mine | reviews:read | false
 mcp | GET | /api/teachers/123/reviews/hints | reviews:read | false
 mcp | GET | /api/subjects/77/links | links:read | true
 mcp | PUT | /api/links/7c9e | links:read | false
+mcp | POST | /api/links/match | links:read | false
+agent | POST | /api/links/match | links:read | false
+web | POST | /api/links/match | user | true
+web | GET | /api/sheets/connections | user | false
+web | HEAD | /api/sheets/connections | user | false
+web | PUT | /api/sheets/connections/77/2026-1 | user | false
+web | DELETE | /api/sheets/connections/77/2026-1 | user | false
+agent | GET | /api/sheets/connections | links:read | false
+mcp | GET | /api/sheets/connections | links:read | false
 mcp | GET | /api/sport/auto-sign/limits | sport:queue | true
 mcp | POST | /api/sport/free-sign/entry/create | sport:queue | true
 mcp | POST | /api/sport/auto-sign/entry/create | sport:queue | true
@@ -319,7 +332,15 @@ func TestScopeTexts(t *testing.T) {
 		if identityText(ctx) != want {
 			t.Errorf("%q", header)
 		}
-		// English has no scope texts of its own: the scopes stay Russian.
+		for _, sc := range scopeOrder {
+			if isWatch(sc) {
+				info := scopeInfo(ctx, sc)
+				if info.Title == "" || info.Description == "" || (info == scopeInfo(ru, sc)) != (want == russianIdentity) {
+					t.Fatalf("%q %s: missing translation or wrong fallback", header, sc)
+				}
+			}
+		}
+		// Earlier scopes still use the Russian fallback.
 		if scopeInfo(ctx, wire.ConnectionScopeLinksRead) != scopeInfo(ru, wire.ConnectionScopeLinksRead) {
 			t.Errorf("%q scopes", header)
 		}

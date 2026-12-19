@@ -40,14 +40,15 @@ type service struct {
 	retentionBatch int
 	attemptDays    int
 
-	lessons  ports.SportLessons
-	users    ports.UserReader
-	locker   ports.UserLocker
-	settings ports.AppSettingStore
-	devices  ports.Deliverability
-	agents   ports.AgentReachability
-	push     ports.PushSender
-	events   ports.AgentEvents
+	lessons      ports.SportLessons
+	users        ports.UserReader
+	locker       ports.UserLocker
+	settings     ports.AppSettingStore
+	devices      ports.Deliverability
+	agents       ports.AgentReachability
+	agentReports ports.AgentSportReports
+	push         ports.PushSender
+	events       ports.AgentEvents
 
 	reserved, reports, firstReports, priorities *metrics.DailyCounter
 }

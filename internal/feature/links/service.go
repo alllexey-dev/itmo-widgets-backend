@@ -13,6 +13,8 @@ import (
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/apierr"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/clock"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/db"
+	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/jsonx"
+	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/ratelimit"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/ports"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/wire"
 )
@@ -51,6 +53,9 @@ type service struct {
 	reports      ports.Reports
 	restrictions ports.Restrictions
 	policies     ports.ModerationPolicies
+	matchLimit   *ratelimit.Window
+	matchSlots   chan struct{}
+	fetchMatch   func(context.Context, string, []matchFlow) []wire.LinkMatchOption
 }
 
 // content is what a revision carries; a change of it is a new revision.
@@ -221,16 +226,6 @@ func (s *service) isShared(ctx context.Context, normalizedURL string) (bool, err
 
 // save creates the link under the client's UUID or edits the caller's own link.
 func (s *service) save(ctx context.Context, viewerID, id uuid.UUID, req wire.SaveSubjectLinkRequest) (wire.SubjectLink, error) {
-	var out wire.SubjectLink
-	err := s.db.InTx(ctx, func(ctx context.Context) error {
-		var err error
-		out, err = s.saveTx(ctx, viewerID, id, req)
-		return err
-	})
-	return out, err
-}
-
-func (s *service) saveTx(ctx context.Context, viewerID, id uuid.UUID, req wire.SaveSubjectLinkRequest) (wire.SubjectLink, error) {
 	var none wire.SubjectLink
 	c, err := requestContent(req)
 	if err != nil {
@@ -245,6 +240,22 @@ func (s *service) saveTx(ctx context.Context, viewerID, id uuid.UUID, req wire.S
 	if n := utf16Length(subjectName); n == 0 || n > 200 {
 		return none, apierr.InvalidRequestDataf("Invalid subject name")
 	}
+	matches, err := s.revisionMatch(ctx, viewerID, id, req, c)
+	if err != nil {
+		return none, err
+	}
+	var out wire.SubjectLink
+	err = s.db.InTx(ctx, func(ctx context.Context) error {
+		var err error
+		out, err = s.saveTx(ctx, viewerID, id, req, c, subjectName, matches)
+		return err
+	})
+	return out, err
+}
+
+func (s *service) saveTx(ctx context.Context, viewerID, id uuid.UUID, req wire.SaveSubjectLinkRequest,
+	c content, subjectName string, matches []wire.LinkMatchOption) (wire.SubjectLink, error) {
+	var none wire.SubjectLink
 	if err := s.cases.Lock(ctx, targetType); err != nil {
 		return none, err
 	}
@@ -260,26 +271,8 @@ func (s *service) saveTx(ctx context.Context, viewerID, id uuid.UUID, req wire.S
 	if err != nil {
 		return none, err
 	}
-	if existing != nil && existing.OwnerID != viewerID {
-		return none, apierr.PermissionDeniedf("Only the owner can change this link")
-	}
-	if existing != nil && (existing.SubjectID != req.SubjectID || existing.PeriodKey != req.PeriodKey) {
-		return none, apierr.InvalidRequestDataf("The subject and period of a link cannot change")
-	}
-	if c.Visibility != wire.LinkVisibilityPrivate {
-		if err := s.restrictions.Require(ctx, viewerID, wire.RestrictionCapabilitySubmitResources); err != nil {
-			return none, err
-		}
-	}
-	// A FLOW link goes to one of the author's own flows of the subject and period.
-	if c.FlowID != nil {
-		member, err := s.flows.IsMember(ctx, viewerID, req.SubjectID, req.PeriodKey, *c.FlowID)
-		if err != nil {
-			return none, err
-		}
-		if !member {
-			return none, apierr.InvalidRequestDataf("audience_unavailable")
-		}
+	if err := s.validateSave(ctx, viewerID, existing, req, c); err != nil {
+		return none, err
 	}
 	changed := existing == nil || !contentOf(*existing).equal(c)
 	var options []byte
@@ -329,7 +322,7 @@ func (s *service) saveTx(ctx context.Context, viewerID, id uuid.UUID, req wire.S
 	if c.Visibility == wire.LinkVisibilityPrivate {
 		err = s.withdrawPending(ctx, l.ID, now)
 	} else if changed {
-		err = s.submit(ctx, l, c, options, now)
+		err = s.submit(ctx, l, c, options, matches, now)
 	}
 	if err != nil {
 		return none, err
@@ -339,6 +332,33 @@ func (s *service) saveTx(ctx context.Context, viewerID, id uuid.UUID, req wire.S
 		return none, err
 	}
 	return out[0], nil
+}
+
+// validateSave runs under the write locks and, when a sheet might be downloaded, before the match too.
+func (s *service) validateSave(ctx context.Context, viewerID uuid.UUID, existing *link,
+	req wire.SaveSubjectLinkRequest, c content) error {
+	if existing != nil && existing.OwnerID != viewerID {
+		return apierr.PermissionDeniedf("Only the owner can change this link")
+	}
+	if existing != nil && (existing.SubjectID != req.SubjectID || existing.PeriodKey != req.PeriodKey) {
+		return apierr.InvalidRequestDataf("The subject and period of a link cannot change")
+	}
+	if c.Visibility != wire.LinkVisibilityPrivate {
+		if err := s.restrictions.Require(ctx, viewerID, wire.RestrictionCapabilitySubmitResources); err != nil {
+			return err
+		}
+	}
+	// A FLOW link goes to one of the author's own flows of the subject and period.
+	if c.FlowID != nil {
+		member, err := s.flows.IsMember(ctx, viewerID, req.SubjectID, req.PeriodKey, *c.FlowID)
+		if err != nil {
+			return err
+		}
+		if !member {
+			return apierr.InvalidRequestDataf("audience_unavailable")
+		}
+	}
+	return nil
 }
 
 // requestContent is the validated content of a save: the scope, the title, the audience and the URL policy, in this
@@ -541,7 +561,7 @@ func (s *service) othersLink(ctx context.Context, viewerID, id uuid.UUID) (ports
 
 // submit records a new revision of the link and its moderation. FLOW is premoderated too: flow membership comes from
 // the schedule the author uploaded, so it proves nothing. ISU may approve a FLOW revision instead of a moderator.
-func (s *service) submit(ctx context.Context, l link, c content, options []byte, now time.Time) error {
+func (s *service) submit(ctx context.Context, l link, c content, options []byte, matches []wire.LinkMatchOption, now time.Time) error {
 	if err := s.withdrawPending(ctx, l.ID, now); err != nil {
 		return err
 	}
@@ -550,7 +570,7 @@ func (s *service) submit(ctx context.Context, l link, c content, options []byte,
 		return err
 	}
 	automatic := !policy.Premoderation
-	checkByIsu := !automatic && c.Visibility == wire.LinkVisibilityFlow
+	checkByIsu := !automatic && c.allowISUCheck(matches)
 	latest, err := s.st.latest(ctx, l.ID)
 	if err != nil {
 		return err
@@ -562,6 +582,11 @@ func (s *service) submit(ctx context.Context, l link, c content, options []byte,
 	r := revision{ID: uuid.New(), LinkID: l.ID, Number: number, Category: c.Category, URL: c.URL,
 		NormalizedURL: c.NormalizedURL, Title: c.Title, Visibility: c.Visibility, FlowID: c.FlowID,
 		Status: wire.LinkRevisionStatusPending, SubmittedAt: now, FlowOptions: options}
+	if matches != nil {
+		if r.Match, err = jsonx.Marshal(matches); err != nil {
+			return err
+		}
+	}
 	if automatic {
 		r.Status = wire.LinkRevisionStatusApproved
 		r.DecidedAt = &now

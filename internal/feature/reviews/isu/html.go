@@ -134,6 +134,19 @@ func memberCells(report *html.Node) []*html.Node {
 	})
 }
 
+// Only the name column of this ISU number's row. Absence of the name does not invalidate membership.
+func memberName(id *html.Node) string {
+	if id.Parent == nil || !is(id.Parent, "tr") {
+		return ""
+	}
+	for cell := id.Parent.FirstChild; cell != nil; cell = cell.NextSibling {
+		if header, ok := attr(cell, "headers"); ok && is(cell, "td") && strings.EqualFold(strings.TrimSpace(header), "ФИО") {
+			return text(cell)
+		}
+	}
+	return ""
+}
+
 // linksContaining are the hrefs of `a[href*=part]`.
 func (p *page) linksContaining(part string) []string {
 	part = strings.ToLower(part)

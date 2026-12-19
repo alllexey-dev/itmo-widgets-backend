@@ -91,6 +91,7 @@ func TestLinksEveryRouteRejectsAnonymousCallersBeforeTheService(t *testing.T) {
 	id := uuid.New()
 	for _, r := range []struct{ method, path, body string }{
 		{"GET", "/api/subjects/42/links?period=2026-1", ""},
+		{"POST", "/api/links/match", saveBody},
 		{"PUT", "/api/links/" + id.String(), saveBody},
 		{"DELETE", "/api/links/" + id.String(), ""},
 		{"PUT", "/api/subjects/42/links/pin", `{"periodKey":"2026-1","linkId":"` + id.String() + `"}`},
@@ -185,6 +186,7 @@ func TestLinksMalformedBodiesAndParametersAreRejectedBeforeTheService(t *testing
 		}
 	}
 	for _, r := range []struct{ method, path, body string }{
+		{"POST", "/api/links/match", `{"subjectId":42,"periodKey":"2026-1"}`},
 		{"PUT", "/api/links/not-a-uuid", saveBody},
 		{"GET", "/api/subjects/42/links", ""},
 		{"GET", "/api/subjects/x/links?period=2026-1", ""},

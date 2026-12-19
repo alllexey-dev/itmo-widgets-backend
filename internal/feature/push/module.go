@@ -1,6 +1,6 @@
 // Package push is the push module. It ports the Kotlin package feature/push: the push registrations of app installs
 // (`/api/device/**`), the X-App-Version each device last reported, and the FCM pushes other features send through
-// ports.PushSender (docs/contracts/notifications.md).
+// ports.PushSender and ports.CheckRequestSender (docs/contracts/notifications.md).
 package push
 
 import (
@@ -74,7 +74,7 @@ func New(deps Deps) *Module {
 // Name is the switch name: FEATURE_PUSH_ENABLED.
 func (m *Module) Name() string { return Name }
 
-// Service implements the push ports: PushSender, Deliverability, InstallDevices, DeviceLastLogin and PushAdmin.
+// Service implements the push ports: PushSender, CheckRequestSender, Deliverability, InstallDevices, DeviceLastLogin and PushAdmin.
 func (m *Module) Service() *Service { return m.service }
 
 // Routes registers `/api/device/**`.

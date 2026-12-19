@@ -54,6 +54,7 @@ type revision struct {
 	IsuCheckAttempts int
 	// FlowOptions is the stored JSON array of LinkAudience; nil when the client sent none.
 	FlowOptions []byte
+	Match       []byte
 }
 
 // store is the SQL of the links tables. Every method runs in the transaction of ctx, or on the pool without one.
@@ -65,7 +66,7 @@ const linkColumns = `l.id, l.owner_id, l.subject_id, l.subject_name, l.period_ke
 	l.title, l.visibility, l.flow_id, l.score, l.hidden_at, l.created_at, l.updated_at`
 
 const revisionColumns = `r.id, r.link_id, r.number, r.category, r.url, r.normalized_url, r.title, r.visibility, r.flow_id,
-	r.status, r.submitted_at, r.decided_at, r.note, r.isu_check_due_at, r.isu_check_attempts, r.flow_options::text`
+	r.status, r.submitted_at, r.decided_at, r.note, r.isu_check_due_at, r.isu_check_attempts, r.flow_options::text, r.sheet_match`
 
 func scanLink(row pgx.Row) (link, error) {
 	var l link
@@ -78,7 +79,7 @@ func scanRevision(row pgx.Row) (revision, error) {
 	var r revision
 	var options *string
 	err := row.Scan(&r.ID, &r.LinkID, &r.Number, &r.Category, &r.URL, &r.NormalizedURL, &r.Title, &r.Visibility, &r.FlowID,
-		&r.Status, &r.SubmittedAt, &r.DecidedAt, &r.Note, &r.IsuCheckDueAt, &r.IsuCheckAttempts, &options)
+		&r.Status, &r.SubmittedAt, &r.DecidedAt, &r.Note, &r.IsuCheckDueAt, &r.IsuCheckAttempts, &options, &r.Match)
 	if options != nil {
 		r.FlowOptions = []byte(*options)
 	}
@@ -291,10 +292,10 @@ func (s *store) insertRevision(ctx context.Context, r revision) error {
 		options = &o
 	}
 	_, err := s.db.Q(ctx).Exec(ctx, `INSERT INTO subject_link_revisions (id, link_id, number, category, url, normalized_url,
-		title, visibility, flow_id, status, submitted_at, decided_at, note, isu_check_due_at, isu_check_attempts, flow_options)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, CAST($16 AS jsonb))`,
+		title, visibility, flow_id, status, submitted_at, decided_at, note, isu_check_due_at, isu_check_attempts, flow_options, sheet_match)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, CAST($16 AS jsonb), CAST($17 AS jsonb))`,
 		r.ID, r.LinkID, r.Number, r.Category, r.URL, r.NormalizedURL, r.Title, r.Visibility, r.FlowID, r.Status, r.SubmittedAt,
-		r.DecidedAt, r.Note, r.IsuCheckDueAt, r.IsuCheckAttempts, options)
+		r.DecidedAt, r.Note, r.IsuCheckDueAt, r.IsuCheckAttempts, options, r.Match)
 	return err
 }
 
@@ -324,7 +325,7 @@ func (s *store) isuDue(ctx context.Context, now time.Time, limit int) ([]revisio
 		var options *string
 		var owner uuid.UUID
 		if err := rows.Scan(&r.ID, &r.LinkID, &r.Number, &r.Category, &r.URL, &r.NormalizedURL, &r.Title, &r.Visibility,
-			&r.FlowID, &r.Status, &r.SubmittedAt, &r.DecidedAt, &r.Note, &r.IsuCheckDueAt, &r.IsuCheckAttempts, &options,
+			&r.FlowID, &r.Status, &r.SubmittedAt, &r.DecidedAt, &r.Note, &r.IsuCheckDueAt, &r.IsuCheckAttempts, &options, &r.Match,
 			&owner); err != nil {
 			return nil, nil, err
 		}

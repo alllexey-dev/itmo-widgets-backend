@@ -8,7 +8,7 @@ A user who asks by e-mail or Telegram instead
 with [`account-deletion.sql`](account-deletion.sql), as below. The deadline is
 30 days from the request.
 
-The script needs the V14 schema (the sequence `deleted_user_isu_seq`). On an
+The script needs the V47 schema (including agent deliveries). On an
 older schema it stops at the first missing table or sequence and changes
 nothing.
 
@@ -19,12 +19,13 @@ nothing.
 | Identity from the ITMO.ID token | `users` (ISU, name, family and given name, picture, email, gender, day and month of birth), `user_study_groups` |
 | Settings and roles | `user_settings`, `user_roles`, `user_restrictions` |
 | Devices | `push_devices` (FCM token, device name, install id, last reported app build) |
-| Connected clients | `connections` (agents, MCP servers and web: token hashes, names, scopes, ITMO.ID session ids), `connection_pair_challenges` (opened by the account or renewing its connections), `connection_users` (event sequence, the inert agent beta grant), `connection_events` |
+| Connected clients | `connections` (agents, MCP servers and web: token hashes, names, scopes, ITMO.ID session ids), `connection_pair_challenges` (opened by the account or renewing its connections), `connection_session_deliveries` (opaque offer, session awaiting closure or receipt), `connection_users` (event sequence, the inert agent beta grant), `connection_events` |
 | Client statistics | `client_installs` (the account's app installs and connections with their builds and the installs' ITMO.ID session ids; `stats_clients_daily` holds no account data and stays) |
 | Activity | `stats_user_active_weeks` (the weeks in which the account made a request; `stats_people_daily` holds no account data and stays) |
 | Friends | `friendships` (both directions) |
 | Schedule | `schedule_lessons` (by ISU, no foreign key), `schedule_flows` |
 | Sport | `sport_auto_sign_entries`, `sport_free_sign_entries`, `sport_bookings`, `sport_slot_subscriptions` (with their `sport_slot_occurrences`), `sport_attempts` and their `sport_attempt_reports` |
+| Private sheet connections | `sheet_sync` (generation, revision and settings for accounts with a connected agent) |
 | Subject links | `subject_links`, `subject_link_revisions`, `subject_link_votes`, `subject_link_pins` |
 | Teacher reviews | `teacher_reviews`, `teacher_review_revisions`, `teacher_review_votes`, `teacher_review_flows`, `external_teacher_review_votes` |
 | Moderation | `moderation_reports` (as reporter), `moderation_notices` (as the author told of a decision), `moderation_decisions`, `moderation_decision_reverts`, `moderation_settings` and `admin_audit` (as moderator or admin) |
@@ -54,7 +55,8 @@ both target types and the user row (the services lock in the same order), then:
   moderation decision taken before can no longer be reverted onto them; a pending revision becomes `WITHDRAWN` and its open case
   `WITHDRAWN`. Reviews become `anonymous = true`; a pending ISU check ends as
   `UNVERIFIED` (it needs the author's ISU) and its candidate flows go. The
-  placeholder keeps only the schedule flows that label its `FLOW` links. Votes,
+  placeholder keeps only the schedule flows that label its `FLOW` links.
+  Every kept revision loses its audience options and sheet match. Votes,
   reports and pins of others on this content stay.
 - **Unpublished content goes** the way the links and reviews modules remove a
   deleted link or review: private, hidden and never approved

@@ -186,6 +186,7 @@ func TestQueueJobs(t *testing.T) {
 		{"sport.free-expiry", "0 0 * * * *", 0, sched.Leader, "", true},
 		{"sport.auto-expiry", "0 0 * * * *", 0, sched.Leader, "", true},
 		{"sport.attempt-retention", "0 25 4 * * *", 0, sched.Leader, "", true},
+		{"sport.unanswered", "", time.Minute, sched.Leader, "", true},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("jobs %+v", got)

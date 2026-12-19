@@ -85,6 +85,13 @@ func (s *store) recordItmoSession(ctx context.Context, userID uuid.UUID, kind cl
 	return tag.RowsAffected(), err
 }
 
+func (s *store) hasInstallSession(ctx context.Context, sid string) (bool, error) {
+	var exists bool
+	err := s.db.Q(ctx).QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM client_installs
+		WHERE itmo_sid = $1 AND kind = ANY($2))`, sid, appKinds).Scan(&exists)
+	return exists, err
+}
+
 // markPushSignedOut marks the user's own app install signed out of pushes at at; 0 for an unknown or foreign one.
 func (s *store) markPushSignedOut(ctx context.Context, userID, instanceID uuid.UUID, at time.Time) (int64, error) {
 	tag, err := s.db.Q(ctx).Exec(ctx,

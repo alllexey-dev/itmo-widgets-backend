@@ -14,3 +14,10 @@ func TestSheetsFixtures(t *testing.T) {
 	}
 	contract.RoundTripHTTP[wire.SheetRuleResponse](t, "http/sheets/requestSheetRule.json")
 }
+
+func TestSheetConnectionFixtures(t *testing.T) {
+	contract.Request[wire.PutSheetConnectionRequest](t, "requests/PutSheetConnectionRequest.json")
+	contract.RoundTripHTTP[wire.SheetConnections](t, "http/sheets/sheetConnections.json")
+	contract.RoundTripHTTP[wire.SheetConnections](t, "http/sheets/putSheetConnection.json")
+	contract.RoundTripHTTP[wire.SheetConnections](t, "http/sheets/deleteSheetConnection.json")
+}

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Recheck a parked agent poll from the last page it actually read, so an
+  event committed on another instance cannot be delayed until the poll deadline.
+
+- New accounts share the day and month of birth with accepted friends by
+  default, on every client version. Existing accounts keep their choice,
+  including no choice (hidden). No schema change or backfill (ITMO.Widgets#736).
+
 - Backend runs as the Go program (`cmd/backend`, `internal/`) instead of the
   Kotlin/Spring Boot application ([decision 0046](docs/decisions/0046-go-rewrite.md)).
   Clients: nothing changes; the routes, JSON, status and error codes, FCM
@@ -17,6 +24,17 @@
   one line per module. The server's stack files need the same edits before
   the deploy, as listed in the [cut-over runbook](docs/ops/go-cutover.md),
   which also has the checks and the rollback.
+- Sport: check places three seconds after each pass, backing off to a minute
+  on upstream errors. Serve both queues on each pass. Reserve up to the
+  available places in FIFO order in the free queue. Stop on a booked report
+  and [retry by outcome](docs/contracts/sport-automation.md#retry-intervals),
+  with a five-minute floor for iOS alerts. Stop after five unanswered pushes
+  in a row; new entries have an overall cap of 50 (ITMO.Widgets#792).
+- An agent can [report a refused sport attempt](docs/contracts/sport-automation.md#agent-refusals)
+  by its event ID. Only a committed cancellation of that entry notifies
+  the owner. Plain cancellations and older agents do not trigger this alert.
+  Contract change: `openapi`, `reportAgentSportRejection`, `SportRejectedAttemptRequest`,
+  `SPORT_AGENT_REJECTED_PAYLOAD`.
 - The Kotlin sources, the Gradle build, its CI job and the Kotlin image's
   `deploy/Dockerfile` are removed: the Kotlin implementation is the tag
   `v1.23.1`, its last release. The migrations moved to `migrations/` and the
@@ -30,6 +48,18 @@
   `lease_holder` and `lease_expires_at` columns of the three job state tables
   for the Go rewrite ([database](docs/ops/database.md#tables)). Expand-only:
   no behavior change for the Kotlin image, which ignores them.
+- V47 adds [session delivery](docs/contracts/session-delivery.md) for an
+  explicitly registered agent (ITMO.Widgets#789). The pilot switch
+  `AGENT_DELIVERY_ENABLED` defaults to false. No new grants. Contract change:
+  `openapi`, `registerDelivery`, `agentDelivery`, `decideDelivery`, `ownerDelivery`,
+  `publishDelivery`, `cancelDelivery`, `closeDeliverySession`, `DeliveryOffer`,
+  `RegisterDeliveryRequest`, `DeliveryDecisionRequest`, `CancelDeliveryRequest`
+  and `DeliveryClosedRequest`.
+- Subject links: `POST /api/links/match` previews a public spreadsheet
+  against the author's verified flows. Moderators see the counts on
+  shared revisions; a poor or unknown fit is left for manual review.
+  V45 adds the aggregate and the names of members to the expiring ISU
+  cache ([contract](docs/contracts/subject-links.md#sheet-matching)).
 - A moderator may approve a pending or approved `ALL` subject-link revision for
   one of its stored `flowOptions`: `ModerationDecisionRequest.flowId`, until
   now only valid for a `FLOW` revision, narrows an `ALL` one to that flow, so
@@ -42,13 +72,13 @@
 - Birthdays, with `V43__user_birthday.sql`: `PUT /api/users/me/id-token` stores
   the day and month of the id token's `birthdate` as `users.birthday` (`MM-DD`;
   the year is never stored). `UserData` has the new optional `birthday`, set
-  for the owner and for accepted friends of an owner who chose to share it,
+  for the owner and for accepted friends when the audience is `FRIENDS`,
   `null` otherwise. `UserPrivacySettings` has the new optional
-  `birthdayVisibility` (`FRIENDS`, `NOBODY`, `null` until the owner chooses,
+  `birthdayVisibility` (`FRIENDS`, `NOBODY`, or an existing unchosen `null`,
   which hides it): absent or `null` on `PUT /api/users/me/privacy` keeps the
   stored value, so released apps change nothing, and `ALL` is 400
-  `invalid_request_data`. No account shares a birthday before its owner chose
-  to ([privacy](docs/contracts/privacy.md#birthday)), and a friendship push or
+  `invalid_request_data`. See [privacy](docs/contracts/privacy.md#birthday)
+  for the new-account default. A friendship push or
   agent event carries the person without it, so the FCM payload does not
   change. Operators: the store
   declarations and the privacy policy name the date of birth before this
@@ -80,7 +110,8 @@
   takes `SportAttemptReportRequest {attempt, lessonId, outcome, reason?,
   receivedAt, startedAt?, finishedAt}`, one report per attempt and install
   (`X-Client` `install`), stored as sent; unknown and foreign attempts are 404.
-  Diagnostics only: a report never changes queue state. The executor of an
+  Reports also inform [retry timing](docs/contracts/sport-automation.md#retry-intervals).
+  The executor of an
   attempt is now decided once at the reservation, and delivery follows it. New
   daily counters `sport_attempt`, `sport_attempt_report` and
   `sport_attempt_reported`. Attempts and reports are deleted 30 days after the
@@ -89,6 +120,16 @@
   Contract change: `openapi`, `reportSportAttempt`,
   `SportAttemptReportRequest`, `SPORT_AUTO_SIGN_LESSONS_PAYLOAD`,
   `SPORT_FREE_SIGN_LESSONS_PAYLOAD`.
+- [Agent signals](docs/contracts/connections.md#check-signals):
+  `POST /api/client/signals` accepts source names only and requests a
+  [background check](docs/contracts/notifications.md#background-checks)
+  on the owner's Android and iOS devices. Optional protocol-2 watch scopes
+  require a watch-aware phone and live grants. No registry grants are seeded;
+  existing connections gain no rights. `GET /api/client/sheets` gives every
+  agent authorised for grades the same current cell selectors. No separate
+  sheet permission, settings events, confirmations or per-agent copies.
+  Contract change: `openapi`, `CHECK_REQUEST_PAYLOAD`, `ClientSignalsRequest`,
+  `clientSignals`, `openPairingWatch`, `clientSheets`.
 - Self-hosted agents are open to every enrolled user: pairing and every agent
   request check only `itmowidgets.connections.agent-enabled`, no longer the
   per-user grant of the closed beta. The scopes, the per-entry connection cap,
@@ -541,6 +582,13 @@
   cannot be parsed instead of clearing them; the log line names only the error
   class. The `@Retryable` on `UserGroupUpdater` that could not retry inside
   the caller's transaction is gone.
+- Private [sheet connection sync](docs/contracts/sheet-connections.md)
+  follows the owner's connected self-hosted ITMO.Widgets agents. Existing
+  and new choices require a row confirmed by the owner's ISU. Edits use
+  the snapshot's `ETag`; the last disconnect or account deletion erases
+  it. V46 adds `sheet_sync` and cleanup triggers, independent of AI rules
+  (ITMO.Widgets#791). Contract change: `openapi`, `PutSheetConnectionRequest`,
+  `sheetConnections`, `putSheetConnection`, `deleteSheetConnection`.
 
 ## 1.9.1 — 2026-10-11
 

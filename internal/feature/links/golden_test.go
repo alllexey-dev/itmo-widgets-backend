@@ -19,6 +19,7 @@ import (
 type fakeAPI struct {
 	calls    []string
 	response wire.SubjectLinksResponse
+	matches  []wire.LinkMatchOption
 	link     wire.SubjectLink
 	err      error
 }
@@ -30,6 +31,11 @@ func (f *fakeAPI) call(format string, args ...any) {
 func (f *fakeAPI) links(_ context.Context, viewer uuid.UUID, subject int64, period string) (wire.SubjectLinksResponse, error) {
 	f.call("links %s %d %s", viewer, subject, period)
 	return f.response, f.err
+}
+
+func (f *fakeAPI) match(_ context.Context, viewer uuid.UUID, req wire.LinkMatchRequest) ([]wire.LinkMatchOption, error) {
+	f.call("match %s %d %s %s", viewer, req.SubjectID, req.PeriodKey, req.URL)
+	return f.matches, f.err
 }
 
 func (f *fakeAPI) save(_ context.Context, viewer, id uuid.UUID, req wire.SaveSubjectLinkRequest) (wire.SubjectLink, error) {
@@ -119,6 +125,9 @@ func TestLinksGolden(t *testing.T) {
 	}{
 		"subjectLinks": {method: "GET", path: fmt.Sprintf("/api/subjects/%d/links?period=%s", sampleSubject, samplePeriod),
 			fixture: "http/links/subjectLinks.json", setup: links, call: "links %s 501 2026-1"},
+		"matchSubjectLink": {method: "POST", path: "/api/links/match", request: "requests/LinkMatchRequest.json", fixture: "http/links/matchSubjectLink.json", setup: func(t *testing.T, f *fakeAPI, file string) {
+			f.matches = contract.RoundTripHTTP[[]wire.LinkMatchOption](t, file)
+		}, call: "match %s 501 2026-1 https://docs.google.com/spreadsheets/d/example"},
 		"saveSubjectLink": {method: "PUT", path: "/api/links/" + sampleLink, request: "requests/SaveSubjectLinkRequest.json",
 			fixture: "http/links/saveSubjectLink.json", setup: link,
 			call: "save %s " + sampleLink + " 501 Математический анализ 2026-1 MATERIALS https://example.org/links/new " +
@@ -163,6 +172,7 @@ func TestLinksGolden(t *testing.T) {
 
 // TestLinksGoldenRequests reads every request fixture of the module with the request reader.
 func TestLinksGoldenRequests(t *testing.T) {
+	contract.Request[wire.LinkMatchRequest](t, "requests/LinkMatchRequest.json")
 	contract.Request[wire.SaveSubjectLinkRequest](t, "requests/SaveSubjectLinkRequest.json")
 	contract.Request[wire.PinSubjectLinkRequest](t, "requests/PinSubjectLinkRequest.json")
 	contract.Request[wire.ResourceVoteRequest](t, "requests/ResourceVoteRequest.json")

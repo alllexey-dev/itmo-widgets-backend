@@ -107,9 +107,9 @@ func (a accountDeletion) DeleteAccount(ctx context.Context, userID, placeholderI
 		WHERE l.id = a.link_id`, placeholderID, now, keep); err != nil {
 		return nil, err
 	}
-	// Flow options list every flow of the subject the owner had; the placeholder keeps none of them.
-	if _, err := q.Exec(ctx, `UPDATE subject_link_revisions SET flow_options = NULL
-		WHERE link_id = ANY ($1) AND flow_options IS NOT NULL`, keep); err != nil {
+	// Both the options and the match can name the owner's other flows. The placeholder keeps neither.
+	if _, err := q.Exec(ctx, `UPDATE subject_link_revisions SET flow_options = NULL, sheet_match = NULL
+		WHERE link_id = ANY ($1) AND (flow_options IS NOT NULL OR sheet_match IS NOT NULL)`, keep); err != nil {
 		return nil, err
 	}
 	rows, err := q.Query(ctx, `SELECT DISTINCT subject_id, period_key, flow_id FROM subject_links

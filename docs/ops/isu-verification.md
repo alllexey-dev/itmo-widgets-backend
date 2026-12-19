@@ -7,8 +7,11 @@ the sport catalog needs no ISU request ([below](#coaches)). Users see only
 `verified`; a review is never rejected because of ISU. Backend reads ISU pages
 with the technical account's `KEYCLOAK_IDENTITY` cookie, the row
 `ISU_KEYCLOAK_IDENTITY` of [service credentials](service-credentials.md). The
-ISU cache keeps only numbers (flow ids, ISU numbers of teachers and members);
-names, groups and photos are never read or stored.
+ISU cache keeps flow ids, teacher and member ISU numbers and, for
+[sheet matching](../contracts/subject-links.md#sheet-matching), the member's
+full name and a surname-plus-initial key. It keeps no groups or photos.
+Names come only from ISU, never from spreadsheet data, and expire with
+the member list.
 
 ## Session
 
@@ -36,7 +39,7 @@ names, groups and photos are never read or stored.
 
 | Request | Page | Read |
 |---|---|---|
-| `members/<flow>` | `f?p=2143:GR:<session>::NO::GR_TYPE,GR_DATE,ID_POTOK,ID_DISTP:potok,<dd.MM.yyyy>,<flow>,` with today's date | ISU numbers from the cells `ЧЛВК_ИД` of the table `Список потока`; `span.nodatafound` means no members |
+| `members/<flow>` | `f?p=2143:GR:<session>::NO::GR_TYPE,GR_DATE,ID_POTOK,ID_DISTP:potok,<dd.MM.yyyy>,<flow>,` with today's date | ISU numbers from `ЧЛВК_ИД` in `Список потока`, names from `ФИО` in the same row when present; `span.nodatafound` means no members |
 | `teachers/<flow>` | `f?p=2143:15:<session>::NO::SCH,SCH_POTOK_ID,SCH_TYPE,SCH_WEEK,SCH_ID,SCH_FOUND:1,<flow>,5,2,,TRUE` | ISU numbers from the `PID:<isu>` links of the flow schedule |
 
 A page without the expected table, a non-numeric cell or a body over 5 MiB is a
@@ -87,7 +90,9 @@ request. Reviews verified through a flow have `verified_basis = 'ISU_FLOW'`.
 
 With link premoderation on, a new pending `FLOW` revision of a
 [subject link](../contracts/subject-links.md) is due for the ISU check at once
-(`subject_link_revisions.isu_check_due_at`). The check reads the members of the
+(`subject_link_revisions.isu_check_due_at`), except that a sheet subject to
+matching needs a positive verdict for that exact flow before it is queued.
+`NONE` and `UNKNOWN` stay with a moderator. The check reads the members of the
 revision's flow F on today's date (cached 1 day, shared with reviews). When the
 author R is among them and F has at most 50 members (`ISU.FlowLinkMaxMembers`,
 a fixed value in `internal/platform/config`), the revision is approved: its open `SUBMISSION` case is resolved with
@@ -111,6 +116,12 @@ answers from the fetched list; a failed or slower fetch answers no. A run
 fetches the queued flows after the reviews and link checks, each once; a failed
 request is dropped until the next read, and without a session the whole queue
 is dropped.
+
+`Readers.MatchMembers` shares this queue and waits up to five seconds
+**in total** across the requested flows, outside a transaction. It returns
+only lists not older than a day in which ISU lists the requesting author.
+Membership and names are read in one SQL statement; there is no stale
+fallback for matching. No independent roster crawl runs.
 
 ## Queue and runs
 

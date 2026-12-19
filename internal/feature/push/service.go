@@ -37,7 +37,7 @@ type Users interface {
 
 var errNoRecipient = errors.New("push: an FCM recipient must have a positive ISU")
 
-// Service is the push registrations of users and the pushes sent to them. It implements ports.PushSender,
+// Service is the push registrations of users and the pushes sent to them. It implements ports.PushSender, ports.CheckRequestSender,
 // ports.Deliverability, ports.InstallDevices, ports.DeviceLastLogin and ports.PushAdmin.
 type Service struct {
 	db       *db.DB
@@ -142,10 +142,30 @@ func (s *Service) SendTyped(ctx context.Context, userID uuid.UUID, typ string, p
 	return s.send(ctx, userID, wire.FcmTypedWrapper[any]{Type: typ, Payload: payload}, expiresAt, alert, nil)
 }
 
-// send delivers the envelope to every deliverable device of the user: iOS devices get the alert with the same data,
-// the others the data message. Each device's outcome is counted per type; a token FCM reports UNREGISTERED is
-// removed afterwards, each in its own transaction. It never runs in the caller's transaction: FCM is network I/O.
+// The existing senders always need an iOS alert, even when a caller supplies its own type.
+// Do not let an unvalidated payload impersonate a background check.
 func (s *Service) send(ctx context.Context, userID uuid.UUID, envelope wire.FcmTypedWrapper[any], expiresAt time.Time, alert wire.PushAlert, extra map[string]string) error {
+	if envelope.Type == wire.CheckRequestPayloadType {
+		return errors.New("push: check requests require SendCheckRequest")
+	}
+	return s.sendToUser(ctx, userID, envelope.Type, func(t target, isu int) (*messaging.Message, error) {
+		// Released clients expect absent keys, not nulls, inside data.
+		body, err := jsonx.MarshalOmitNull(envelope)
+		if err != nil {
+			return nil, err
+		}
+		if t.platform == client.AppPlatformIOS {
+			return s.messages.alert(t.token, string(body), isu, expiresAt, alert, extra)
+		}
+		return s.messages.data(t.token, string(body), isu, expiresAt, extra)
+	})
+}
+
+type buildMessage func(target, int) (*messaging.Message, error)
+
+// Both send paths use the same deliverability filter and recipient guard. Count each device
+// separately and remove UNREGISTERED tokens only if unchanged. FCM runs outside the caller's tx.
+func (s *Service) sendToUser(ctx context.Context, userID uuid.UUID, typ string, build buildMessage) error {
 	ctx = db.NoTx(ctx)
 	var targets []target
 	var isu int
@@ -161,24 +181,25 @@ func (s *Service) send(ctx context.Context, userID uuid.UUID, envelope wire.FcmT
 		return err
 	}
 	if len(targets) == 0 {
-		s.log.Warn("User has no registered devices to send notification to", "user", userID)
-		s.outcomes.Inc(ctx, envelope.Type, string(ports.PushOutcomeNoDevice))
+		if typ != wire.CheckRequestPayloadType {
+			s.log.Warn("User has no registered devices to send notification to", "user", userID)
+		}
+		s.outcomes.Inc(ctx, typ, string(ports.PushOutcomeNoDevice))
 		return nil
 	}
 
 	var gone []target
 	for _, t := range targets {
-		err := s.deliver(ctx, t, isu, envelope, expiresAt, alert, extra)
+		err := s.deliver(ctx, t, isu, build)
 		switch {
 		case err == nil:
-			s.outcomes.Inc(ctx, envelope.Type, string(ports.PushOutcomeSent))
+			s.outcomes.Inc(ctx, typ, string(ports.PushOutcomeSent))
 		case errors.Is(err, ErrUnregistered):
 			gone = append(gone, t)
-			s.outcomes.Inc(ctx, envelope.Type, string(ports.PushOutcomeTokenGone))
+			s.outcomes.Inc(ctx, typ, string(ports.PushOutcomeTokenGone))
 		default:
-			s.log.Warn("Failed to send notification to device", "device", t.deviceID, "cause", apierr.Describe(err),
-				"error", err)
-			s.outcomes.Inc(ctx, envelope.Type, string(ports.PushOutcomeFailed))
+			s.warnDelivery("Failed to send notification to device", typ, t.deviceID, err)
+			s.outcomes.Inc(ctx, typ, string(ports.PushOutcomeFailed))
 		}
 	}
 	for _, t := range gone {
@@ -187,28 +208,26 @@ func (s *Service) send(ctx context.Context, userID uuid.UUID, envelope wire.FcmT
 			return err
 		})
 		if err != nil {
-			s.log.Warn("Failed to remove invalid registration for device", "device", t.deviceID,
-				"cause", apierr.Describe(err), "error", err)
+			s.warnDelivery("Failed to remove invalid registration for device", typ, t.deviceID, err)
 		}
 	}
 	return nil
 }
 
-func (s *Service) deliver(ctx context.Context, t target, isu int, envelope wire.FcmTypedWrapper[any], expiresAt time.Time, alert wire.PushAlert, extra map[string]string) error {
+func (s *Service) warnDelivery(message, typ string, deviceID uuid.UUID, err error) {
+	// A provider error may echo a payload. A check must leave no per-device history or source names.
+	if typ == wire.CheckRequestPayloadType {
+		s.log.Warn(message, "cause", apierr.Describe(err))
+		return
+	}
+	s.log.Warn(message, "device", deviceID, "cause", apierr.Describe(err), "error", err)
+}
+
+func (s *Service) deliver(ctx context.Context, t target, isu int, build buildMessage) error {
 	if isu <= 0 {
 		return errNoRecipient
 	}
-	// Released clients expect absent keys, not nulls, inside `data`, while HTTP responses keep writing nulls.
-	body, err := jsonx.MarshalOmitNull(envelope)
-	if err != nil {
-		return err
-	}
-	var m *messaging.Message
-	if t.platform == client.AppPlatformIOS {
-		m, err = s.messages.alert(t.token, string(body), isu, expiresAt, alert, extra)
-	} else {
-		m, err = s.messages.data(t.token, string(body), isu, expiresAt, extra)
-	}
+	m, err := build(t, isu)
 	if err != nil {
 		return err
 	}
@@ -224,6 +243,16 @@ func (s *Service) HasDeliverableDevice(ctx context.Context, userID uuid.UUID) (b
 	var exists bool
 	err := s.db.InReadTx(ctx, func(ctx context.Context) (err error) {
 		exists, err = s.store.existsDeliverable(ctx, userID)
+		return err
+	})
+	return exists, err
+}
+
+// HasAlertingIOSDevice implements ports.Deliverability.
+func (s *Service) HasAlertingIOSDevice(ctx context.Context, userID uuid.UUID) (bool, error) {
+	var exists bool
+	err := s.db.InReadTx(ctx, func(ctx context.Context) (err error) {
+		exists, err = s.store.existsAlertingIOS(ctx, userID)
 		return err
 	})
 	return exists, err

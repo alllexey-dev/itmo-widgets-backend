@@ -100,17 +100,25 @@ func (s *service) reconcileForecasts(ctx context.Context, capacities map[int64]i
 	return nil
 }
 
+func availableLessons(limits map[int64]ports.MyItmoSportSignLimit) []int64 {
+	ids := make([]int64, 0, len(limits))
+	for id, limit := range limits {
+		if limit.Available > 0 {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
 // notifyAuto spends the free places of lessons on their bound auto entries in queue order.
 func (s *service) notifyAuto(ctx context.Context, limits map[int64]ports.MyItmoSportSignLimit) error {
-	for _, lessonID := range sortedKeys(limits) {
+	grouped, err := s.st.boundCandidates(ctx, availableLessons(limits))
+	if err != nil {
+		return err
+	}
+	for _, lessonID := range sortedKeys(grouped) {
 		remaining := limits[lessonID].Available
-		if remaining <= 0 {
-			continue
-		}
-		found, err := s.st.boundCandidates(ctx, lessonID)
-		if err != nil {
-			return err
-		}
+		found := grouped[lessonID]
 		ordered, err := orderQueue(ctx, s, found, candidateID)
 		if err != nil {
 			return err
@@ -141,16 +149,15 @@ func (s *service) notifyAuto(ctx context.Context, limits map[int64]ports.MyItmoS
 	return nil
 }
 
-// notifyFree gives each lesson with a free place one attempt per tick, to the first free entry that can take it.
+// notifyFree spends up to the available places on eligible free entries in FIFO order.
 func (s *service) notifyFree(ctx context.Context, limits map[int64]ports.MyItmoSportSignLimit) error {
-	for _, lessonID := range sortedKeys(limits) {
-		if limits[lessonID].Available <= 0 {
-			continue
-		}
-		found, err := s.st.freeCandidates(ctx, lessonID)
-		if err != nil {
-			return err
-		}
+	grouped, err := s.st.freeCandidates(ctx, availableLessons(limits))
+	if err != nil {
+		return err
+	}
+	for _, lessonID := range sortedKeys(grouped) {
+		remaining := limits[lessonID].Available
+		found := grouped[lessonID]
 		for _, c := range found {
 			if err := s.mayAct(ctx); err != nil {
 				return err
@@ -166,14 +173,17 @@ func (s *service) notifyFree(ctx context.Context, limits map[int64]ports.MyItmoS
 			if in == nil {
 				continue
 			}
+			// A committed reservation spends a place even if delivery fails.
+			remaining--
 			if err := s.deliver(ctx, in); err != nil {
 				if stopsPass(err) {
 					return err
 				}
 				s.warn("Failed to process free notification", err, "entry", c.EntryID, "lesson", lessonID)
 			}
-			// A committed reservation spends this tick's one opportunity even if sending fails.
-			break
+			if remaining == 0 {
+				break
+			}
 		}
 	}
 	return nil

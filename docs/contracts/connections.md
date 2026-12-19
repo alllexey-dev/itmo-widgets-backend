@@ -113,7 +113,7 @@ A grant is one thing the phone can hand a client. Ids are exact strings:
 
 | Grant | Made by | What the client gets |
 |---|---|---|
-| `widgets:<scope>` | Backend | the connection token works on that [scope](#scopes): `widgets:sport`, `widgets:friends:read`, `widgets:schedule:write`, `widgets:reviews:read`, `widgets:links:read`, `widgets:sport:queue`, `widgets:user` |
+| `widgets:<scope>` | Backend | the connection token works on that [scope](#scopes): `widgets:sport`, `widgets:friends:read`, `widgets:schedule:write`, `widgets:reviews:read`, `widgets:links:read`, `widgets:sport:queue`, `widgets:user` and the optional [watch grants](#watch-grants) |
 | `identity` | Backend | a JWT Backend signs with the user's ISU and name, once at the claim ([identity](#identity)); any kind of client |
 | `itmo:refresh:<oidcClient>` | phone | the refresh token of the client's own ITMO.ID session for that ITMO OIDC client, `<oidcClient>` 1-64 characters of `[a-z0-9-]`: `student-personal-cabinet` (MyITMO), `student-personal-cabinet-dev` (the test My ITMO), ... |
 | `itmo:sso` | phone | that session's `KEYCLOAK_IDENTITY`: every ITMO service; only for `self_hosted` clients |
@@ -142,12 +142,44 @@ into new fields or routes only. Requests send scope ids; answers carry them as
 | `links:read` | - | `GET /api/subjects/{subjectId}/links` |
 | `sport:queue` | - | `GET /api/sport/auto-sign/limits`, `POST /api/sport/{auto,free}-sign/entry/create`, `GET /api/sport/{auto,free}-sign/entry/my`, `POST /api/sport/{auto,free}-sign/entry/{id}/cancel` |
 | `user` | - | every route but the client routes of other types and the phone-only routes below; admin and moderation by role |
+| `watch:schedule`, `watch:marks`, `watch:bars`, `watch:qr` | - | `POST /api/client/signals` for the corresponding kind; only `watch:marks` allows `GET /api/client/sheets` ([watch list](#watch-list)) |
+
+### Watch grants
+
+Only the active, enabled, self-hosted `itmo-widgets-agent` may hold these grants.
+The registry is **not seeded** with them. Existing connections acquire nothing
+on registration, client upgrade or renewal. The synthetic protocol-2 preview is
+`openPairingWatch`.
+
+- Request explicit `widgets:watch:<source>` grants in a protocol-2 CONNECT.
+  A watch grant is always optional. The phone may preselect schedule, marks
+  and QR for a new connection. Neither protocol-1 defaults nor explicit
+  protocol-1 scopes can request any watch access.
+- The phone must send `?protocol=2&watch=1` on open and `?watch=1` on approve.
+  Without the capability a watch CONNECT returns 409 `update_required`, even
+  to earlier protocol-2 phones that automatically select optional grants.
+  The capability is not consent: approval must still name each chosen grant.
+- `GET /api/users/me/devices` and `PUT /api/users/me/connections/{id}/scopes`
+  without `?watch=1` hide watch scopes. Such PUTs preserve existing watch
+  grants and cannot add them (409). All edits preserve unknown stored scopes.
+  A watch-aware phone can widen only with the app bearer and current grants.
+  Agent claim and `GET /api/client/me` include eligible watch scopes.
+- Schedule, My ITMO grades and pass changes need the My ITMO refresh grant.
+  BARS requires separately selected `itmo:sso`; neither it nor BARS
+  may be required or on by default for the agent. Closing the ITMO session,
+  reporting it closed or replacing it without SSO revokes `watch:bars`.
+  Reporting `ok` again cannot restore the scope.
+- One grade permission (`watch:marks`) covers My ITMO grades and the inputs
+  to a connected sheet. The app syncs verified choices automatically when
+  an agent is connected. No separate switch or confirmation is needed.
+  Storage is not an agent grant: an older sport-only pairing cannot read
+  the settings. Revoke grade access to stop both checks by this agent.
 
 ### Scope texts
 
-Every answer that lists scopes carries their texts, so a new scope needs no
-client release and an older client shows every scope instead of dropping
-unknown ones:
+Every answer that lists scopes carries their texts. Watch scopes are only
+shown to clients that [negotiate support](#watch-grants) or to the agent
+itself:
 
 ```
 ScopeInfo {id: ConnectionScope, title: string, description: string}
@@ -161,15 +193,16 @@ The `identity` grant's title and description in a preview come from the same
 place: «Имя и номер ИСУ» / «Ваши ФИО и номер ИСУ, один раз при подключении».
 Texts follow the request's `Accept-Language`
 (`internal/feature/connections/texts.go`): `ru` has every text, `en`
-only those of `identity`; a missing language, any other one and any text `en`
+only those of `identity` and watch grants; a missing language, any other one and any text `en`
 lacks are answered in Russian. Clients use `id` only
 to send a choice back.
 
 Phone-only routes take the app's ITMO.ID bearer alone: `/api/users/me/pair/**`,
 `PUT /api/users/me/consent`, `PUT /api/users/me/id-token`, `/api/device/**`,
 `POST /api/users/me/connections/{id}/itmo-ended`,
-`POST /api/users/me/connections/{id}/itmo-closed`, `POST /api/sport/attempts/report`
-and widening scopes. Any other
+`/api/users/me/connections/{id}/itmo-delivery` and its subpaths,
+`POST /api/users/me/connections/{id}/itmo-closed`, `POST /api/sport/attempts/report`,
+`/api/sheets/connections` and its subpaths, and widening scopes. Any other
 connection request is 403 `access_denied` before a handler runs
 (`internal/feature/connections/policy.go`).
 
@@ -337,8 +370,9 @@ opens with `?protocol=2`.
 
 - `grants` on create: each id a grant of the entry, at most once (400
   otherwise). `required` null keeps the entry's; `true` makes an optional grant
-  required; it never drops a required one, and every required grant of the
-  entry missing from the list is added. Stored in registry order.
+  required (except [watch grants and agent SSO](#watch-grants)); it never
+  drops a required one. Every required grant of the entry missing from the
+  list is added. Stored in registry order.
 - `grants` on renew: only `itmo:*` ids and `identity` of the entry (400
   otherwise): the ITMO grants the client wants after the renewal, and
   `identity` to get it (again). Every required `itmo:*` grant of the entry is
@@ -443,11 +477,17 @@ Released apps log and drop the unknown type.
 
 ## Client routes
 
+The optional [session delivery pilot](session-delivery.md) has separate
+agent and phone routes. It is off by default.
+
 | Route | Clients | Body | Data |
 |---|---|---|---|
 | `GET /api/client/me` | any | - | `ClientMe {isu, name, pictureUrl, groups, roles, connection: ConnectionInfo}` |
 | `GET /api/client/events?after=&wait=&itmo=` | `agent` | - | `ClientEventsPage`, see [events](#events) |
+| `GET /api/client/sheets` | `itmo-widgets-agent` with `watch:marks` | - | `List<WatchedSheet>`, see [watch list](#watch-list) |
+| `POST /api/client/signals` | `itmo-widgets-agent` | `ClientSignalsRequest {kinds: CheckKind[]}` | `{}`, see [check signals](#check-signals) |
 | `PUT /api/client/status` | `agent`, `mcp` | `ClientStatusRequest {itmo: "ok"\|"closed"\|"none", version?}` | `{}` |
+| `POST /api/client/sport/attempts/rejected` | self-hosted `itmo-widgets-agent` with `sport` | `SportRejectedAttemptRequest {attempt, lessonId}` | `{}`; [agent refusals](sport-automation.md#agent-refusals) |
 | `POST /api/client/pair/renew` | any | `RenewChallengeRequest {keyCommitment, grants?, clientAssertion?}` | `CreatedChallenge` |
 | `DELETE /api/client/self` | any | - | `{}`; clears the `iw_client` cookie |
 
@@ -456,6 +496,68 @@ The app's bearer gets 403 `access_denied` on every client route. `DELETE
 revocation as in the app, so a second call is 401. It works with the client type
 off. `PUT /api/client/status` stores the ITMO session state at once (an MCP
 server reports `closed` on `invalid_grant Session not active`).
+
+### Watch list
+
+The sheet choice belongs to the account, not a particular agent. On startup
+and before checking sheets each agent reads `GET /api/client/sheets` without
+parameters. There is no change stream, write operation or acknowledgement
+for settings. No new status or timestamp on the devices page is needed.
+After a long offline interval the latest answer replaces all older plans.
+
+The caller must be the same active, claimed, self-hosted agent as for a
+sheet signal. Require the current registry and connection grant for
+grades, and the agent's own live My ITMO session. Missing access or a
+missing provider means 403, not an empty plan. Stop checking and discard remembered sheet fingerprints on
+revocation. A transient failure never means that a sheet was removed.
+
+Each `WatchedSheet` has only `sheetId` and `cells`. Each cell has the
+numeric `gid`, zero-based `column` and hexadecimal `headerHash`. The list
+contains deduplicated references of the chosen total only, not a separate
+official total, arithmetic constants, formulas, subjects, row identifiers,
+names or readings. The agent locates one unambiguous row by its own ISU and
+verifies headers before comparing. New cells establish a baseline. No
+notification is sent for a settings change alone. The server does not
+retain a per-agent copy and the answer carries `Cache-Control: private, no-store`.
+
+### Check signals
+
+`POST /api/client/signals` asks the owner's devices to recheck one or
+more sources. Send the agent's connection bearer and a JSON body such as
+`{"kinds":["marks","qr"]}`. Send **only** the source names, never a hash,
+score, URL, pass, credential or other content. Backend learns which kinds
+changed and when, not what changed. It writes no signal or event to the
+database. Ordinary connection accounting still applies.
+
+The route is gated: the [watch grants](#watch-grants) are not seeded.
+Existing connections acquire no new rights. The phone, web,
+MCP and even another registered agent cannot use it. It requires the
+enabled, active, self-hosted `itmo-widgets-agent` and a claimed, unrevoked
+connection. For **every** kind both the current registry and the connection
+must allow the grant (`widgets:watch:marks` in the registry, `watch:marks`
+on the connection, for example). ITMO grants must also be present on both
+sides and require a live, unexpired session in state `ok`.
+
+| Kinds | Scope per kind | Extra grant |
+|---|---|---|
+| `schedule`, `marks`, `qr` | `watch:schedule`, `watch:marks`, `watch:qr` | `itmo:refresh:student-personal-cabinet` |
+| `bars` | `watch:bars` | `itmo:sso` |
+| `sheets` | `watch:marks` | `itmo:refresh:student-personal-cabinet` |
+
+- One to five names, lowercase. Duplicates count towards the size limit
+  and are then removed in order. A bad body (400) or any missing permission
+  (403) rejects the whole batch before consuming signal limits or pushing.
+- In addition to the normal connection limit, only one request per
+  connection and kind in 60 seconds. A limited kind rejects the whole
+  batch (429) without spending another kind's allowance. For the same
+  owner and kind, a second agent within those 60 seconds gets success
+  but only new kinds are forwarded. Both windows are process-local and
+  reset on restart.
+- Success (200, `data: {}`) means accepted, not delivered. The
+  [background push](notifications.md#background-checks) is best effort,
+  even with no eligible devices. A failure before dispatch (500) releases
+  the reservations for a retry. A per-device FCM failure does not retry
+  a partially delivered batch. Phones keep their periodic checks.
 
 ## Devices
 
@@ -509,8 +611,8 @@ InstallInfo {instanceId, platform: "ANDROID"|"IOS", deviceName?, os?, version, f
 - «Забрать доступ к ИТМО»: the phone ends a live connection's ITMO session
   itself and reports `POST /api/users/me/connections/{id}/itmo-closed`; Backend
   sets `itmoStatus` to `closed`, empties `itmoGrants` and forgets the `sid` and
-  `expiresAt`. The connection and its scopes stay; a renewal brings ITMO grants
-  back. 404 for an unknown or another user's connection, 409 for a revoked one;
+  `expiresAt`. The connection and all scopes except `watch:bars` stay;
+  a renewal can bring ITMO grants back. 404 for an unknown or another user's connection, 409 for a revoked one;
   repeating it is a no-op.
 - Install sign-out drops the push registration of another install of the
   caller and sets its `signedOutAt` (400 for the calling install, 404 for an
@@ -579,8 +681,10 @@ executor gets each attempt:
   attempts go back to the phone. An MCP server holding `sport:queue` never
   takes attempts.
 
-The agent books through My ITMO and reports with
-`POST /api/sport/{auto,free}-sign/lesson/{lessonId}/{mark-satisfied,cancel}`.
+The agent reports a booking with
+`POST /api/sport/{auto,free}-sign/lesson/{lessonId}/mark-satisfied`. A
+[refusal](sport-automation.md#agent-refusals) names one agent attempt;
+older agents only cancel by lesson, which never sends a refusal notification.
 
 ### Agent booked push
 
@@ -591,6 +695,14 @@ notified entry, Backend pushes to the owner's devices after commit:
 |---|---|---|---|
 | `SPORT_AGENT_BOOKED_PAYLOAD` | `sportLessons: List<SportLessonDto>` (the lesson), `agentName: string` (the connection's name) | lesson end | `title-loc-key` `notification_sport_success`, `loc-key` `notification_sport_lesson` (section, start), collapse `sport-booked-<lessonId>`, thread `sport`, `active` |
 
+### Agent rejection push
+
+Only a committed cancellation from the dedicated refusal route sends
+`SPORT_AGENT_REJECTED_PAYLOAD` to the owner's devices. It contains the
+catalog lesson only, not a reason, agent name or attempt key. The iOS alert
+uses collapse `sport-rejected-<lessonId>`, thread `sport`, interruption
+`active` and the [existing sport failure texts](notifications.md).
+
 ## Settings
 
 Read by `internal/platform/config`; a setting without an environment variable
@@ -599,6 +711,7 @@ is a fixed value there.
 | Environment variable | Default | Meaning |
 |---|---|---|
 | `AGENT_ENABLED` | `true` | agents for every enrolled user; off answers agents 403 `permission_denied` and routes every attempt to devices |
+| `AGENT_DELIVERY_ENABLED` | `false` | [deferred session delivery](session-delivery.md) for a registered self-hosted agent |
 | `MCP_ENABLED` | `true` | MCP servers for every enrolled user |
 | - (liveness) | `3m` | an agent is live while it polled within this; more than a minute |
 | - (max per client) | `5` | live connections per user and registry entry without its own `maxPerUser` |
@@ -613,6 +726,37 @@ idempotent. Wake-ups and rate limits are in memory per instance, and a
 waiting poll also rechecks the user's sequence every 5 seconds, so an event
 appended by another instance arrives at most that much later; the registry
 cache reloads every minute, at once on the instance that wrote it.
+
+## Deferred session storage
+
+V47 stores one slot for the [session delivery pilot](session-delivery.md).
+It grants no new access. The self-hosted public `itmo-widgets-agent`
+must explicitly confirm keeping its latest protocol-2 ITMO pairing within two
+minutes of the claim. A QR claim by itself never enables delivery. The pairing
+marker stays on the connection after J8 removes the old challenge.
+
+- The phone names its connection, pairing, exact approval and current delivery
+  version (initially zero). Publishing increments the version, not the approval.
+  Repeating an identical pending offer does not extend its lifetime. Only one
+  sealed blob (48 to 16384 bytes) can wait, at most seven days and never past
+  the proposed session's expiry. The agent reads it without consuming it.
+- Only a matching agent acknowledgement moves the approval and switches
+  the active session and ITMO grants. The phone must have approved the grants;
+  they must still be allowed by the registry. A smaller grant set requires
+  closing the old session first. Changing Widgets scopes is not a delivery.
+- A cancellation, rejection, timeout, revocation, incompatible registry change, closing
+  the current session or starting a QR renewal removes the pending blob without
+  activating the proposed session. No pending delivery blocks disconnection.
+- The unused session (old after acknowledgement, proposed after cancellation)
+  remains reserved for phone-side logout until confirmed closed or expired.
+  The [client session filter](#the-client_session-rule) covers both session ids.
+  A new publish must wait for cleanup. A registered agent's QR renewal also
+  needs the current session closed before approval and resets the pairing marker.
+  The phone must identify the exact session it closed; a late report for an old
+  session cannot close the replacement. Legacy pairings need no such marker.
+- After cleanup the slot retains only the latest delivery id, version and phase
+  on the connection. Retries reference the delivery id and version. Removing
+  the account or connection erases the entire slot.
 
 ## Storage and privacy
 

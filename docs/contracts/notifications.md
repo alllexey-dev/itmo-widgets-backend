@@ -2,7 +2,8 @@
 
 Wire changes follow the [compatibility rule](compatibility.md).
 
-Backend sends FCM messages (data-only on Android, alerts on iOS) to every
+Backend sends FCM messages (data-only on Android, alerts or explicit
+background checks on iOS) to every
 registered device of a user. There is no durable outbox: delivery is best effort
 after commit, and a process crash between commit and send can lose one message.
 
@@ -30,13 +31,52 @@ Two string keys, three on a sport queue push:
 | `SPORT_AUTO_SIGN_LESSONS_PAYLOAD` | `sportLessons: List<SportLessonDto>` | an auto-queue attempt is reserved for a matched real lesson |
 | `FRIENDSHIP_EVENT_PAYLOAD` | `event`, `user`, `occurredAt` | a friend request was received or accepted |
 | `SPORT_AGENT_BOOKED_PAYLOAD` | `sportLessons: List<SportLessonDto>` (one), `agentName` | the user's self-hosted agent reported a booking ([connected clients](connections.md#agent-booked-push)) |
+| `SPORT_AGENT_REJECTED_PAYLOAD` | `sportLessons: List<SportLessonDto>` (one catalog lesson only) | the agent reported a [refused attempt](sport-automation.md#agent-refusals) and that entry was cancelled |
 | `DEVICE_CONNECTED_PAYLOAD` | `connectionId`, `client`, `name`, `connectedAt` | a new connection was claimed ([connected clients](connections.md#after-a-new-connection)) |
 | `MODERATION_NOTICE_PAYLOAD` | `ModerationNotice` | a moderation decision on the user's link or review became final ([moderation notices](#moderation-notices)) |
+| `CHECK_REQUEST_PAYLOAD` | `kinds: List<CheckKind>` | [Background checks](#background-checks), agent signals |
 
 `FriendshipEventPayload.event` is `REQUEST_RECEIVED` or `REQUEST_ACCEPTED`;
 `user` is the actor as `UserData` with capabilities computed for the recipient;
 `occurredAt` is the transition time. Core decodes it strictly and fails on
 unknown events.
+
+## Background checks
+
+`ports.CheckRequestSender.SendCheckRequest(ctx, userID, kinds)` is an
+internal delivery port for [agent signals](connections.md#check-signals).
+The route derives the owner from the authenticated connection, authorises
+every kind, enforces limits and coalesces repeated signals before calling
+outside a transaction. No credential, URL, hash, sheet contents,
+score, pass or change description goes into a check.
+
+The FCM data map has exactly two string values, for example:
+
+```json
+{
+  "recipient_isu": "100001",
+  "data": "{\"type\":\"CHECK_REQUEST_PAYLOAD\",\"payload\":{\"kinds\":[\"marks\",\"qr\"]}}"
+}
+```
+
+The sender accepts one to five entries: `schedule`, `marks`, `bars`,
+`sheets`, `qr`. A single unknown kind rejects the whole batch before
+delivery. Repeats are removed in first-occurrence order. The regular
+`SendTyped` and `SendData` ports reject this reserved type and keep
+requiring an alert. The push feature switch, device filter and
+[recipient guard](../decisions/0007-push-guard.md) are unchanged.
+Only aggregate outcomes by FCM type are counted; check failures do
+not log the provider response or the device id.
+
+A check expires five minutes after the batch starts. On Android a
+QR-only check has normal priority; every other batch, including a mixed
+one, has high priority. On iOS the entire APS dictionary is
+`{"content-available":1}`, with `apns-push-type: background`,
+`apns-priority: 5` and the same deadline in `apns-expiration`. No
+alert, sound, mutable content or collapse id. A check is only a hint:
+the recipient must check the current account and opt-in and re-read its
+own data. Periodic checks remain necessary when delivery is delayed or
+dropped.
 
 ## Transport
 
@@ -49,8 +89,8 @@ the Kotlin implementation's JDK transport is not needed.
 The push module (`internal/feature/push/messages.go`) builds the Firebase Admin SDK message for each device. Every
 Android message is data-only: no `notification` block at the top level or in
 `android`, because 2.0.1 would display it itself and 2.1/2.2 would not receive
-it in `onMessageReceived` in the background. Each Android message carries
-`android.priority = high` and a TTL until the moment it stops being actionable,
+it in `onMessageReceived` in the background. Each Android message except
+a QR-only check carries `android.priority = high`. Each has a TTL until the moment it stops being actionable,
 measured from the injected `Clock`, clamped to zero and to FCM's 28-day maximum:
 
 | Type | Expires at |
@@ -59,15 +99,17 @@ measured from the injected `Clock`, clamped to zero and to FCM's 28-day maximum:
 | `SPORT_FREE_SIGN_LESSONS_PAYLOAD` | the entry's eligibility deadline: one hour before start, or lesson end for force entries |
 | `FRIENDSHIP_EVENT_PAYLOAD` | 12 hours after `occurredAt` |
 | `SPORT_AGENT_BOOKED_PAYLOAD` | end of the booked lesson |
+| `SPORT_AGENT_REJECTED_PAYLOAD` | lesson end |
 | `DEVICE_CONNECTED_PAYLOAD` | 12 hours after `connectedAt` |
 | `MODERATION_NOTICE_PAYLOAD` | 3 days after the notice became due |
+| `CHECK_REQUEST_PAYLOAD` | 5 minutes after the batch starts |
 
 The deadlines are those of [sport automation](sport-automation.md) § Deadlines
 and cadence; a TTL of zero means FCM tries once and does not store the message.
 
 ## iOS delivery options
 
-An `IOS` device gets an alert instead: iOS throttles silent pushes and never
+Except for [background checks](#background-checks), an `IOS` device gets an alert instead: iOS throttles silent pushes and never
 delivers them after a force-quit, while an alert with `mutable-content` wakes the
 Notification Service Extension (NSE). The message has no `androidConfig` and no
 top-level `notification`; FCM passes `data`, `recipient_isu` and a sport push's
@@ -84,6 +126,12 @@ top-level `notification`; FCM passes `data`, `recipient_isu` and a sport push's
 | `aps.interruption-level` | `time-sensitive` for sport (`active` on a build without the entitlement), `active` for the rest |
 | `aps.alert` | `title-loc-key`, `loc-key` and `loc-args`, no title or body copy |
 
+Sport attempts are still sent as alerts on all iOS versions. As long as
+an alert can reach any iPhone on the account, [repeat attempts](sport-automation.md#retry-intervals)
+by push for the same entry are spaced at least five minutes apart. Changing
+this to a passive alert requires first verifying escalation by the extension
+on a device and releasing a compatible build.
+
 Each key is a frozen key of the app's string catalog
 (`scripts/strings-frozen-keys.txt` in ITMO.Widgets, `wire.PushLocKeys*` here), so iOS
 renders the Russian text from its own `Localizable`:
@@ -94,6 +142,7 @@ renders the Russian text from its own `Localizable`:
 | `FRIENDSHIP_EVENT_PAYLOAD`, `REQUEST_RECEIVED` | `notification_channel_friends` | `notification_friend_request` | actor's name, the ISU when blank |
 | `FRIENDSHIP_EVENT_PAYLOAD`, `REQUEST_ACCEPTED` | `notification_channel_friends` | `notification_friend_accepted` | the same |
 | `SPORT_AGENT_BOOKED_PAYLOAD` | `notification_sport_success` | `notification_sport_lesson` | section name, lesson start as `dd.MM HH:mm` in Europe/Moscow |
+| `SPORT_AGENT_REJECTED_PAYLOAD` | `notification_sport_failure` | `notification_sport_lesson` | section name, lesson start as `dd.MM HH:mm` in Europe/Moscow |
 | `DEVICE_CONNECTED_PAYLOAD`, an agent or MCP server | `notification_device_connected_title` | `notification_device_connected_agent` | the connection's name |
 | `DEVICE_CONNECTED_PAYLOAD`, the web | `notification_device_connected_title` | `notification_device_connected_web` | none |
 | `MODERATION_NOTICE_PAYLOAD`, a link | `notification_moderation_link_<outcome>` | `notification_moderation_link_body`, `_body_note` for a rejection with a note | the link's title (its host when blank), the subject, the note |
@@ -119,7 +168,10 @@ the built `Message`.
   still current before sending; see [sport automation](sport-automation.md).
   When the owner's [self-hosted agent](connections.md#who-books-a-sport-place) was live
   for `sport` at the reservation, the attempt goes to its event log instead and
-  the devices get no sport push. The push carries the attempt's key in `attempt`.
+  the devices get no attempt push. Only a device attempt carries the top-level
+  `attempt` key. The agent result pushes never instruct the receiving device
+  to book. Android 2.3.x ignores the new refusal type; iOS 2.3.x can show
+  the localised alert but does not map that type to the sport channel.
 - Friendships go only to the recipient's devices, even with an agent live
   for `friends:read`. The social module returns notices; the users module's profile
   action hands them, after the commit, to a goroutine of their own (never the

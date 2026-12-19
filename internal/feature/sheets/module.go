@@ -1,7 +1,8 @@
 // Package sheets is the sheets module. It ports the Kotlin package feature/sheets: the AI rule of the open Google sheet
 // behind a shared link, made by the host's sheet-analyzer on a unix socket (ADR 0038, docs/ops/sheet-rules.md).
 //
-// Its switch is SHEET_RULES_ENABLED, which predates FEATURE_<NAME>_ENABLED and keeps its Kotlin meaning: when it is off
+// Private sheet connection sync is independent of AI analysis and always available.
+// The analysis switch is SHEET_RULES_ENABLED, which predates FEATURE_<NAME>_ENABLED and keeps its Kotlin meaning: when it is off
 // the routes stay, a request refuses with 409 and the job does nothing. The app registers the module whatever
 // FEATURE_SHEETS_ENABLED says. An enabled module with an invalid configuration (no absolute socket path, no budget)
 // does not stop the start: it logs why and behaves as off.
@@ -40,6 +41,10 @@ type Deps struct {
 	Trigger func(name string) (bool, error)
 	// Links tells which links show a sheet to whom.
 	Links ports.SharedLinks
+	// Locker serializes private connection edits with each other and account deletion.
+	Locker ownerLocker
+	// Without connections there is no eligible account for private sync.
+	Agents ports.SheetAgentPresence
 	// Analyzer replaces the unix socket client (tests); nil is the socket at Config.SocketPath.
 	Analyzer Analyzer
 }
@@ -102,7 +107,7 @@ func New(deps Deps) *Module {
 	if links == nil {
 		links = noLinks{}
 	}
-	s := &service{st: st, links: links, clock: deps.Clock, enabled: enabled, staleAfter: c.StaleAfter}
+	s := &service{st: st, locker: deps.Locker, agents: deps.Agents, links: links, clock: deps.Clock, enabled: enabled, staleAfter: c.StaleAfter}
 	if enabled {
 		s.limiter = ratelimit.NewWindow(c.UserRequestsPerHour, time.Hour, deps.Clock)
 		if deps.Trigger != nil {
@@ -127,8 +132,11 @@ func (m *Module) Switch() string { return "SHEET_RULES_ENABLED" }
 // Idle says why the module does no work (module.Idler): its switch is off or its settings are unusable here.
 func (m *Module) Idle() string { return m.idle }
 
-// Routes registers the sheet rule of a link.
-func (m *Module) Routes(r *httpx.Router) { routes(r, m.s) }
+// Routes registers the rule of a link and private sheet sync.
+func (m *Module) Routes(r *httpx.Router) {
+	routes(r, m.s)
+	connectionRoutes(r, m.s)
+}
 
 // Jobs is the analysis tick (Kotlin SheetRuleJob.tick: fixed delay and initial delay of a minute).
 func (m *Module) Jobs() []sched.Job {
