@@ -83,7 +83,8 @@
   takes `SportAttemptReportRequest {attempt, lessonId, outcome, reason?,
   receivedAt, startedAt?, finishedAt}`, one report per attempt and install
   (`X-Client` `install`), stored as sent; unknown and foreign attempts are 404.
-  Diagnostics only: a report never changes queue state. The executor of an
+  Reports also inform [retry timing](docs/contracts/sport-automation.md#retry-intervals).
+  The executor of an
   attempt is now decided once at the reservation, and delivery follows it. New
   daily counters `sport_attempt`, `sport_attempt_report` and
   `sport_attempt_reported`. Attempts and reports are deleted 30 days after the
