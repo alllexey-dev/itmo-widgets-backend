@@ -400,6 +400,42 @@ func compute(n string) string {
 	return strings.Replace(sampleConnection, direct, `{"kind":"computed","blanks":"PRESERVE","node":`+n+`}`, 1)
 }
 
+func TestSheetSyncColumnsMatchThePhoneAcrossBothTotals(t *testing.T) {
+	differentHeader := strings.Replace(connectionCell, fp1, fp2, 1)
+	otherColumn := strings.Replace(connectionCell, `"column":3`, `"column":4`, 1)
+	byKey := strings.Replace(connectionCell, `"column":3`, `"column":1`, 1)
+	sum := func(cell string) string {
+		return compute(`{"op":"sum","args":[` + connectionCell + "," + cell + `]}`)
+	}
+	withOfficial := func(cell string) string {
+		return `{"official":` + strings.Replace(direct, connectionCell, cell, 1) + "," + sampleConnection[1:]
+	}
+	for _, tc := range []struct {
+		name string
+		body string
+		code int
+	}{
+		{"owner column", strings.Replace(sampleConnection, connectionCell, byKey, 1), 400},
+		{"owner column in official", withOfficial(byKey), 400},
+		{"different headers for one column", sum(differentHeader), 400},
+		{"same header for different columns", sum(otherColumn), 400},
+		{"official disagrees about header", withOfficial(differentHeader), 400},
+		{"official disagrees about column", withOfficial(otherColumn), 400},
+		{"same input twice", sum(connectionCell), 200},
+		{"totals share a cell", withOfficial(connectionCell), 200},
+		{"key index on another tab", sum(strings.Replace(byKey, `"gid":0`, `"gid":2`, 1)), 200},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newSyncWorld(t)
+			g := w.startWithAgent()
+			w.api("PUT", entryPath, put(tc.body), tc.code, match(g, 0))
+			if tc.code == 400 && w.get().Revision != 0 {
+				t.Fatal("invalid formula spent the account revision")
+			}
+		})
+	}
+}
+
 func TestSheetSyncFormulaShapesAndBounds(t *testing.T) {
 	w := newSyncWorld(t)
 	g := w.startWithAgent()

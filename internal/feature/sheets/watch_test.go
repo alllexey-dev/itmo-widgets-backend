@@ -34,7 +34,7 @@ func TestWatchSheetsOnlyIncludesUniqueInputsOfTheChosenTotal(t *testing.T) {
 	}
 	g := *w.get().Generation
 	second := strings.Replace(connectionCell, `"gid":0`, `"gid":42`, 1)
-	official := strings.Replace(direct, `"column":3`, `"column":5`, 1)
+	official := strings.NewReplacer(`"column":3`, `"column":5`, fp1, fp2).Replace(direct)
 	formula := `{"kind":"computed","blanks":"PRESERVE","node":{"op":"sum","args":[` +
 		second + `,{"op":"number","value":2},` + connectionCell + "," + second + `]}}`
 	cfg := strings.Replace(sampleConnection, direct, formula+`,"official":`+official, 1)

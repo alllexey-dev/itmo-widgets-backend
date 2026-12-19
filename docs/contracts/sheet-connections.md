@@ -100,6 +100,10 @@ No route accepts query parameters. Every HTTP 200 returns the full
 
 Optional fields and unused fields of a node may be null. Other keys, duplicate
 keys, extra values, type coercions and arbitrary text fields are rejected.
+Both formulas share one column mapping per tab. They may reuse a cell, but
+not give one column two header hashes or assign the same hash to different
+columns on that tab. Neither formula may read `keyColumn` on `tabGid`.
+
 Maximum depth 12 (root 1), 256 nodes and 50 distinct tab IDs including
 `tabGid` across both trees. PUT bodies are at most 64 KiB. Per owner,
 128 active keys and 1 MiB for the complete settings object as rendered by

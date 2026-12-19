@@ -75,8 +75,13 @@ func connectionJSON(n *node) (json.RawMessage, bool) {
 			return nil, false
 		}
 	}
-	b := formulaBudget{tabs: make(map[int64]bool)}
-	if !b.tab(n.get("tabGid")) || !b.formula(n.get("formula")) {
+	if !inRange(n.get("tabGid"), maxConnectionGID) {
+		return nil, false
+	}
+	main, _ := n.get("tabGid").int64Value()
+	key, _ := n.get("keyColumn").int64Value()
+	b := formulaBudget{mainTab: main, keyColumn: key, tabs: map[int64]tabColumns{main: {}}}
+	if !b.formula(n.get("formula")) {
 		return nil, false
 	}
 	if official := n.get("official"); official != nil && !official.isNull() && !b.formula(official) {
@@ -88,17 +93,45 @@ func connectionJSON(n *node) (json.RawMessage, bool) {
 }
 
 type formulaBudget struct {
-	tabs         map[int64]bool
-	nodes, cells int
+	mainTab, keyColumn int64
+	tabs               map[int64]tabColumns
+	nodes, cells       int
 }
 
-func (b *formulaBudget) tab(n *node) bool {
-	if !inRange(n, maxConnectionGID) {
+type tabColumns struct {
+	byColumn map[int64]string
+	headers  map[string]bool
+}
+
+// Both formulas must be restorable with the same unambiguous header mapping.
+// The ISU column identifies the student and can never be an input to a score.
+func (b *formulaBudget) cell(n *node) bool {
+	hash := n.get("headerHash")
+	if !hash.isString() || !headerHash.MatchString(hash.str) ||
+		!inRange(n.get("gid"), maxConnectionGID) || !inRange(n.get("column"), maxConnectionColumn) {
 		return false
 	}
-	gid, _ := n.int64Value()
-	b.tabs[gid] = true
-	return len(b.tabs) <= maxConnectionTabs
+	gid, _ := n.get("gid").int64Value()
+	col, _ := n.get("column").int64Value()
+	if gid == b.mainTab && col == b.keyColumn {
+		return false
+	}
+	tab, found := b.tabs[gid]
+	if !found && len(b.tabs) >= maxConnectionTabs {
+		return false
+	}
+	if old, ok := tab.byColumn[col]; ok {
+		return old == hash.str
+	}
+	if tab.headers[hash.str] {
+		return false
+	}
+	if tab.byColumn == nil {
+		tab = tabColumns{byColumn: make(map[int64]string), headers: make(map[string]bool)}
+		b.tabs[gid] = tab
+	}
+	tab.byColumn[col], tab.headers[hash.str] = hash.str, true
+	return true
 }
 
 func (b *formulaBudget) formula(f *node) bool {
@@ -158,9 +191,7 @@ func (b *formulaBudget) visit(n *node, depth int) bool {
 	switch op {
 	case "cell":
 		b.cells++
-		hash := n.get("headerHash")
-		return hash.isString() && headerHash.MatchString(hash.str) &&
-			b.tab(n.get("gid")) && inRange(n.get("column"), maxConnectionColumn)
+		return b.cell(n)
 	case "number":
 		v := n.get("value")
 		if v == nil || v.kind != kindNumber || len(v.num) > 32 {
