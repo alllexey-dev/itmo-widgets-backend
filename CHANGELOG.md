@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Recheck a parked agent poll from the last page it actually read, so an
+  event committed on another instance cannot be delayed until the poll deadline.
+
 - New accounts share the day and month of birth with accepted friends by
   default, on every client version. Existing accounts keep their choice,
   including no choice (hidden). No schema change or backfill (ITMO.Widgets#736).

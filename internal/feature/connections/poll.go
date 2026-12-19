@@ -77,7 +77,7 @@ func (p *poller) poll(ctx context.Context, agent *auth.Connection, after int64, 
 	if err != nil {
 		return eventsSlice{}, err
 	}
-	if len(again.events) > 0 {
+	if len(again.events) > 0 || again.gap {
 		return again, nil
 	}
 
@@ -93,10 +93,9 @@ func (p *poller) poll(ctx context.Context, agent *auth.Connection, after int64, 
 	if p.interrupts != nil {
 		interrupted = p.interrupts()
 	}
-	seen, err := p.lastSeq(ctx, agent)
-	if err != nil {
-		return eventsSlice{}, err
-	}
+	// Only the sequence covered by the page is known to have been read. Sampling
+	// it again here can skip a remote commit that sent no wake to this process.
+	seen := again.nextCursor
 	for {
 		select {
 		case superseded := <-w.done:
@@ -116,11 +115,11 @@ func (p *poller) poll(ctx context.Context, agent *auth.Connection, after int64, 
 				return eventsSlice{}, err
 			}
 			if last != seen {
-				seen = last
 				next, err := p.events.slice(ctx, agent.UserID, after, types)
-				if err != nil || len(next.events) > 0 {
+				if err != nil || len(next.events) > 0 || next.gap {
 					return next, err
 				}
+				seen = next.nextCursor
 			}
 		}
 	}
