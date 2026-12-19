@@ -30,6 +30,13 @@
   `lease_holder` and `lease_expires_at` columns of the three job state tables
   for the Go rewrite ([database](docs/ops/database.md#tables)). Expand-only:
   no behavior change for the Kotlin image, which ignores them.
+- V47 adds [session delivery](docs/contracts/session-delivery.md) for an
+  explicitly registered agent (ITMO.Widgets#789). The pilot switch
+  `AGENT_DELIVERY_ENABLED` defaults to false. No new grants. Contract change:
+  `openapi`, `registerDelivery`, `agentDelivery`, `decideDelivery`, `ownerDelivery`,
+  `publishDelivery`, `cancelDelivery`, `closeDeliverySession`, `DeliveryOffer`,
+  `RegisterDeliveryRequest`, `DeliveryDecisionRequest`, `CancelDeliveryRequest`
+  and `DeliveryClosedRequest`.
 - Subject links: `POST /api/links/match` previews a public spreadsheet
   against the author's verified flows. Moderators see the counts on
   shared revisions; a poor or unknown fit is left for manual review.

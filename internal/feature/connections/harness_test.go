@@ -343,6 +343,17 @@ func (f *fakeInstalls) Installs(context.Context, uuid.UUID) ([]ports.ClientInsta
 	return append([]ports.ClientInstall(nil), f.installs...), nil
 }
 
+func (f *fakeInstalls) HasInstallSession(_ context.Context, sid string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, install := range f.installs {
+		if install.ItmoSid != nil && *install.ItmoSid == sid {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func (f *fakeInstalls) MarkPushSignedOut(_ context.Context, _ uuid.UUID, install uuid.UUID) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()

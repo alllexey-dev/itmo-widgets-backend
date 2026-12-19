@@ -149,6 +149,11 @@ func (s *Service) RecordItmoSession(ctx context.Context, userID uuid.UUID, h *cl
 	return err
 }
 
+// HasInstallSession reports only whether the id is already in use by an app install.
+func (s *Service) HasInstallSession(ctx context.Context, sid string) (bool, error) {
+	return s.store.hasInstallSession(ctx, sid)
+}
+
 // MarkPushSignedOut records that another device dropped the push registration of the user's app install.
 func (s *Service) MarkPushSignedOut(ctx context.Context, userID, instanceID uuid.UUID) error {
 	_, err := s.store.markPushSignedOut(ctx, userID, instanceID, s.clock.Now())

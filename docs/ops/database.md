@@ -87,6 +87,7 @@ is. Names since `V34__table_names.sql`:
 | Reviews project and AI | `external_teacher_reviews`, `external_teacher_review_votes`, `external_review_sync_state`, `teacher_summaries`, `teacher_summary_state` | a copied review and its votes, the sync state, an AI summary and the state of its job |
 | ISU cache | `isu_flows`, `isu_flow_members`, `isu_flow_teachers` | a schedule flow as ISU lists it (`potok_id` is the flow id) |
 | Moderation | `moderation_cases`, `moderation_decisions`, `moderation_decision_reverts`, `moderation_reports`, `moderation_settings`, `user_restrictions` | a case, a decision and its undo, a report, a policy value, a restriction |
+| Agent sign-in | `connection_session_deliveries` | one sealed offer or the receipt and session awaiting closure per participating connection |
 | Push and clients | `push_devices`, `client_installs`, `connections`, `connection_users`, `connection_events`, `connection_pair_challenges`, `connection_clients`, `connection_client_grants`, `connection_client_keys`, `connection_client_assertions` | a push registration, an install the `X-Client` header reports, a connected client, its user's event log (and the inert agent beta grant), a pairing, a registered client app, a grant it may request, a confidential client's public key and an assertion id it used |
 | Sheet rules | `sheet_rules`, `sheet_rule_state` | the AI rule of a Google sheet, the state of the analysis job |
 | Private sheet connections | `sheet_sync` | one owner's generation, revision and settings while an agent is connected |
@@ -221,6 +222,14 @@ through a reviewed override. Cleanup never touches lessons, queues, bookings,
 users, settings or quota history.
 
 ## Connections and events
+
+`V47__session_delivery.sql` adds nullable pairing markers and one
+[deferred session slot](../contracts/session-delivery.md) per participating
+agent. No backfill or new grant. J8 discards expired ciphertext and unused
+session ids past expiry. The previous image can run on the expanded schema
+while delivery is disabled. Never enable delivery with old readers: they
+do not recognize reserved sessions. On V47 use the V47
+[deletion script](account-deletion.sql) even after image rollback.
 
 `connections` keeps only the SHA-256 of each connection token and, for an agent
 or MCP server, the `sid` and end of its own ITMO.ID session.

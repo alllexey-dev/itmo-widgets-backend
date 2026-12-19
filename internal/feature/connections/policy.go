@@ -36,6 +36,9 @@ var routes = []route{
 	{method: "GET", path: whole("/api/client/me")},
 	{method: "DELETE", path: whole("/api/client/self"), selfRevoke: true},
 	{method: "POST", path: whole("/api/client/pair/renew")},
+	{method: "GET", path: whole(agentDeliveryPath), clients: []wire.ClientType{wire.ClientTypeAgent}},
+	{method: "POST", path: whole(agentDeliveryPath + "/register"), clients: []wire.ClientType{wire.ClientTypeAgent}},
+	{method: "POST", path: whole(agentDeliveryPath + "/decision"), clients: []wire.ClientType{wire.ClientTypeAgent}},
 	{method: "PUT", path: whole("/api/client/status"), clients: itmoClients},
 	{method: "GET", path: whole("/api/client/events"), clients: []wire.ClientType{wire.ClientTypeAgent}, events: true},
 	{method: "GET", path: whole("/api/app/.+")},
@@ -60,6 +63,7 @@ var phoneOnly = []struct {
 	path   *regexp.Regexp
 }{
 	{"", whole("/api/users/me/pair/.*")},
+	{"", whole("/api/users/me/connections/" + anyPart + "/itmo-delivery(?:/.*)?")},
 	{"PUT", whole("/api/users/me/consent")},
 	{"PUT", whole("/api/users/me/id-token")},
 	{"", whole("/api/device/.*")},

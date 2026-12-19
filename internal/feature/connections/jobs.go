@@ -65,7 +65,8 @@ func (j *jobs) fenced(ctx context.Context, fn func(ctx context.Context) error) e
 }
 
 // expireChallenges (J8): pending codes past their lifetime free their code, bundles past the claim grace go, rows
-// older than a day are removed, and used assertion ids past their life with them.
+// older than a day are removed, and used assertion ids past their life with them. Expired delivery blobs and
+// unused delivery sessions past their lifetime go in the same fenced transaction.
 func (j *jobs) expireChallenges(ctx context.Context) error {
 	return j.fenced(ctx, func(ctx context.Context) error {
 		now := j.clock.Now()
@@ -82,6 +83,9 @@ func (j *jobs) expireChallenges(ctx context.Context) error {
 			return err
 		}
 		if err := j.store.deleteChallengesCreatedBefore(ctx, now.Add(-pairingRetention)); err != nil {
+			return err
+		}
+		if err := j.store.expireDeliveries(ctx, now); err != nil {
 			return err
 		}
 		return j.store.deleteAssertionsExpiredBefore(ctx, now)

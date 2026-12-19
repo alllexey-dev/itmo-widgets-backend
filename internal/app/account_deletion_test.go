@@ -150,6 +150,10 @@ func (w *deletionWorld) profile() {
 				itmo_expires_at)
 			VALUES ($1, $2, 'AGENT', 'Synthetic agent', 'sport', $3, $4, $4, 'synthetic-sid', $5)`,
 			connection, user, hash, ts, worldNow.Add(24*time.Hour))
+		w.exec(`INSERT INTO connection_session_deliveries (connection_id, delivery_id, version, phase, sid, sid_expires_at,
+				pairing_id, expected_approved_at, itmo_grants, published_at, expires_at, sealed_blob)
+			VALUES ($1, $2, 1, 'PENDING', 'synthetic-new', $3, $4, $5, ARRAY['itmo:refresh:student-personal-cabinet'],
+				$5, $3, decode(repeat('00', 48), 'hex'))`, connection, uuid.New(), worldNow.Add(time.Hour), uuid.New(), ts)
 		code := "SYN23456"
 		if user == w.deleted {
 			code = "SYN12345"
@@ -588,7 +592,7 @@ var deleters = []struct {
 	{"service", func(f *deletionFixture, isu int) error { return f.service.DeleteAccount(f.ctx, isu) }},
 }
 
-// Foreign keys to users as of V46; a new one needs a matching step in docs/ops/account-deletion.sql and in the
+// Foreign keys to users as of V47; a new one needs a matching step in docs/ops/account-deletion.sql and in the
 // account deletion of the feature that owns the table.
 var handledReferences = []string{
 	"user_settings.user_id", "user_study_groups.user_id", "push_devices.user_id", "sport_slot_subscriptions.user_id",
@@ -672,6 +676,11 @@ func TestAccountDeletionRemovesTheAccount(t *testing.T) {
 				if n := f.int(q, f.deleted); n != 0 {
 					t.Errorf("%s: %d", q, n)
 				}
+			}
+			if f.int(`SELECT count(*) FROM connection_session_deliveries`) != 1 ||
+				f.int(`SELECT count(*) FROM connection_session_deliveries d JOIN connections c
+					ON c.id = d.connection_id WHERE c.user_id = $1 AND d.sealed_blob IS NOT NULL`, f.other) != 1 {
+				t.Error("account deletion did not preserve exactly the other owner's pending delivery")
 			}
 			if n := f.int(`SELECT count(*) FROM schedule_lessons WHERE user_isu = $1`, delISU); n != 0 {
 				t.Errorf("lessons: %d", n)
