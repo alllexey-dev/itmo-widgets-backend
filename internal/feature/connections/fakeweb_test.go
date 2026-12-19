@@ -137,6 +137,10 @@ func (f *fakeBackend) signOutInstall(_ context.Context, userID, id uuid.UUID, in
 	return f.record("signOutInstall", userID, id, install)
 }
 
+func (f *fakeBackend) signal(_ context.Context, agent *auth.Connection, kinds []wire.CheckKind) error {
+	return f.record("signal", agent.ConnectionID, kinds)
+}
+
 func (f *fakeBackend) poll(_ context.Context, agent *auth.Connection, after int64, wait int, itmo string) (eventsSlice, error) {
 	return f.slice, f.record("poll", agent.ConnectionID, after, wait, itmo)
 }

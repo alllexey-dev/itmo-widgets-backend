@@ -31,6 +31,7 @@ type backend interface {
 	itmoClosed(ctx context.Context, userID, id uuid.UUID) error
 	reportStatus(ctx context.Context, id uuid.UUID, itmo wire.ItmoStatus, version *string) error
 	signOutInstall(ctx context.Context, userID, instanceID uuid.UUID, currentInstall *uuid.UUID) error
+	signal(ctx context.Context, agent *auth.Connection, kinds []wire.CheckKind) error
 	poll(ctx context.Context, agent *auth.Connection, after int64, waitSeconds int, itmo string) (eventsSlice, error)
 	isuOf(ctx context.Context, userID uuid.UUID) (int, error)
 	connected(ctx context.Context, userID, connectionID uuid.UUID, client wire.ClientType, name string)
@@ -61,6 +62,7 @@ func (h *handlers) routes(r *httpx.Router) {
 	r.Handle("POST /api/client/pair/renew", h.renew)
 	r.Handle("PUT /api/client/status", h.status)
 	r.Handle("GET /api/client/events", h.events)
+	r.Handle("POST /api/client/signals", h.signal)
 }
 
 // phoneUser is the app's ITMO.ID bearer only: no connection, the web included, approves or reconciles for the phone.
@@ -326,6 +328,21 @@ func (h *handlers) status(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	if err := h.b.reportStatus(r.Context(), c.ConnectionID, body.Itmo, body.Version); err != nil {
+		return err
+	}
+	return httpx.OK(w, httpx.Unit)
+}
+
+func (h *handlers) signal(w http.ResponseWriter, r *http.Request) error {
+	agent, err := auth.RequireConnection(r.Context())
+	if err != nil {
+		return err
+	}
+	var body wire.ClientSignalsRequest
+	if err := httpx.ReadJSON(r, &body); err != nil {
+		return err
+	}
+	if err := h.b.signal(r.Context(), agent, body.Kinds); err != nil {
 		return err
 	}
 	return httpx.OK(w, httpx.Unit)

@@ -30,6 +30,7 @@ func wireConnections(a *App) module.Module {
 		Lease:          a.lease,
 		Interrupts:     a.interrupts.current,
 		Push:           provided[ports.PushSender](a),
+		Checks:         provided[ports.CheckRequestSender](a),
 		Devices:        provided[ports.InstallDevices](a),
 		Installs:       provided[ports.ClientInstalls](a),
 		Users:          provided[ports.UserReader](a),

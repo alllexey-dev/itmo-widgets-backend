@@ -618,3 +618,28 @@ func (s *store) deleteAssertionsExpiredBefore(ctx context.Context, cutoff time.T
 	_, err := s.q(ctx).Exec(ctx, `DELETE FROM connection_client_assertions WHERE expires_at < $1`, cutoff)
 	return err
 }
+
+// canSignal checks all grants in one statement against the live connection AND its current
+// registry entry. Never trust a cached registry or a client-supplied owner or scope list.
+// The watch scopes remain unavailable to pairing until the registry and phone support them.
+func (s *store) canSignal(ctx context.Context, id, owner uuid.UUID, approvedAt time.Time, scopes, itmo []string, now time.Time) (bool, error) {
+	agentID, _ := legacyClientID(wire.ClientTypeAgent)
+	grants := make([]string, 0, len(scopes)+len(itmo))
+	for _, scope := range scopes {
+		grants = append(grants, widgetsPrefix+scope)
+	}
+	grants = append(grants, itmo...)
+	var allowed bool
+	err := s.q(ctx).QueryRow(ctx, `SELECT EXISTS (
+		SELECT 1 FROM connections c JOIN connection_clients a ON a.id = c.client_id
+		WHERE c.id=$1 AND c.user_id=$2 AND c.approved_at=$3 AND c.client='AGENT'
+		  AND c.revoked_at IS NULL AND c.token_hash IS NOT NULL
+		  AND a.id=$4 AND a.kind='agent' AND a.status='active' AND a.deployment='self_hosted'
+		  AND string_to_array(c.scopes, ',') @> $5::text[]
+		  AND (cardinality($6::text[]) = 0 OR (
+			c.itmo_grants @> $6::text[] AND c.itmo_status='OK'
+			AND c.itmo_sid IS NOT NULL AND c.itmo_ended_at IS NULL AND c.itmo_expires_at > $7))
+		  AND ARRAY(SELECT grant_id FROM connection_client_grants WHERE client_id=a.id) @> $8::text[]
+	)`, id, owner, approvedAt, agentID, scopes, nonNil(itmo), now, grants).Scan(&allowed)
+	return allowed, err
+}

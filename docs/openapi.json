@@ -1693,6 +1693,36 @@
         ]
       }
     },
+    "/api/client/signals": {
+      "post": {
+        "operationId": "client_signals",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClientSignalsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseUnit"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "connections"
+        ]
+      }
+    },
     "/api/client/status": {
       "put": {
         "operationId": "client_status",
@@ -9879,6 +9909,29 @@
         "required": [
           "connection",
           "isu"
+        ]
+      },
+      "ClientSignalsRequest": {
+        "type": "object",
+        "properties": {
+          "kinds": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 5,
+            "items": {
+              "type": "string",
+              "enum": [
+                "schedule",
+                "marks",
+                "bars",
+                "sheets",
+                "qr"
+              ]
+            }
+          }
+        },
+        "required": [
+          "kinds"
         ]
       },
       "ClientStatusRequest": {

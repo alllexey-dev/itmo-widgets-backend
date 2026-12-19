@@ -364,3 +364,8 @@ type DeviceConnectedPayload struct {
 }
 
 func (DeviceConnectedPayload) FcmType() string { return DeviceConnectedPayloadType }
+
+// ClientSignalsRequest is the agent's batch of source names. The connection supplies the owner.
+type ClientSignalsRequest struct {
+	Kinds []CheckKind `json:"kinds" jsonx:"required"`
+}

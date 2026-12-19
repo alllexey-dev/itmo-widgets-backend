@@ -86,6 +86,11 @@
   Contract change: `openapi`, `reportSportAttempt`,
   `SportAttemptReportRequest`, `SPORT_AUTO_SIGN_LESSONS_PAYLOAD`,
   `SPORT_FREE_SIGN_LESSONS_PAYLOAD`.
+- [Agent signals](docs/contracts/connections.md#check-signals):
+  `POST /api/client/signals` accepts source names only and requests a
+  [background check](docs/contracts/notifications.md#background-checks)
+  on the owner's Android and iOS devices. No registry change: the required
+  watch grants are not offered yet. Existing connections gain no rights.
 - Self-hosted agents are open to every enrolled user: pairing and every agent
   request check only `itmowidgets.connections.agent-enabled`, no longer the
   per-user grant of the closed beta. The scopes, the per-entry connection cap,

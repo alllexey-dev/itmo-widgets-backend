@@ -1,5 +1,21 @@
 [
   {
+    "id": "CHECK_REQUEST_PAYLOAD",
+    "kind": "fcm",
+    "method": null,
+    "path": null,
+    "file": "fcm/CHECK_REQUEST_PAYLOAD.json",
+    "minCore": "1.8.0"
+  },
+  {
+    "id": "ClientSignalsRequest",
+    "kind": "request",
+    "method": null,
+    "path": null,
+    "file": "requests/ClientSignalsRequest.json",
+    "minCore": "1.8.0"
+  },
+  {
     "id": "DEVICE_CONNECTED_PAYLOAD",
     "kind": "fcm",
     "method": null,
@@ -653,6 +669,14 @@
     "method": "GET",
     "path": "/api/client/me",
     "file": "http/client/clientMe.json",
+    "minCore": "1.8.0"
+  },
+  {
+    "id": "clientSignals",
+    "kind": "http",
+    "method": "POST",
+    "path": "/api/client/signals",
+    "file": "http/client/clientSignals.json",
     "minCore": "1.8.0"
   },
   {

@@ -447,6 +447,7 @@ Released apps log and drop the unknown type.
 |---|---|---|---|
 | `GET /api/client/me` | any | - | `ClientMe {isu, name, pictureUrl, groups, roles, connection: ConnectionInfo}` |
 | `GET /api/client/events?after=&wait=&itmo=` | `agent` | - | `ClientEventsPage`, see [events](#events) |
+| `POST /api/client/signals` | `itmo-widgets-agent` | `ClientSignalsRequest {kinds: CheckKind[]}` | `{}`, see [check signals](#check-signals) |
 | `PUT /api/client/status` | `agent`, `mcp` | `ClientStatusRequest {itmo: "ok"\|"closed"\|"none", version?}` | `{}` |
 | `POST /api/client/pair/renew` | any | `RenewChallengeRequest {keyCommitment, grants?, clientAssertion?}` | `CreatedChallenge` |
 | `DELETE /api/client/self` | any | - | `{}`; clears the `iw_client` cookie |
@@ -456,6 +457,45 @@ The app's bearer gets 403 `access_denied` on every client route. `DELETE
 revocation as in the app, so a second call is 401. It works with the client type
 off. `PUT /api/client/status` stores the ITMO session state at once (an MCP
 server reports `closed` on `invalid_grant Session not active`).
+
+### Check signals
+
+`POST /api/client/signals` asks the owner's devices to recheck one or
+more sources. Send the agent's connection bearer and a JSON body such as
+`{"kinds":["marks","qr"]}`. Send **only** the source names, never a hash,
+score, URL, pass, credential or other content. Backend learns which kinds
+changed and when, not what changed. It writes no signal or event to the
+database. Ordinary connection accounting still applies.
+
+The route is gated: the registry and pairing do **not** offer these watch
+grants yet. Existing connections acquire no new rights. The phone, web,
+MCP and even another registered agent cannot use it. It requires the
+enabled, active, self-hosted `itmo-widgets-agent` and a claimed, unrevoked
+connection. For **every** kind both the current registry and the connection
+must allow the grant (`widgets:watch:marks` in the registry, `watch:marks`
+on the connection, for example). ITMO grants must also be present on both
+sides and require a live, unexpired session in state `ok`.
+
+| Kinds | Scope per kind | Extra grant |
+|---|---|---|
+| `schedule`, `marks`, `qr` | `watch:schedule`, `watch:marks`, `watch:qr` | `itmo:refresh:student-personal-cabinet` |
+| `bars` | `watch:bars` | `itmo:sso` |
+| `sheets` | `watch:sheets` | none |
+
+- One to five names, lowercase. Duplicates count towards the size limit
+  and are then removed in order. A bad body (400) or any missing permission
+  (403) rejects the whole batch before consuming signal limits or pushing.
+- In addition to the normal connection limit, only one request per
+  connection and kind in 60 seconds. A limited kind rejects the whole
+  batch (429) without spending another kind's allowance. For the same
+  owner and kind, a second agent within those 60 seconds gets success
+  but only new kinds are forwarded. Both windows are process-local and
+  reset on restart.
+- Success (200, `data: {}`) means accepted, not delivered. The
+  [background push](notifications.md#background-checks) is best effort,
+  even with no eligible devices. A failure before dispatch (500) releases
+  the reservations for a retry. A per-device FCM failure does not retry
+  a partially delivered batch. Phones keep their periodic checks.
 
 ## Devices
 

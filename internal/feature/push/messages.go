@@ -38,7 +38,7 @@ var (
 // `onMessageReceived` for it in the background. HIGH priority wakes a dozing device; the TTL drops a message that
 // would arrive after it stopped being actionable.
 //
-// iOS messages are alerts: iOS throttles silent pushes and never delivers them after a force-quit, while an alert with
+// Except for explicit check requests (checks.go), iOS messages are alerts: iOS throttles silent pushes and never delivers them after a force-quit, while an alert with
 // `mutable-content` reaches the Notification Service Extension. FCM passes `data` and `recipient_isu` as custom keys
 // of the APNs payload.
 type messages struct {

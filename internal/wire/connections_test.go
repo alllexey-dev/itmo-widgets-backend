@@ -35,6 +35,8 @@ func TestConnectionsFixtures(t *testing.T) {
 }
 
 func TestClientFixtures(t *testing.T) {
+	contract.RoundTripHTTP[struct{}](t, "http/client/clientSignals.json")
+	contract.Request[wire.ClientSignalsRequest](t, "requests/ClientSignalsRequest.json")
 	contract.RoundTripHTTP[wire.ClientMe](t, "http/client/clientMe.json")
 	contract.RoundTripHTTP[wire.CreatedChallenge](t, "http/client/renewPairing.json")
 	contract.RoundTripHTTP[struct{}](t, "http/client/revokeClientSelf.json")

@@ -2,7 +2,8 @@
 
 Wire changes follow the [compatibility rule](compatibility.md).
 
-Backend sends FCM messages (data-only on Android, alerts on iOS) to every
+Backend sends FCM messages (data-only on Android, alerts or explicit
+background checks on iOS) to every
 registered device of a user. There is no durable outbox: delivery is best effort
 after commit, and a process crash between commit and send can lose one message.
 
@@ -32,11 +33,49 @@ Two string keys, three on a sport queue push:
 | `SPORT_AGENT_BOOKED_PAYLOAD` | `sportLessons: List<SportLessonDto>` (one), `agentName` | the user's self-hosted agent reported a booking ([connected clients](connections.md#agent-booked-push)) |
 | `DEVICE_CONNECTED_PAYLOAD` | `connectionId`, `client`, `name`, `connectedAt` | a new connection was claimed ([connected clients](connections.md#after-a-new-connection)) |
 | `MODERATION_NOTICE_PAYLOAD` | `ModerationNotice` | a moderation decision on the user's link or review became final ([moderation notices](#moderation-notices)) |
+| `CHECK_REQUEST_PAYLOAD` | `kinds: List<CheckKind>` | [Background checks](#background-checks), agent signals |
 
 `FriendshipEventPayload.event` is `REQUEST_RECEIVED` or `REQUEST_ACCEPTED`;
 `user` is the actor as `UserData` with capabilities computed for the recipient;
 `occurredAt` is the transition time. Core decodes it strictly and fails on
 unknown events.
+
+## Background checks
+
+`ports.CheckRequestSender.SendCheckRequest(ctx, userID, kinds)` is an
+internal delivery port for [agent signals](connections.md#check-signals).
+The route derives the owner from the authenticated connection, authorises
+every kind, enforces limits and coalesces repeated signals before calling
+outside a transaction. No credential, URL, hash, sheet contents,
+score, pass or change description goes into a check.
+
+The FCM data map has exactly two string values, for example:
+
+```json
+{
+  "recipient_isu": "100001",
+  "data": "{\"type\":\"CHECK_REQUEST_PAYLOAD\",\"payload\":{\"kinds\":[\"marks\",\"qr\"]}}"
+}
+```
+
+The sender accepts one to five entries: `schedule`, `marks`, `bars`,
+`sheets`, `qr`. A single unknown kind rejects the whole batch before
+delivery. Repeats are removed in first-occurrence order. The regular
+`SendTyped` and `SendData` ports reject this reserved type and keep
+requiring an alert. The push feature switch, device filter and
+[recipient guard](../decisions/0007-push-guard.md) are unchanged.
+Only aggregate outcomes by FCM type are counted; check failures do
+not log the provider response or the device id.
+
+A check expires five minutes after the batch starts. On Android a
+QR-only check has normal priority; every other batch, including a mixed
+one, has high priority. On iOS the entire APS dictionary is
+`{"content-available":1}`, with `apns-push-type: background`,
+`apns-priority: 5` and the same deadline in `apns-expiration`. No
+alert, sound, mutable content or collapse id. A check is only a hint:
+the recipient must check the current account and opt-in and re-read its
+own data. Periodic checks remain necessary when delivery is delayed or
+dropped.
 
 ## Transport
 
@@ -49,8 +88,8 @@ the Kotlin implementation's JDK transport is not needed.
 The push module (`internal/feature/push/messages.go`) builds the Firebase Admin SDK message for each device. Every
 Android message is data-only: no `notification` block at the top level or in
 `android`, because 2.0.1 would display it itself and 2.1/2.2 would not receive
-it in `onMessageReceived` in the background. Each Android message carries
-`android.priority = high` and a TTL until the moment it stops being actionable,
+it in `onMessageReceived` in the background. Each Android message except
+a QR-only check carries `android.priority = high`. Each has a TTL until the moment it stops being actionable,
 measured from the injected `Clock`, clamped to zero and to FCM's 28-day maximum:
 
 | Type | Expires at |
@@ -61,13 +100,14 @@ measured from the injected `Clock`, clamped to zero and to FCM's 28-day maximum:
 | `SPORT_AGENT_BOOKED_PAYLOAD` | end of the booked lesson |
 | `DEVICE_CONNECTED_PAYLOAD` | 12 hours after `connectedAt` |
 | `MODERATION_NOTICE_PAYLOAD` | 3 days after the notice became due |
+| `CHECK_REQUEST_PAYLOAD` | 5 minutes after the batch starts |
 
 The deadlines are those of [sport automation](sport-automation.md) § Deadlines
 and cadence; a TTL of zero means FCM tries once and does not store the message.
 
 ## iOS delivery options
 
-An `IOS` device gets an alert instead: iOS throttles silent pushes and never
+Except for [background checks](#background-checks), an `IOS` device gets an alert instead: iOS throttles silent pushes and never
 delivers them after a force-quit, while an alert with `mutable-content` wakes the
 Notification Service Extension (NSE). The message has no `androidConfig` and no
 top-level `notification`; FCM passes `data`, `recipient_isu` and a sport push's

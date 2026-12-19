@@ -275,6 +275,9 @@ func TestGoldenClientRoutes(t *testing.T) {
 	w.golden(t, "http/client/clientEvents.json", "GET", "/api/client/events?after=4&wait=0&itmo=ok", nil, asAgent())
 	wantCalls(t, w.b.taken(), "poll "+webConnectionID.String()+" 4 0 ok")
 
+	w.golden(t, "http/client/clientSignals.json", "POST", "/api/client/signals", contract.Read(t, "requests/ClientSignalsRequest.json"), asAgent())
+	wantCalls(t, w.b.taken(), "signal "+webConnectionID.String()+" [marks qr]")
+
 	w.golden(t, "http/client/updateClientStatus.json", "PUT", "/api/client/status", `{"itmo":"closed","version":"1.2.1"}`, asAgent())
 	wantCalls(t, w.b.taken(), "reportStatus "+webConnectionID.String()+" closed 1.2.1")
 
