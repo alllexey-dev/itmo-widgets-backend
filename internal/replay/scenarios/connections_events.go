@@ -2,7 +2,6 @@ package scenarios
 
 import (
 	"fmt"
-	"regexp"
 	"time"
 
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/replay"
@@ -20,13 +19,6 @@ const (
 )
 
 func init() {
-	// A friendship event's id ends with the second it was made at, which each side reaches on its own clock (the
-	// sides cross a second apart, and in an overlapping step Kotlin's pair of requests runs before Go's): only that
-	// part may differ, the event and the user before it must not.
-	for _, isu := range []int{isuClientsEvFriend, isuClientsEvFriend2} {
-		replay.AddOpaque(replay.OpaqueRule{Name: fmt.Sprintf("friend event id of %d", isu), Path: "data.events.*.id",
-			Pattern: regexp.MustCompile(fmt.Sprintf(`^friend:REQUEST_RECEIVED:%d:\d{10}$`, isu))})
-	}
 	replay.Register(
 		replay.Scenario{Name: "connections/events", Run: connectionsEvents},
 		replay.Scenario{Name: "connections/limits", Run: connectionsLimits},
@@ -44,6 +36,24 @@ func connectionsTookBetween(s *replay.S, r *replay.Result, minMs, maxMs float64)
 	}
 }
 
+// The archive copied friendship pushes to agents; Go no longer does. Seed
+// matching history on both sides, without masking any response or database diff.
+const historicalEventSQL = `WITH advanced AS (
+	INSERT INTO connection_users (user_id,last_event_seq) SELECT id,1 FROM users WHERE isu=$1
+	ON CONFLICT (user_id) DO UPDATE SET last_event_seq=connection_users.last_event_seq+1
+	RETURNING user_id,last_event_seq
+)
+INSERT INTO connection_events(user_id,seq,dedup_key,type,payload,created_at,expires_at)
+SELECT user_id,last_event_seq,$2,$3,$4::jsonb,$5::timestamptz,$5::timestamptz+interval '1 hour' FROM advanced`
+
+func historicalFriendRequest(s *replay.S, owner, actor int) {
+	at := time.Now().UTC().Truncate(time.Second)
+	s.SeedSQL(historicalEventSQL, owner, fmt.Sprintf("friend:REQUEST_RECEIVED:%d:%d", actor, at.Unix()),
+		"FRIENDSHIP_EVENT_PAYLOAD", fmt.Sprintf(`{"event":"REQUEST_RECEIVED","user":{"isu":%d,"name":"Synthetic",
+		"groups":[],"capabilities":{"canViewSchedule":false,"canViewSport":false,"canViewFriends":false}},
+		"occurredAt":"%s"}`, actor, at.Format(time.RFC3339)), at)
+}
+
 func connectionsEvents(s *replay.S) {
 	owner, friend, friend2 := s.User(isuClientsEvOwner), s.User(isuClientsEvFriend), s.User(isuClientsEvFriend2)
 	owner.Enroll()
@@ -54,9 +64,17 @@ func connectionsEvents(s *replay.S) {
 
 	s.Step("first poll: empty, a heartbeat", replay.Req{Method: "GET", Path: ev + "?itmo=ok", Auth: agent, Want: 200})
 	s.Step("devices: the agent is live", replay.Req{Method: "GET", Path: "/api/users/me/devices", Auth: owner.Bearer(), Want: 200})
-	s.Step("a friend request to the owner", replay.Req{Method: "POST", Path: fmt.Sprintf("/api/friends/%d/request", isuClientsEvOwner), Auth: friend.Bearer(), Want: 200})
-	// Kotlin appends the event after the request's commit, on another thread: wait for it rather than race it.
-	s.Step("the event is there", replay.Req{Method: "GET", Path: ev + "?wait=5", Auth: agent, Want: 200}).Capture("ev.cursor", "data.nextCursor")
+	// The outstanding request and its pre-upgrade event predate the change.
+	s.SeedSQL(`INSERT INTO friendships(id,requester_id,addressee_id,status,created_at)
+		SELECT gen_random_uuid(),f.id,o.id,'PENDING',now() FROM users f, users o WHERE f.isu=$1 AND o.isu=$2`,
+		isuClientsEvFriend, isuClientsEvOwner)
+	historicalFriendRequest(s, isuClientsEvOwner, isuClientsEvFriend)
+	history := s.Step("the historical friend request", replay.Req{Method: "GET", Path: ev + "?wait=5", Auth: agent, Want: 200}).Capture("ev.cursor", "data.nextCursor")
+	for _, side := range replay.Sides {
+		if history.Str(side, "data.events.0.payload.event") != "REQUEST_RECEIVED" || history.Str(side, "data.nextCursor") != "1" {
+			s.Failf("%s: missing historical friendship event", side)
+		}
+	}
 	s.Step("the same event again from 0", replay.Req{Method: "GET", Path: ev + "?after=0&wait=5", Auth: agent, Want: 200})
 	r := s.Step("nothing after the cursor: waits 1 s", replay.Req{Method: "GET", Path: ev + "?after={{ev.cursor}}&wait=1", Auth: agent, Want: 200})
 	connectionsTookBetween(s, r, 900, 4000)
@@ -68,18 +86,19 @@ func connectionsEvents(s *replay.S) {
 	connectionsTookBetween(s, first, 1000, 5000)
 	connectionsTookBetween(s, second, 1800, 5000)
 
-	// A long poll wakes when an event is appended.
-	woken, _ := s.Overlapping("a long poll for the next event", replay.Req{Method: "GET", Path: ev + "?after={{ev.cursor}}&wait=8", Auth: agent, Want: 200},
-		1500*time.Millisecond, "another friend request appends one",
-		replay.Req{Method: "POST", Path: fmt.Sprintf("/api/friends/%d/request", isuClientsEvOwner), Auth: friend2.Bearer(), Want: 200})
-	connectionsTookBetween(s, woken, 1000, 5000)
-	// Its dedup key ends with that second too (see init): the same value on both sides keeps the rest of its row
-	// compared.
-	s.ExecBoth(`UPDATE connection_events SET dedup_key = $1 WHERE dedup_key LIKE $2
-		AND user_id = (SELECT id FROM users WHERE isu = $3)`,
-		fmt.Sprintf("friend:REQUEST_RECEIVED:%d:<second>", isuClientsEvFriend2), fmt.Sprintf("friend:REQUEST_RECEIVED:%d:%%", isuClientsEvFriend2), isuClientsEvOwner)
+	// A queued sport event returns immediately. A real append waking an already
+	// parked poll is covered by TestAgentOverHTTP, without waiting for a sport job.
+	s.SeedSQL(historicalEventSQL, isuClientsEvOwner, "sport-free:11:1", "SPORT_FREE_SIGN_LESSONS_PAYLOAD",
+		`{"sportLessons":[]}`, time.Now().UTC().Truncate(time.Second))
+	sport := s.Step("next event is a sport attempt", replay.Req{Method: "GET", Path: ev + "?after={{ev.cursor}}&wait=8", Auth: agent, Want: 200})
+	connectionsTookBetween(s, sport, 0, 5000)
+	for _, side := range replay.Sides {
+		if sport.Str(side, "data.events.0.id") != "sport-free:11:1" || sport.Str(side, "data.nextCursor") != "2" {
+			s.Failf("%s: missing sport event after the historical cursor", side)
+		}
+	}
 
-	// Another user's append does not wake the poll: it ends after its wait.
+	// Another user's action does not wake the poll: it ends after its wait.
 	notWoken, _ := s.Overlapping("a long poll of 3 s", replay.Req{Method: "GET", Path: ev + "?after=2&wait=3", Auth: agent, Want: 200},
 		1000*time.Millisecond, "a friend request between two others",
 		replay.Req{Method: "POST", Path: fmt.Sprintf("/api/friends/%d/request", isuClientsEvFriend2), Auth: friend.Bearer(), Want: 200})

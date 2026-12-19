@@ -104,8 +104,9 @@ a single `ACTIVE` row stays `PENDING`, `CANCELLED` rows are dropped.
 
 Accepted transitions produce `REQUEST_RECEIVED` for the addressee of a new
 request and `REQUEST_ACCEPTED` for the original requester; reject, cancel,
-remove and idempotent retries produce nothing. Delivery is described in
-[notifications](notifications.md).
+remove and idempotent retries produce nothing. These are [device
+pushes](notifications.md), not new agent events. Authorised clients can
+still read the friend list.
 
 ## Tests
 

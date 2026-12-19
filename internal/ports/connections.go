@@ -16,7 +16,7 @@ import (
 
 // AgentEvents is the per-user event log agents read (`GET /api/client/events`, long-poll).
 //
-// Consumers: social (FriendshipNotificationService), sportqueue (SportNotificationDeliveryService).
+// Consumer: sportqueue (SportNotificationDeliveryService).
 type AgentEvents interface {
 	// Append adds an event of typ with payload (written with jsonx.MarshalOmitNull) unless the user already has one
 	// with dedupKey; true when it was added. Waiting long-polls wake after commit. Joins the caller's tx (the
@@ -26,7 +26,7 @@ type AgentEvents interface {
 
 // AgentReachability tells whether a user has a live agent connection that holds a scope.
 //
-// Consumers: social (FriendshipNotificationService: friends:read), sportqueue (SportQueueTransitionService: sport,
+// Consumer: sportqueue (SportQueueTransitionService: sport,
 // which decides the attempt executor). Joins the caller's tx (read). Mirrors ClientReachability.isLive(userId, scope).
 type AgentReachability interface {
 	IsLive(ctx context.Context, userID uuid.UUID, scope wire.ConnectionScope) (bool, error)

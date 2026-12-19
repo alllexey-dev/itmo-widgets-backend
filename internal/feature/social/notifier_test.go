@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"reflect"
 	"testing"
 	"time"
 
@@ -77,27 +76,6 @@ func TestAPushNeverCarriesTheBirthdayAFriendShares(t *testing.T) {
 	}
 }
 
-func TestALiveAgentGetsTheSamePayloadAsAnEventNextToThePush(t *testing.T) {
-	f := setup(t)
-	n := f.notice(t, wire.FriendshipEventRequestAccepted)
-	ctx := context.Background()
-	if err := f.m.Notifier().Deliver(ctx, n); err != nil || len(f.agents.events) != 0 {
-		t.Fatal(err, f.agents.events)
-	}
-	f.agents.live[f.ids[first]] = true
-	if err := f.m.Notifier().Deliver(ctx, n); err != nil {
-		t.Fatal(err)
-	}
-	if len(f.agents.events) != 1 || len(f.pushes.sent) != 2 {
-		t.Fatalf("%+v", f.agents.events)
-	}
-	e := f.agents.events[0]
-	if e.user != f.ids[first] || e.typ != "FRIENDSHIP_EVENT_PAYLOAD" || e.key != "friend:REQUEST_ACCEPTED:100002:1789455600" ||
-		!e.expiresAt.Equal(n.OccurredAt.Add(12*time.Hour)) || !reflect.DeepEqual(e.payload, any(f.pushes.sent[1].data)) {
-		t.Fatalf("%+v", e)
-	}
-}
-
 func TestAnActorWithoutANameIsNamedByISU(t *testing.T) {
 	f := setup(t)
 	n := f.notice(t, wire.FriendshipEventRequestReceived)
@@ -133,9 +111,8 @@ func TestObsoleteNoticesAreDroppedAndErrorsReturned(t *testing.T) {
 	}
 	f.users.err = nil
 	f.pushes.err = errors.New("synthetic FCM failure")
-	f.agents.live[f.ids[first]] = true
-	if err := f.m.Notifier().Deliver(ctx, accepted); err == nil || len(f.agents.events) != 0 {
-		t.Fatal(err, f.agents.events)
+	if err := f.m.Notifier().Deliver(ctx, accepted); !errors.Is(err, f.pushes.err) || len(f.pushes.sent) != 1 {
+		t.Fatal(err, f.pushes.sent)
 	}
 }
 

@@ -120,9 +120,8 @@ the built `Message`.
   When the owner's [self-hosted agent](connections.md#who-books-a-sport-place) was live
   for `sport` at the reservation, the attempt goes to its event log instead and
   the devices get no sport push. The push carries the attempt's key in `attempt`.
-- Friendships also go to the event log of an agent live for `friends:read`,
-  next to the push.
-- Friendships: the social module returns notices; the users module's profile
+- Friendships go only to the recipient's devices, even with an agent live
+  for `friends:read`. The social module returns notices; the users module's profile
   action hands them, after the commit, to a goroutine of their own (never the
   request's), bounded by 10 seconds, so the answer does not wait for FCM. The
   social notifier (`internal/feature/social/notifier.go`) builds the payload in

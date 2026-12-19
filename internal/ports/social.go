@@ -25,7 +25,7 @@ type FriendshipNotice struct {
 	RecipientID uuid.UUID
 	ActorISU    int
 	Event       wire.FriendshipEvent
-	// OccurredAt keeps the offset of the Kotlin OffsetDateTime (the dedup key uses its epoch second).
+	// OccurredAt keeps the offset of the Kotlin OffsetDateTime.
 	OccurredAt time.Time
 }
 
@@ -63,12 +63,11 @@ type FriendshipMutator interface {
 	RemoveFriend(ctx context.Context, viewerISU, otherISU int) ([]FriendshipNotice, error)
 }
 
-// FriendshipNotifier delivers one friendship notice: the push to the recipient's devices and, when the recipient has
-// a live agent with friends:read, an agent event deduplicated by `friend:<event>:<actorIsu>:<epoch>`. It rereads the
-// current state first and drops a notice that no longer holds.
+// FriendshipNotifier sends one push to the recipient's devices. It rereads
+// the current state first and drops a notice that no longer holds.
 //
-// Consumer: users (UserProfileService.act, after commit). No tx: FCM and agent-event delivery (Kotlin
-// FriendshipNotificationService.deliver, NOT_SUPPORTED). Errors are the caller's to log; the change stands.
+// Consumer: users (UserProfileService.act, after commit). No transaction around FCM.
+// Errors are the caller's to log; the change stands.
 type FriendshipNotifier interface {
 	Deliver(ctx context.Context, notice FriendshipNotice) error
 }
