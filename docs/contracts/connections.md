@@ -162,7 +162,9 @@ on registration, client upgrade or renewal. The synthetic protocol-2 preview is
 - `GET /api/users/me/devices` and `PUT /api/users/me/connections/{id}/scopes`
   without `?watch=1` hide watch scopes. Such PUTs preserve existing watch
   grants and cannot add them (409). All edits preserve unknown stored scopes.
-  A watch-aware phone can widen only with the app bearer and current grants.
+  A watch-aware phone sees saved choices even while the agent is paused
+  or its sign-in has expired. It can keep or remove them; adding a choice
+  requires the app bearer, current grants and a live sign-in.
   Agent claim and `GET /api/client/me` include eligible watch scopes.
 - Schedule, My ITMO grades and pass changes need the My ITMO refresh grant.
   BARS requires separately selected `itmo:sso`; neither it nor BARS

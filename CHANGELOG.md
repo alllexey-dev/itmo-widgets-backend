@@ -106,7 +106,9 @@
   `POST /api/client/signals` accepts source names only and requests a
   [background check](docs/contracts/notifications.md#background-checks)
   on the owner's Android and iOS devices. Optional protocol-2 watch scopes
-  require a watch-aware phone and live grants. No registry grants are seeded;
+  require a watch-aware phone and live grants. Devices keeps inactive watch
+  choices visible so editing another permission does not remove them.
+  No registry grants are seeded;
   existing connections gain no rights. `GET /api/client/sheets` gives every
   agent authorised for grades the same current cell selectors. No separate
   sheet permission, settings events, confirmations or per-agent copies.

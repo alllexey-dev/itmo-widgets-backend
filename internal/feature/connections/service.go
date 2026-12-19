@@ -68,7 +68,7 @@ func (s *service) devices(ctx context.Context, userID uuid.UUID, currentInstall 
 		}
 		out.Connections = []wire.ConnectionInfo{}
 		for _, c := range listed {
-			info, err := s.info(ctx, c, knowsWatch(ctx))
+			info, err := s.info(ctx, c, false)
 			if err != nil {
 				return err
 			}
@@ -149,8 +149,14 @@ func (s *service) updateScopes(ctx context.Context, userID, id uuid.UUID, scopes
 				return connectionNotFound()
 			}
 		}
+		// Owner -> registry -> connection, as for approval. Even while the
+		// feature is paused the owner may keep or revoke an existing grant.
+		var active bool
 		if slices.ContainsFunc(scopes, isWatch) {
-			if err := s.lockWatchRegistry(ctx, false); err != nil {
+			agentID, _ := legacyClientID(wire.ClientTypeAgent)
+			var err error
+			active, err = s.store.lockWatchClient(ctx, agentID)
+			if err != nil {
 				return err
 			}
 		}
@@ -173,7 +179,16 @@ func (s *service) updateScopes(ctx context.Context, userID, id uuid.UUID, scopes
 		if !mayWiden && !containsAll(held, scopes) {
 			return apierr.PermissionDeniedf("Scopes are widened from the app")
 		}
-		if err := s.requireWatch(ctx, c, scopes, true); err != nil {
+		var added []wire.ConnectionScope
+		for _, sc := range scopes {
+			if isWatch(sc) && !slices.Contains(held, sc) {
+				added = append(added, sc)
+			}
+		}
+		if len(added) != 0 && !active {
+			return apierr.PermissionDeniedf("This agent is unavailable")
+		}
+		if err := s.requireWatch(ctx, c, added, true); err != nil {
 			return err
 		}
 		c.Scopes = updatedScopes(c.Scopes, scopes, knowsWatch(ctx))
@@ -184,7 +199,7 @@ func (s *service) updateScopes(ctx context.Context, userID, id uuid.UUID, scopes
 			return err
 		}
 		s.log.Info("connection scopes changed", "connection", id, "user", userID)
-		out, err = s.info(ctx, c, knowsWatch(ctx))
+		out, err = s.info(ctx, c, false)
 		return err
 	})
 	return out, err
@@ -327,8 +342,9 @@ func (s *service) signOutInstall(ctx context.Context, userID, instanceID uuid.UU
 }
 
 // info is ConnectionInfo: the registry's scopes of the client in order, then any it holds that the registry
-// dropped.
-func (s *service) info(ctx context.Context, c *connection, watch bool) (wire.ConnectionInfo, error) {
+// dropped. Only Devices needs the saved choices even when a session has expired;
+// claim and client/me must continue to report only usable watch grants.
+func (s *service) info(ctx context.Context, c *connection, asClient bool) (wire.ConnectionInfo, error) {
 	client, err := s.registry.get(ctx, c.registryID())
 	if err != nil {
 		return wire.ConnectionInfo{}, err
@@ -336,18 +352,20 @@ func (s *service) info(ctx context.Context, c *connection, watch bool) (wire.Con
 	held := c.scopeSet()
 	listed := distinct(append(clientScopes(client), sortScopes(held)...))
 	var allowed []wire.ConnectionScope
-	if watch {
-		allowed, err = s.usableWatch(ctx, c, listed, false)
+	showSaved := !asClient && knowsWatch(ctx)
+	if asClient || showSaved {
+		allowed, err = s.usableWatch(ctx, c, listed, !asClient)
 		if err != nil {
 			return wire.ConnectionInfo{}, err
 		}
 	}
 	scopes := make([]wire.ScopeGrant, 0, len(listed))
 	for _, sc := range listed {
-		if isWatch(sc) && !slices.Contains(allowed, sc) {
+		granted := slices.Contains(held, sc)
+		if isWatch(sc) && !slices.Contains(allowed, sc) && !(granted && showSaved) {
 			continue
 		}
-		scopes = append(scopes, wire.ScopeGrant{Scope: scopeInfo(ctx, sc), Granted: slices.Contains(held, sc)})
+		scopes = append(scopes, wire.ScopeGrant{Scope: scopeInfo(ctx, sc), Granted: granted})
 	}
 	var lastUsed *time.Time
 	for _, t := range []*time.Time{c.LastUsedAt, c.LastPollAt} {
