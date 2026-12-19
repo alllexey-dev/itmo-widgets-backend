@@ -149,6 +149,11 @@ func (s *service) updateScopes(ctx context.Context, userID, id uuid.UUID, scopes
 				return connectionNotFound()
 			}
 		}
+		if slices.ContainsFunc(scopes, isWatch) {
+			if err := s.lockWatchRegistry(ctx, false); err != nil {
+				return err
+			}
+		}
 		c, err := s.live(ctx, userID, id)
 		if err != nil {
 			return err

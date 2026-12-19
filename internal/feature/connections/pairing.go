@@ -424,6 +424,13 @@ func (p *pairing) approve(ctx context.Context, userID, challengeID uuid.UUID, re
 		if err != nil {
 			return err
 		}
+		agentID, _ := legacyClientID(wire.ClientTypeAgent)
+		agentSSO := ch.Client == wire.ClientTypeAgent && client.ID == agentID && slices.Contains(d.itmoGrants, grantItmoSSO)
+		if agentSSO || slices.ContainsFunc(d.scopes, isWatch) {
+			if err := p.service.lockWatchRegistry(ctx, agentSSO); err != nil {
+				return err
+			}
+		}
 		if v := policyViolation(client, d.itmoGrants); v != "" {
 			return apierr.InvalidRequestDataf("%s", v)
 		}

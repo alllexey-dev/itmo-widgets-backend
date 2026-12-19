@@ -646,6 +646,14 @@ func (s *store) canSignal(ctx context.Context, id, owner uuid.UUID, approvedAt t
 	return allowed, err
 }
 
+// The registry writer takes FOR UPDATE before replacing the client's grants.
+func (s *store) lockWatchClient(ctx context.Context, id string) (bool, error) {
+	var active bool
+	err := s.q(ctx).QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM connection_clients
+		WHERE id=$1 AND kind='agent' AND status='active' AND deployment='self_hosted' FOR SHARE)`, id).Scan(&active)
+	return active, err
+}
+
 // watchGrants bypasses the display cache on approval, scope edits and agent reads.
 func (s *store) watchGrants(ctx context.Context, id string) ([]string, error) {
 	var grants []string

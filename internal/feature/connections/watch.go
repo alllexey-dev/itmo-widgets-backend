@@ -28,9 +28,51 @@ func knowsWatch(ctx context.Context) bool {
 }
 
 func (ch *challenge) requireWatchPhone(ctx context.Context) error {
-	if ch.Kind == wire.PairKindConnect && slices.ContainsFunc(ch.scopeSet(), isWatch) &&
-		(ch.Protocol != protocol2 || !knowsWatch(ctx)) {
+	watch := slices.ContainsFunc(ch.scopeSet(), isWatch)
+	if ch.RequestedGrants != nil {
+		// During a rolling upgrade the node that created a challenge may have
+		// stored a new grant id but omitted it from its legacy scopes column.
+		requested, err := parseRequested(ch.RequestedGrants)
+		if err != nil {
+			return err
+		}
+		agentID, _ := legacyClientID(wire.ClientTypeAgent)
+		for _, grant := range requested {
+			scope, _ := grantScope(grant.ID)
+			agentSSO := grant.ID == grantItmoSSO && ch.Client == wire.ClientTypeAgent && ch.registryID() == agentID
+			if grant.Required && (isWatch(scope) || agentSSO) {
+				return apierr.UpdateRequiredf("Create a new pairing with optional grants")
+			}
+			watch = watch || isWatch(scope)
+		}
+	}
+	// A renewal lists scopes already held, not a request for new ones.
+	if ch.Kind == wire.PairKindConnect && watch && (ch.Protocol != protocol2 || !knowsWatch(ctx)) {
 		return apierr.UpdateRequiredf("Update the app to approve watch access")
+	}
+	return nil
+}
+
+// Lock the registry after the owner but before the connection, as for a
+// suspension. Read grants only after acquiring the lock: a concurrent writer
+// may have replaced them while the first statement was waiting.
+func (s *service) lockWatchRegistry(ctx context.Context, needsSSO bool) error {
+	id, _ := legacyClientID(wire.ClientTypeAgent)
+	active, err := s.store.lockWatchClient(ctx, id)
+	if err != nil {
+		return err
+	}
+	if !active || !s.access.enabled(wire.ClientTypeAgent) {
+		return apierr.PermissionDeniedf("This agent is unavailable")
+	}
+	if needsSSO {
+		grants, err := s.store.watchGrants(ctx, id)
+		if err != nil {
+			return err
+		}
+		if !slices.Contains(grants, grantItmoSSO) {
+			return apierr.PermissionDeniedf("This agent cannot receive SSO")
+		}
 	}
 	return nil
 }
