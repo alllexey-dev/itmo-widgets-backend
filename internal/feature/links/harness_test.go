@@ -79,6 +79,10 @@ func newWorld(t testing.TB) *world {
 		restrictions: map[uuid.UUID][]wire.RestrictionCapability{}}
 	w.policy.SetDefaults()
 	w.m = New(w.deps())
+	w.m.s.fetchMatch = func(context.Context, string, []matchFlow) []wire.LinkMatchOption {
+		t.Fatal("unexpected external workbook read")
+		return nil
+	}
 	w.moderator = w.user().ID
 	return w
 }
@@ -188,6 +192,23 @@ func (r readersOf) IsMember(_ context.Context, userID uuid.UUID, flowID int64) (
 	r.w.mu.Lock()
 	defer r.w.mu.Unlock()
 	return r.w.members[flowID][userID], nil
+}
+
+func (r readersOf) MatchMembers(ctx context.Context, userID uuid.UUID, flowIDs []int64) (map[int64][]ports.FlowMember, error) {
+	if db.Active(ctx) {
+		return nil, errors.New("reader in transaction")
+	}
+	r.w.mu.Lock()
+	defer r.w.mu.Unlock()
+	out := map[int64][]ports.FlowMember{}
+	for _, id := range flowIDs {
+		if r.w.members[id][userID] {
+			for member := range r.w.members[id] {
+				out[id] = append(out[id], ports.FlowMember{ISU: r.w.users[member].ISU})
+			}
+		}
+	}
+	return out, nil
 }
 
 type kickOf struct{ w *world }

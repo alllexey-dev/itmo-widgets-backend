@@ -10,6 +10,7 @@ import (
 )
 
 func TestLinksFixtures(t *testing.T) {
+	contract.RoundTripHTTP[[]wire.LinkMatchOption](t, "http/links/matchSubjectLink.json")
 	contract.RoundTripHTTP[wire.SubjectLinksResponse](t, "http/links/subjectLinks.json")
 	contract.RoundTripHTTP[wire.SubjectLink](t, "http/links/saveSubjectLink.json")
 	contract.RoundTripHTTP[struct{}](t, "http/links/deleteSubjectLink.json")
@@ -19,6 +20,7 @@ func TestLinksFixtures(t *testing.T) {
 }
 
 func TestLinksRequests(t *testing.T) {
+	contract.Request[wire.LinkMatchRequest](t, "requests/LinkMatchRequest.json")
 	save := contract.Request[wire.SaveSubjectLinkRequest](t, "requests/SaveSubjectLinkRequest.json")
 	if save.FlowID == nil || *save.FlowID != 7001 || save.FlowOptions != nil {
 		t.Errorf("SaveSubjectLinkRequest: flowId %v, flowOptions %v", save.FlowID, save.FlowOptions)

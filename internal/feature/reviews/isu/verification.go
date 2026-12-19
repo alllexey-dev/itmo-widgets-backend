@@ -324,14 +324,14 @@ func (v *Verifier) verify(ctx context.Context, task ports.VerificationTask, run 
 					return err
 				}
 				if member == nil {
-					members, err := request(ctx, v, run, func(s *Session) ([]int, error) { return v.client.Members(ctx, s, flow, today) })
+					members, err := request(ctx, v, run, func(s *Session) ([]ports.FlowMember, error) { return v.client.Members(ctx, s, flow, today) })
 					if err != nil {
 						return err
 					}
 					if err := v.cache.SaveMembers(ctx, flow, members, now); err != nil {
 						return err
 					}
-					listed := slices.Contains(members, task.AuthorISU)
+					listed := slices.ContainsFunc(members, func(m ports.FlowMember) bool { return m.ISU == task.AuthorISU })
 					member = &listed
 				}
 				if *member {
@@ -410,11 +410,19 @@ func (v *Verifier) members(ctx context.Context, run *runStats, flow int64, now t
 		return members, err
 	}
 	today := clock.Today(fixed(now))
-	members, err = request(ctx, v, run, func(s *Session) ([]int, error) { return v.client.Members(ctx, s, flow, today) })
+	roster, err := request(ctx, v, run, func(s *Session) ([]ports.FlowMember, error) { return v.client.Members(ctx, s, flow, today) })
 	if err != nil {
 		return nil, err
 	}
-	return members, v.cache.SaveMembers(ctx, flow, members, now)
+	return memberIDs(roster), v.cache.SaveMembers(ctx, flow, roster, now)
+}
+
+func memberIDs(members []ports.FlowMember) []int {
+	out := make([]int, len(members))
+	for i, m := range members {
+		out[i] = m.ISU
+	}
+	return out
 }
 
 // attempt runs one check. Without a session every due task waits; a failed request moves only this task with an

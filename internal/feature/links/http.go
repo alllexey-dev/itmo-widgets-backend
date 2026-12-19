@@ -17,6 +17,7 @@ import (
 // tests answer with the contract samples the way the Kotlin contract test mocked the service.
 
 type api interface {
+	match(ctx context.Context, viewerID uuid.UUID, req wire.LinkMatchRequest) ([]wire.LinkMatchOption, error)
 	links(ctx context.Context, viewerID uuid.UUID, subjectID int64, periodKey string) (wire.SubjectLinksResponse, error)
 	save(ctx context.Context, viewerID, id uuid.UUID, req wire.SaveSubjectLinkRequest) (wire.SubjectLink, error)
 	delete(ctx context.Context, viewerID, id uuid.UUID) error
@@ -58,6 +59,18 @@ func routes(r *httpx.Router, a api) {
 			return err
 		}
 		out, err := a.links(r.Context(), p.UserID, subjectID, period)
+		if err != nil {
+			return err
+		}
+		return httpx.OK(w, out)
+	}))
+
+	r.Handle("POST /api/links/match", withUser(func(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+		var req wire.LinkMatchRequest
+		if err := httpx.ReadJSON(r, &req); err != nil {
+			return err
+		}
+		out, err := a.match(r.Context(), p.UserID, req)
 		if err != nil {
 			return err
 		}

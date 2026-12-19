@@ -36,14 +36,15 @@ claim that is not a calendar day, or a token without it, clears the value.
 29 February is kept as `02-29`.
 
 - `UserData.birthday` is that `MM-DD` string for the owner always, and for an
-  accepted friend when the owner chose `FRIENDS`. In every other case it is
+  accepted friend when the audience is `FRIENDS`. In every other case it is
   `null`: hidden, not chosen yet and not uploaded are not told apart, and no
   capability says which.
 - `UserPrivacySettings.birthdayVisibility` is `FRIENDS`, `NOBODY` or `null`.
-  `null` is the state of every account until its owner chooses: nothing is
-  shared, and a client may ask the owner once. There is no `ALL` and no
-  default that shares: an account never shows a birthday its owner did not
-  agree to show.
+  New accounts start at `FRIENDS`, regardless of client version. Only the
+  transaction that inserts the user sets this default. Existing accounts
+  keep their audience on sign-in, re-enrollment and settings repair. In
+  particular, `null` stays hidden and a client may ask the owner once.
+  There is no `ALL` option and no database backfill.
 - On `PUT /api/users/me/privacy` the field is optional. Absent or `null` keeps
   the stored value, so an app that does not know the field never changes it;
   `FRIENDS` and `NOBODY` store the choice; `ALL` is 400
@@ -150,6 +151,39 @@ its connections and installs; only the owner sees them (`GET
 the account. An ITMO.ID access token of a connected client's own session is
 refused ([`client_session`](connections.md#the-client_session-rule)). The IP
 addresses, labels and times of ITMO.ID sessions stay on the phone.
+
+### Flow names and shared sheets
+
+The [ISU cache](../ops/isu-verification.md) holds a member's number, name
+when available and a normalized key until the roster is replaced or purged.
+[Matching](subject-links.md#sheet-matching) requires the caller to belong
+to the flow according to a roster no older than one day. The server reads a
+public spreadsheet without the user's credentials. It does not store the
+export or add names from it to the cache. A private save never starts a match.
+The author's preview and the verdict kept with a shared revision for
+moderation contain only aggregate evidence, not the rosters or individual
+grades. Counts for small samples are suppressed.
+
+### Private sheet connection sync
+
+[Sheet connection sync](sheet-connections.md) is automatic while the owner
+has a claimed self-hosted ITMO.Widgets agent, including one paired earlier.
+Only that account's app bearer can access the full settings. Only an
+unambiguous row confirmed by the owner's ISU qualifies; other rows stay local.
+
+Backend stores the subject, period, sheet and optional link IDs, tab and
+column references, header digests, formula choices and the snapshot's
+generation and revision. A sheet ID can identify the sheet and a digest
+can be recognizable. No workbook, row key, occurrence, names, raw headers,
+labels, AI summary, read value or baseline is part of the sync contract.
+Disconnecting the last qualifying agent or deleting the account erases
+the entire server snapshot. An offline agent remains connected.
+
+Pairing does not itself grant read access. An agent authorised for
+`watch:marks` may read only the sheet ID and the tab, column and header
+digest for each input to the chosen total. It resolves the owner's row
+on its own machine. It gets neither the formula nor the separate official
+total displayed alongside it. No copy is stored on Backend per agent.
 
 ## Authentication
 

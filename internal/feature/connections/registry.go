@@ -172,6 +172,11 @@ func (r *registry) save(ctx context.Context, client ports.ConnectionClient) (por
 				return err
 			}
 		}
+		if client.ID == deliveryClient {
+			if err := r.store.cancelDisallowedDeliveries(ctx); err != nil {
+				return err
+			}
+		}
 		db.AfterCommit(ctx, func() {
 			if err := r.reload(context.WithoutCancel(ctx)); err != nil {
 				r.log.Error("connection client registry reload failed", "error", apierr.Describe(err))

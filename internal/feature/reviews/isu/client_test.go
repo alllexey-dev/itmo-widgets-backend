@@ -327,8 +327,11 @@ func TestMembersWithEncodedAndPlainHeaders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(got, []int{100001, 100002, 100003}) {
+	if !slices.Equal(memberIDs(got), []int{100001, 100002, 100003}) {
 		t.Fatal(got)
+	}
+	if got[0].Name != "Студент 1" || got[1].Name != "Студент 2" {
+		t.Fatal("a member lost the name from its row")
 	}
 	if seen := f.requests(); len(seen) != 1 || !strings.Contains(seen[0].cookie, "ISU_AP_COOKIE=synthetic") {
 		t.Fatalf("ISU cookies from the login are kept: %+v", seen)
@@ -336,7 +339,7 @@ func TestMembersWithEncodedAndPlainHeaders(t *testing.T) {
 
 	plain := f.loggedIn(c, func(string) reply { return reply{status: 200, body: membersPage([]string{"100004"}, false, "")} })
 	got, err = c.Members(context.Background(), plain, 93724, day)
-	if err != nil || !slices.Equal(got, []int{100004}) {
+	if err != nil || !slices.Equal(memberIDs(got), []int{100004}) {
 		t.Fatal(got, err)
 	}
 }
@@ -382,7 +385,7 @@ func TestMembersPageWithoutReportIsAskedOnceMore(t *testing.T) {
 		return reply{status: 200, body: membersPage([]string{"100001"}, false, "")}
 	})
 	got, err := c.Members(context.Background(), s, 93724, day)
-	if err != nil || !slices.Equal(got, []int{100001}) {
+	if err != nil || !slices.Equal(memberIDs(got), []int{100001}) {
 		t.Fatal(got, err)
 	}
 	seen := f.requests()
@@ -448,7 +451,7 @@ func TestNewSessionNumberIsAccepted(t *testing.T) {
 		return reply{status: 404}
 	})
 	got, err := c.Members(context.Background(), s, 93724, day)
-	if err != nil || !slices.Equal(got, []int{100001}) {
+	if err != nil || !slices.Equal(memberIDs(got), []int{100001}) {
 		t.Fatal(got, err)
 	}
 	if s.ID() != "222" {
@@ -477,7 +480,7 @@ func TestMembersFollowPagination(t *testing.T) {
 		return reply{status: 404}
 	})
 	got, err := c.Members(context.Background(), s, 93724, day)
-	if err != nil || !slices.Equal(got, []int{100001, 100002, 100003}) {
+	if err != nil || !slices.Equal(memberIDs(got), []int{100001, 100002, 100003}) {
 		t.Fatal(got, err)
 	}
 	if n := len(f.requests()); n != 2 {

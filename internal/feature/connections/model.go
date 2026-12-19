@@ -303,6 +303,9 @@ type connection struct {
 	ClientID      *string
 	ItmoGrants    []string
 	Identity      bool
+
+	// DeliveryPairingID is set only by an explicit confirmation after a recent protocol-2 ITMO claim.
+	DeliveryPairingID *uuid.UUID
 }
 
 // registryID is the registry entry; a row from before V39 is the seeded entry of its kind.

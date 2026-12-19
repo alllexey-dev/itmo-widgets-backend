@@ -74,8 +74,17 @@ func (f *fakeClient) Login(ctx context.Context, identity string) (*Session, erro
 	return NewSession(strconv.Itoa(f.sessions), f.rotated, f.rotatedExpiry), nil
 }
 
-func (f *fakeClient) Members(ctx context.Context, _ *Session, flowID int64, _ jsonx.LocalDate) ([]int, error) {
-	return f.answer(ctx, "members/"+strconv.FormatInt(flowID, 10), func() []int { return f.members[flowID] })
+func (f *fakeClient) Members(ctx context.Context, _ *Session, flowID int64, _ jsonx.LocalDate) ([]ports.FlowMember, error) {
+	ids, err := f.answer(ctx, "members/"+strconv.FormatInt(flowID, 10), func() []int { return f.members[flowID] })
+	return rosterOf(ids...), err
+}
+
+func rosterOf(ids ...int) []ports.FlowMember {
+	out := make([]ports.FlowMember, len(ids))
+	for i, id := range ids {
+		out[i].ISU = id
+	}
+	return out
 }
 
 func (f *fakeClient) Teachers(ctx context.Context, _ *Session, flowID int64) ([]int, error) {

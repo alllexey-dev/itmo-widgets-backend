@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- New accounts share the day and month of birth with accepted friends by
+  default, on every client version. Existing accounts keep their choice,
+  including no choice (hidden). No schema change or backfill (ITMO.Widgets#736).
+
 - Backend runs as the Go program (`cmd/backend`, `internal/`) instead of the
   Kotlin/Spring Boot application ([decision 0046](docs/decisions/0046-go-rewrite.md)).
   Clients: nothing changes; the routes, JSON, status and error codes, FCM
@@ -30,6 +34,18 @@
   `lease_holder` and `lease_expires_at` columns of the three job state tables
   for the Go rewrite ([database](docs/ops/database.md#tables)). Expand-only:
   no behavior change for the Kotlin image, which ignores them.
+- V47 adds [session delivery](docs/contracts/session-delivery.md) for an
+  explicitly registered agent (ITMO.Widgets#789). The pilot switch
+  `AGENT_DELIVERY_ENABLED` defaults to false. No new grants. Contract change:
+  `openapi`, `registerDelivery`, `agentDelivery`, `decideDelivery`, `ownerDelivery`,
+  `publishDelivery`, `cancelDelivery`, `closeDeliverySession`, `DeliveryOffer`,
+  `RegisterDeliveryRequest`, `DeliveryDecisionRequest`, `CancelDeliveryRequest`
+  and `DeliveryClosedRequest`.
+- Subject links: `POST /api/links/match` previews a public spreadsheet
+  against the author's verified flows. Moderators see the counts on
+  shared revisions; a poor or unknown fit is left for manual review.
+  V45 adds the aggregate and the names of members to the expiring ISU
+  cache ([contract](docs/contracts/subject-links.md#sheet-matching)).
 - A moderator may approve a pending or approved `ALL` subject-link revision for
   one of its stored `flowOptions`: `ModerationDecisionRequest.flowId`, until
   now only valid for a `FLOW` revision, narrows an `ALL` one to that flow, so
@@ -42,13 +58,13 @@
 - Birthdays, with `V43__user_birthday.sql`: `PUT /api/users/me/id-token` stores
   the day and month of the id token's `birthdate` as `users.birthday` (`MM-DD`;
   the year is never stored). `UserData` has the new optional `birthday`, set
-  for the owner and for accepted friends of an owner who chose to share it,
+  for the owner and for accepted friends when the audience is `FRIENDS`,
   `null` otherwise. `UserPrivacySettings` has the new optional
-  `birthdayVisibility` (`FRIENDS`, `NOBODY`, `null` until the owner chooses,
+  `birthdayVisibility` (`FRIENDS`, `NOBODY`, or an existing unchosen `null`,
   which hides it): absent or `null` on `PUT /api/users/me/privacy` keeps the
   stored value, so released apps change nothing, and `ALL` is 400
-  `invalid_request_data`. No account shares a birthday before its owner chose
-  to ([privacy](docs/contracts/privacy.md#birthday)), and a friendship push or
+  `invalid_request_data`. See [privacy](docs/contracts/privacy.md#birthday)
+  for the new-account default. A friendship push or
   agent event carries the person without it, so the FCM payload does not
   change. Operators: the store
   declarations and the privacy policy name the date of birth before this
@@ -548,6 +564,13 @@
   cannot be parsed instead of clearing them; the log line names only the error
   class. The `@Retryable` on `UserGroupUpdater` that could not retry inside
   the caller's transaction is gone.
+- Private [sheet connection sync](docs/contracts/sheet-connections.md)
+  follows the owner's connected self-hosted ITMO.Widgets agents. Existing
+  and new choices require a row confirmed by the owner's ISU. Edits use
+  the snapshot's `ETag`; the last disconnect or account deletion erases
+  it. V46 adds `sheet_sync` and cleanup triggers, independent of AI rules
+  (ITMO.Widgets#791). Contract change: `openapi`, `PutSheetConnectionRequest`,
+  `sheetConnections`, `putSheetConnection`, `deleteSheetConnection`.
 
 ## 1.9.1 — 2026-10-11
 

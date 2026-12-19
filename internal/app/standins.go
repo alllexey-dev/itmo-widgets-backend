@@ -36,10 +36,11 @@ var standIns = map[reflect.Type]any{
 	key[ports.MyItmoAuthFailures](): noMyItmo{},
 	key[ports.CredentialRotation](): noMyItmo{},
 	// connections: no agent is live, no event is written, no connection token or client session is known.
-	key[ports.AgentEvents]():       noAgents{},
-	key[ports.AgentReachability](): noAgents{},
-	key[auth.ConnectionResolver](): nil,
-	key[auth.ClientSessions]():     nil,
+	key[ports.SheetAgentPresence](): nil,
+	key[ports.AgentEvents]():        noAgents{},
+	key[ports.AgentReachability]():  noAgents{},
+	key[auth.ConnectionResolver]():  nil,
+	key[auth.ClientSessions]():      nil,
 	// social: friendship notices are delivered to nobody.
 	key[ports.FriendshipNotifier](): noFriendshipNotices{},
 	// isu_verification: its job is not registered, so nothing is kicked or fetched and nobody is a known flow member;
@@ -137,6 +138,10 @@ func (noIsu) Kick(context.Context) error { return nil }
 
 // noFlowMembers answers that nobody is a member of a flow: a FLOW link is shown to nobody but its owner.
 type noFlowMembers struct{}
+
+func (noFlowMembers) MatchMembers(context.Context, uuid.UUID, []int64) (map[int64][]ports.FlowMember, error) {
+	return nil, nil
+}
 
 func (noFlowMembers) IsMember(context.Context, uuid.UUID, int64) (bool, error) { return false, nil }
 

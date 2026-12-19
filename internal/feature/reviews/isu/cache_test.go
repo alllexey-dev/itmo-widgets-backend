@@ -67,7 +67,7 @@ func TestCacheTTLs(t *testing.T) {
 	if err := c.SaveTeachers(ctx, cacheFlow, []int{142415, 471029}, cacheNow); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.SaveMembers(ctx, cacheFlow, []int{cacheMember, cacheMember + 1}, cacheNow); err != nil {
+	if err := c.SaveMembers(ctx, cacheFlow, rosterOf(cacheMember, cacheMember+1), cacheNow); err != nil {
 		t.Fatal(err)
 	}
 	month := cacheNow.Add(30 * 24 * time.Hour)
@@ -110,7 +110,7 @@ func TestCacheSaveReplacesOneList(t *testing.T) {
 		}
 	}
 	must(c.SaveTeachers(ctx, cacheFlow, []int{142415}, cacheNow))
-	must(c.SaveMembers(ctx, cacheFlow, []int{cacheMember}, cacheNow))
+	must(c.SaveMembers(ctx, cacheFlow, rosterOf(cacheMember), cacheNow))
 	later := cacheNow.Add(time.Minute)
 	must(c.SaveTeachers(ctx, cacheFlow, []int{471029}, later))
 	must(c.SaveMembers(ctx, cacheFlow, nil, later))
@@ -142,12 +142,12 @@ func TestCachePurge(t *testing.T) {
 	day := 24 * time.Hour
 	for _, step := range []error{
 		c.SaveTeachers(ctx, 1, []int{142415}, cacheNow),
-		c.SaveMembers(ctx, 1, []int{cacheMember}, cacheNow),
+		c.SaveMembers(ctx, 1, rosterOf(cacheMember), cacheNow),
 		c.SaveTeachers(ctx, 2, []int{142415}, cacheNow.Add(-2*day)),
-		c.SaveMembers(ctx, 2, []int{cacheMember}, cacheNow.Add(-2*day)),
+		c.SaveMembers(ctx, 2, rosterOf(cacheMember), cacheNow.Add(-2*day)),
 		c.SaveTeachers(ctx, 3, []int{142415}, cacheNow.Add(-31*day)),
-		c.SaveMembers(ctx, 4, []int{cacheMember}, cacheNow.Add(-2*time.Hour)),
-		c.SaveMembers(ctx, 5, []int{cacheMember}, cacheNow.Add(-3*day)),
+		c.SaveMembers(ctx, 4, rosterOf(cacheMember), cacheNow.Add(-2*time.Hour)),
+		c.SaveMembers(ctx, 5, rosterOf(cacheMember), cacheNow.Add(-3*day)),
 	} {
 		if step != nil {
 			t.Fatal(step)

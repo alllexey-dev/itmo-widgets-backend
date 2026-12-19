@@ -36,6 +36,9 @@ var routes = []route{
 	{method: "GET", path: whole("/api/client/me")},
 	{method: "DELETE", path: whole("/api/client/self"), selfRevoke: true},
 	{method: "POST", path: whole("/api/client/pair/renew")},
+	{method: "GET", path: whole(agentDeliveryPath), clients: []wire.ClientType{wire.ClientTypeAgent}},
+	{method: "POST", path: whole(agentDeliveryPath + "/register"), clients: []wire.ClientType{wire.ClientTypeAgent}},
+	{method: "POST", path: whole(agentDeliveryPath + "/decision"), clients: []wire.ClientType{wire.ClientTypeAgent}},
 	{method: "PUT", path: whole("/api/client/status"), clients: itmoClients},
 	{method: "GET", path: whole("/api/client/sheets"), clients: []wire.ClientType{wire.ClientTypeAgent}, scope: wire.ConnectionScopeWatchMarks},
 	// The body determines which watch grants the agent needs. The service checks every one.
@@ -57,15 +60,17 @@ var routes = []route{
 }
 
 // phoneOnly are the app's ITMO.ID bearer's alone: approving clients, consent, the app's own identity, push
-// registration and the sport attempt reports of its pushes. An empty method is any.
+// registration, private sheet sync and the sport attempt reports of its pushes. An empty method is any.
 var phoneOnly = []struct {
 	method string
 	path   *regexp.Regexp
 }{
 	{"", whole("/api/users/me/pair/.*")},
+	{"", whole("/api/users/me/connections/" + anyPart + "/itmo-delivery(?:/.*)?")},
 	{"PUT", whole("/api/users/me/consent")},
 	{"PUT", whole("/api/users/me/id-token")},
 	{"", whole("/api/device/.*")},
+	{"", whole("/api/sheets/connections(?:/.*)?")},
 	{"POST", whole("/api/users/me/connections/" + anyPart + "/itmo-ended")},
 	{"POST", whole("/api/users/me/connections/" + anyPart + "/itmo-closed")},
 	{"POST", whole("/api/sport/attempts/report")},
