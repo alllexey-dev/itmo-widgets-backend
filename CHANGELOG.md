@@ -89,8 +89,10 @@
 - [Agent signals](docs/contracts/connections.md#check-signals):
   `POST /api/client/signals` accepts source names only and requests a
   [background check](docs/contracts/notifications.md#background-checks)
-  on the owner's Android and iOS devices. No registry change: the required
-  watch grants are not offered yet. Existing connections gain no rights.
+  on the owner's Android and iOS devices. Optional protocol-2 watch scopes
+  require a watch-aware phone and live grants. No registry grants are seeded;
+  existing connections gain no rights. Sheet access stays off without the
+  separate sync consent provider. Contract change: `openapi`, `openPairingWatch`.
 - Self-hosted agents are open to every enrolled user: pairing and every agent
   request check only `itmowidgets.connections.agent-enabled`, no longer the
   per-user grant of the closed beta. The scopes, the per-entry connection cap,

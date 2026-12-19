@@ -207,7 +207,8 @@ func (s *store) revoke(ctx context.Context, id uuid.UUID, now time.Time) error {
 
 // recordPoll is a heartbeat: written at most once per step, at once when the ITMO session state changes.
 func (s *store) recordPoll(ctx context.Context, id uuid.UUID, now, before time.Time, status wire.ItmoStatus) error {
-	_, err := s.q(ctx).Exec(ctx, `UPDATE connections SET last_poll_at = $2, itmo_status = $4
+	_, err := s.q(ctx).Exec(ctx, `UPDATE connections SET last_poll_at = $2, itmo_status = $4,
+		scopes=CASE WHEN $4='CLOSED' THEN array_to_string(array_remove(string_to_array(scopes, ','), 'watch:bars'), ',') ELSE scopes END
 		WHERE id = $1 AND (last_poll_at IS NULL OR last_poll_at < $3 OR itmo_status <> $4)`, id, now, before, itmoStatusName(status))
 	return err
 }
@@ -621,7 +622,7 @@ func (s *store) deleteAssertionsExpiredBefore(ctx context.Context, cutoff time.T
 
 // canSignal checks all grants in one statement against the live connection AND its current
 // registry entry. Never trust a cached registry or a client-supplied owner or scope list.
-// The watch scopes remain unavailable to pairing until the registry and phone support them.
+// Watch scopes are never seeded by default.
 func (s *store) canSignal(ctx context.Context, id, owner uuid.UUID, approvedAt time.Time, scopes, itmo []string, now time.Time) (bool, error) {
 	agentID, _ := legacyClientID(wire.ClientTypeAgent)
 	grants := make([]string, 0, len(scopes)+len(itmo))
@@ -642,4 +643,31 @@ func (s *store) canSignal(ctx context.Context, id, owner uuid.UUID, approvedAt t
 		  AND ARRAY(SELECT grant_id FROM connection_client_grants WHERE client_id=a.id) @> $8::text[]
 	)`, id, owner, approvedAt, agentID, scopes, nonNil(itmo), now, grants).Scan(&allowed)
 	return allowed, err
+}
+
+// watchGrants bypasses the display cache on approval, scope edits and agent reads.
+func (s *store) watchGrants(ctx context.Context, id string) ([]string, error) {
+	var grants []string
+	err := s.q(ctx).QueryRow(ctx, `SELECT ARRAY(
+		SELECT g.grant_id FROM connection_client_grants g JOIN connection_clients a ON a.id=g.client_id
+		WHERE a.id=$1 AND a.kind='agent' AND a.status='active' AND a.deployment='self_hosted'
+	)`, id).Scan(&grants)
+	return grants, err
+}
+
+// Expire only this owner's opened CONNECTs asking for sheets and unclaimed
+// approvals actually holding it. RENEW does not grant Widgets scopes.
+func (s *store) revokeSheetWatch(ctx context.Context, owner uuid.UUID, now time.Time) error {
+	_, err := s.q(ctx).Exec(ctx, `WITH removed AS (
+		UPDATE connections SET scopes=array_to_string(array_remove(string_to_array(scopes, ','), $2), ','),
+			revoked_at=CASE WHEN token_hash IS NULL THEN $3 ELSE revoked_at END
+		WHERE user_id=$1 AND revoked_at IS NULL AND $2=ANY(string_to_array(scopes, ','))
+		RETURNING id,token_hash
+	)
+	UPDATE connection_pair_challenges SET status='EXPIRED',sealed_bundle=NULL
+	WHERE opened_by=$1 AND kind='CONNECT' AND (
+		(status='PENDING' AND $2=ANY(string_to_array(scopes, ','))) OR
+		(status='APPROVED' AND connection_id IN (SELECT id FROM removed WHERE token_hash IS NULL))
+	)`, owner, string(wire.ConnectionScopeWatchSheets), now)
+	return err
 }

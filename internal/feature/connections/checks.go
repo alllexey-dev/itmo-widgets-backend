@@ -3,6 +3,7 @@ package connections
 import (
 	"context"
 	"maps"
+	"slices"
 	"sync"
 	"time"
 
@@ -23,10 +24,11 @@ const (
 
 // checkSignals forwards only source names to the owner's phone. It has no event log or job.
 type checkSignals struct {
-	store  *store
-	clock  clock.Clock
-	sender ports.CheckRequestSender
-	window signalWindow
+	store     *store
+	clock     clock.Clock
+	sender    ports.CheckRequestSender
+	sheetSync ports.SheetSyncConsent
+	window    signalWindow
 }
 
 func (s *checkSignals) submit(ctx context.Context, agent *auth.Connection, kinds []wire.CheckKind) error {
@@ -40,18 +42,26 @@ func (s *checkSignals) submit(ctx context.Context, agent *auth.Connection, kinds
 	scopes := make([]string, 0, len(kinds))
 	var itmo []string
 	for _, kind := range kinds {
-		switch kind {
-		case wire.CheckKindSchedule, wire.CheckKindMarks, wire.CheckKindQR:
-			itmo = append(itmo, grantItmoRefresh)
-		case wire.CheckKindBars:
-			itmo = append(itmo, grantItmoSSO)
-		case wire.CheckKindSheets:
-			// A public spreadsheet is read without a My ITMO session.
-		default:
+		scope := wire.ConnectionScope("watch:" + string(kind))
+		dep, ok := watchDependency(scope)
+		if !ok {
 			return apierr.InvalidBody()
 		}
-		scopes = append(scopes, "watch:"+string(kind))
+		if dep != "" {
+			itmo = append(itmo, dep)
+		}
+		scopes = append(scopes, string(scope))
 	}
+	if slices.Contains(kinds, wire.CheckKindSheets) {
+		enabled, err := syncEnabled(ctx, s.sheetSync, agent.UserID)
+		if err != nil {
+			return err
+		}
+		if !enabled {
+			return apierr.Denied()
+		}
+	}
+
 	allowed, err := s.store.canSignal(ctx, agent.ConnectionID, agent.UserID, agent.ApprovedAt, scopes, distinct(itmo), s.clock.Now())
 	if err != nil {
 		return err

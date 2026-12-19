@@ -30,6 +30,8 @@ type service struct {
 	log         *slog.Logger
 	pushDevices ports.InstallDevices
 	installs    ports.ClientInstalls
+	sheetSync   ports.SheetSyncConsent
+	locker      ports.UserLocker
 }
 
 func connectionNotFound() error { return apierr.NotFoundf("Connection not found") }
@@ -67,7 +69,7 @@ func (s *service) devices(ctx context.Context, userID uuid.UUID, currentInstall 
 		}
 		out.Connections = []wire.ConnectionInfo{}
 		for _, c := range listed {
-			info, err := s.info(ctx, c)
+			info, err := s.info(ctx, c, knowsWatch(ctx))
 			if err != nil {
 				return err
 			}
@@ -99,7 +101,7 @@ func (s *service) get(ctx context.Context, id uuid.UUID) (wire.ConnectionInfo, e
 		if c == nil {
 			return connectionNotFound()
 		}
-		out, err = s.info(ctx, c)
+		out, err = s.info(ctx, c, true)
 		return err
 	})
 	return out, err
@@ -135,6 +137,19 @@ func (s *service) owned(ctx context.Context, userID, id uuid.UUID) (*connection,
 func (s *service) updateScopes(ctx context.Context, userID, id uuid.UUID, scopes []wire.ConnectionScope, mayWiden bool) (wire.ConnectionInfo, error) {
 	var out wire.ConnectionInfo
 	err := s.db.InTx(ctx, func(ctx context.Context) error {
+		if slices.ContainsFunc(scopes, isWatch) && !knowsWatch(ctx) {
+			return apierr.UpdateRequiredf("Update the app to manage watch access")
+		}
+		// Use the same lock order as sync revocation: owner before connection.
+		if slices.Contains(scopes, wire.ConnectionScopeWatchSheets) {
+			found, err := s.locker.LockByID(ctx, userID)
+			if err != nil {
+				return err
+			}
+			if !found {
+				return connectionNotFound()
+			}
+		}
 		c, err := s.live(ctx, userID, id)
 		if err != nil {
 			return err
@@ -154,12 +169,18 @@ func (s *service) updateScopes(ctx context.Context, userID, id uuid.UUID, scopes
 		if !mayWiden && !containsAll(held, scopes) {
 			return apierr.PermissionDeniedf("Scopes are widened from the app")
 		}
-		c.Scopes = formatScopes(scopes)
+		if err := s.requireWatch(ctx, c, scopes, true); err != nil {
+			return err
+		}
+		c.Scopes = updatedScopes(c.Scopes, scopes, knowsWatch(ctx))
+		if utf16Len(c.Scopes) > maxStoredScopes {
+			return apierr.InvalidRequestDataf("Too many scopes")
+		}
 		if err := s.store.saveConnection(ctx, c); err != nil {
 			return err
 		}
 		s.log.Info("connection scopes changed", "connection", id, "user", userID)
-		out, err = s.info(ctx, c)
+		out, err = s.info(ctx, c, knowsWatch(ctx))
 		return err
 	})
 	return out, err
@@ -221,6 +242,7 @@ func (s *service) itmoClosed(ctx context.Context, userID, id uuid.UUID) error {
 			return apierr.BusinessRulef("The client is disconnected; report the ended session instead")
 		}
 		c.ItmoStatus = wire.ItmoStatusClosed
+		c.dropBarsWatch()
 		c.ItmoGrants = []string{}
 		if c.ItmoSid != nil {
 			now := s.clock.Now()
@@ -246,6 +268,9 @@ func (s *service) reportStatus(ctx context.Context, id uuid.UUID, itmo wire.Itmo
 			return connectionNotFound()
 		}
 		c.ItmoStatus = itmo
+		if itmo == wire.ItmoStatusClosed {
+			c.dropBarsWatch()
+		}
 		if version != nil {
 			v, err := cleanText(*version, maxVersion, "version")
 			if err != nil {
@@ -290,15 +315,25 @@ func (s *service) signOutInstall(ctx context.Context, userID, instanceID uuid.UU
 
 // info is ConnectionInfo: the registry's scopes of the client in order, then any it holds that the registry
 // dropped.
-func (s *service) info(ctx context.Context, c *connection) (wire.ConnectionInfo, error) {
+func (s *service) info(ctx context.Context, c *connection, watch bool) (wire.ConnectionInfo, error) {
 	client, err := s.registry.get(ctx, c.registryID())
 	if err != nil {
 		return wire.ConnectionInfo{}, err
 	}
 	held := c.scopeSet()
 	listed := distinct(append(clientScopes(client), sortScopes(held)...))
+	var allowed []wire.ConnectionScope
+	if watch {
+		allowed, err = s.usableWatch(ctx, c, listed, false)
+		if err != nil {
+			return wire.ConnectionInfo{}, err
+		}
+	}
 	scopes := make([]wire.ScopeGrant, 0, len(listed))
 	for _, sc := range listed {
+		if isWatch(sc) && !slices.Contains(allowed, sc) {
+			continue
+		}
 		scopes = append(scopes, wire.ScopeGrant{Scope: scopeInfo(ctx, sc), Granted: slices.Contains(held, sc)})
 	}
 	var lastUsed *time.Time

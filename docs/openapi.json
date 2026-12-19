@@ -3830,6 +3830,18 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "in": "query",
+            "name": "watch",
+            "description": "Set to 1 only when the phone understands watch scopes and separate BARS and sheet consent.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "enum": [
+                1
+              ]
+            }
           }
         ],
         "requestBody": {
@@ -3912,6 +3924,20 @@
     "/api/users/me/devices": {
       "get": {
         "operationId": "connections_devices",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "watch",
+            "description": "Set to 1 only when the phone understands watch scopes and separate BARS and sheet consent.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "enum": [
+                1
+              ]
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -4022,6 +4048,18 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "in": "query",
+            "name": "watch",
+            "description": "Set to 1 only when the phone understands watch scopes and separate BARS and sheet consent.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "enum": [
+                1
+              ]
+            }
           }
         ],
         "requestBody": {
@@ -4070,6 +4108,18 @@
             "schema": {
               "type": "integer",
               "format": "int32"
+            }
+          },
+          {
+            "in": "query",
+            "name": "watch",
+            "description": "Set to 1 only when the phone understands watch scopes and separate BARS and sheet consent.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "enum": [
+                1
+              ]
             }
           }
         ],
@@ -9725,6 +9775,7 @@
             ]
           },
           "scopes": {
+            "description": "Protocol 1 only: a watch approval must use granted and watch=1.",
             "type": [
               "array",
               "null"
@@ -9738,7 +9789,12 @@
                 "reviews:read",
                 "links:read",
                 "sport:queue",
-                "user"
+                "user",
+                "watch:schedule",
+                "watch:marks",
+                "watch:bars",
+                "watch:sheets",
+                "watch:qr"
               ]
             }
           },
@@ -10273,6 +10329,7 @@
             ]
           },
           "scopes": {
+            "description": "Protocol 1 only: watch scopes are not allowed here. Request explicit widgets:watch:* grants via grants.",
             "type": [
               "array",
               "null"
@@ -10286,7 +10343,12 @@
                 "reviews:read",
                 "links:read",
                 "sport:queue",
-                "user"
+                "user",
+                "watch:schedule",
+                "watch:marks",
+                "watch:bars",
+                "watch:sheets",
+                "watch:qr"
               ]
             }
           },
@@ -11859,7 +11921,12 @@
               "reviews:read",
               "links:read",
               "sport:queue",
-              "user"
+              "user",
+              "watch:schedule",
+              "watch:marks",
+              "watch:bars",
+              "watch:sheets",
+              "watch:qr"
             ]
           },
           "title": {
@@ -13352,6 +13419,7 @@
         "type": "object",
         "properties": {
           "scopes": {
+            "description": "Without watch=1, omit watch scopes; stored watch scopes are preserved.",
             "type": "array",
             "items": {
               "type": "string",
@@ -13362,7 +13430,12 @@
                 "reviews:read",
                 "links:read",
                 "sport:queue",
-                "user"
+                "user",
+                "watch:schedule",
+                "watch:marks",
+                "watch:bars",
+                "watch:sheets",
+                "watch:qr"
               ]
             }
           }

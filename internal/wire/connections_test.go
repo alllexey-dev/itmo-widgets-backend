@@ -26,7 +26,7 @@ func TestConnectionsFixtures(t *testing.T) {
 	if v1.Protocol != nil || v1.App != nil || v1.Grants != nil {
 		t.Errorf("openPairing: the protocol-1 preview carries protocol-2 fields: %+v", v1)
 	}
-	for _, file := range []string{"http/connections/openPairingProtocol2.json", "http/connections/openPairingConfidential.json"} {
+	for _, file := range []string{"http/connections/openPairingProtocol2.json", "http/connections/openPairingConfidential.json", "http/connections/openPairingWatch.json"} {
 		v2 := contract.RoundTripHTTP[wire.PairingPreview](t, file)
 		if v2.Protocol == nil || *v2.Protocol != 2 || v2.App == nil || v2.Grants == nil {
 			t.Errorf("%s: the protocol-2 preview lacks its fields: %+v", file, v2)

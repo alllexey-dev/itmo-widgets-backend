@@ -197,6 +197,24 @@ func TestGoldenOpen(t *testing.T) {
 	wantCalls(t, w.b.taken(), "open "+v+" "+pairCode+" 2")
 
 	w.b.preview = func(ctx context.Context) wire.PairingPreview {
+		if !knowsWatch(ctx) {
+			t.Fatal("missing watch negotiation")
+		}
+		var scopes []wire.ScopeInfo
+		grants := []wire.PairingGrant{{ID: grantItmoRefresh, Required: true}, {ID: grantItmoSSO}}
+		for _, kind := range wire.CheckKind("").EnumValues() {
+			info := scopeInfo(ctx, wire.ConnectionScope("watch:"+kind))
+			scopes = append(scopes, info)
+			grants = append(grants, wire.PairingGrant{ID: widgetsGrant(info.ID), Title: &info.Title, Description: &info.Description})
+		}
+		return wire.PairingPreview{ChallengeID: challengeID, Kind: wire.PairKindConnect, Client: wire.ClientTypeAgent, Name: "nas",
+			Version: ptr("1.2.0"), Platform: ptr("linux"), RequestedScopes: scopes, KeyCommitment: sampleCommitment,
+			ExpiresAt: expires, Protocol: ptr(2), App: ptr(appInfo(agentClient())), Grants: &grants}
+	}
+	w.golden(t, "http/connections/openPairingWatch.json", "POST", "/api/users/me/pair/"+pairCode+"/open?protocol=2&watch=1", nil, phone())
+	wantCalls(t, w.b.taken(), "open "+v+" "+pairCode+" 2")
+
+	w.b.preview = func(ctx context.Context) wire.PairingPreview {
 		service := serviceClient()
 		text := identityText(ctx)
 		var grants []wire.PairingGrant

@@ -46,12 +46,13 @@ type Deps struct {
 	// only by its deadline, an event, its successor or the client going away.
 	Interrupts func() <-chan struct{}
 
-	Push     ports.PushSender
-	Checks   ports.CheckRequestSender
-	Devices  ports.InstallDevices
-	Installs ports.ClientInstalls
-	Users    ports.UserReader
-	Locker   ports.UserLocker
+	Push      ports.PushSender
+	Checks    ports.CheckRequestSender
+	SheetSync ports.SheetSyncConsent
+	Devices   ports.InstallDevices
+	Installs  ports.ClientInstalls
+	Users     ports.UserReader
+	Locker    ports.UserLocker
 }
 
 // Module is the connections feature.
@@ -98,7 +99,7 @@ func New(deps Deps) *Module {
 	}
 	svc := &service{
 		db: deps.DB, store: s, registry: reg, access: acc, cfg: cfg, clock: deps.Clock, log: log,
-		pushDevices: deps.Devices, installs: deps.Installs,
+		pushDevices: deps.Devices, installs: deps.Installs, sheetSync: deps.SheetSync, locker: deps.Locker,
 	}
 	sig := newSignals()
 	ev := &events{db: deps.DB, store: s, clock: deps.Clock, signals: sig}
@@ -114,7 +115,7 @@ func New(deps Deps) *Module {
 			openLimiter:     ratelimit.NewWindow(opensPerWindow, 10*time.Minute, deps.Clock),
 			decisionLimiter: ratelimit.NewWindow(decisionsPerHour, time.Hour, deps.Clock),
 		},
-		checks: &checkSignals{store: s, clock: deps.Clock, sender: deps.Checks},
+		checks: &checkSignals{store: s, clock: deps.Clock, sender: deps.Checks, sheetSync: deps.SheetSync},
 		poller: &poller{db: deps.DB, store: s, events: ev, signals: sig, clock: deps.Clock, interrupts: deps.Interrupts},
 		admin:  &admin{db: deps.DB, store: s, registry: reg, service: svc, counters: deps.Counts, clock: deps.Clock},
 		jobs: &jobs{db: deps.DB, store: s, registry: reg, cfg: cfg, clock: deps.Clock, log: log, lease: deps.Lease,

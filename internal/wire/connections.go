@@ -46,10 +46,16 @@ const (
 	ConnectionScopeLinksRead     ConnectionScope = "links:read"
 	ConnectionScopeSportQueue    ConnectionScope = "sport:queue"
 	ConnectionScopeUser          ConnectionScope = "user"
+	ConnectionScopeWatchSchedule ConnectionScope = "watch:schedule"
+	ConnectionScopeWatchMarks    ConnectionScope = "watch:marks"
+	ConnectionScopeWatchBars     ConnectionScope = "watch:bars"
+	ConnectionScopeWatchSheets   ConnectionScope = "watch:sheets"
+	ConnectionScopeWatchQR       ConnectionScope = "watch:qr"
 )
 
 func (ConnectionScope) EnumValues() []string {
-	return []string{"sport", "friends:read", "schedule:write", "reviews:read", "links:read", "sport:queue", "user"}
+	return []string{"sport", "friends:read", "schedule:write", "reviews:read", "links:read", "sport:queue", "user",
+		"watch:schedule", "watch:marks", "watch:bars", "watch:sheets", "watch:qr"}
 }
 
 // ClientDeployment is where a client app runs: on the user's own machine for that user alone, or as a service

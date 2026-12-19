@@ -167,6 +167,8 @@ func TestClientSignalsBarsRequiresSSOAndLiveSessionButSheetsDoNot(t *testing.T) 
 	h.post(token, `{"kinds":["qr"]}`, 403, "access_denied")
 	must(t, h.m.service.itmoClosed(h.ctx, owner, id))
 	h.post(token, bars, 403, "access_denied")
+	h.post(token, `{"kinds":["sheets"]}`, 403, "access_denied")
+	h.m.checks.sheetSync = &testSheetConsent{owner: owner, on: true}
 	h.post(token, `{"kinds":["sheets"]}`, 200, "")
 	if len(h.push.calls) != 2 {
 		t.Fatal("wrong number of checks")
@@ -211,6 +213,7 @@ func TestClientSignalsScopeRemovedAfterAuthentication(t *testing.T) {
 	h.grants()
 	agent, err := h.m.resolver.Resolve(h.ctx, token)
 	must(t, err)
+	h.m.checks.sheetSync = &testSheetConsent{owner: agent.UserID, on: true}
 	h.exec(`UPDATE connections SET scopes='watch:marks' WHERE id=$1`, id)
 	err = h.m.checks.submit(h.ctx, agent, []wire.CheckKind{"marks", "sheets"})
 	wantCode(t, err, apierr.AccessDenied)
@@ -255,13 +258,13 @@ func TestClientSignalsConcurrentAgentsSendOnce(t *testing.T) {
 	}
 }
 
-func TestClientSignalsCannotEnableWatchByAdminOrPairing(t *testing.T) {
+func TestClientSignalsWatchNeedsProtocolTwoAndEnabledAgent(t *testing.T) {
 	h := signalSetup(t)
 	reg, err := h.m.registry.get(h.ctx, "itmo-widgets-agent")
 	must(t, err)
 	reg.Grants = append(reg.Grants, ports.ClientGrant{ID: "widgets:watch:marks"})
 	_, err = h.m.registry.save(h.ctx, *reg)
-	wantCode(t, err, apierr.InvalidRequestData)
+	must(t, err)
 	req := h.request(wire.ClientTypeAgent, "nas", wire.ConnectionScope("watch:marks"))
 	_, err = h.m.pairing.create(h.ctx, req, pgIP)
 	wantCode(t, err, apierr.InvalidRequestData)

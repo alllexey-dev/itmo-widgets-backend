@@ -157,7 +157,7 @@ func (h *handlers) open(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	out, err := h.b.open(withLanguage(r.Context(), r), user, r.PathValue("code"), protocol)
+	out, err := h.b.open(phoneContext(r), user, r.PathValue("code"), protocol)
 	if err != nil {
 		return err
 	}
@@ -177,7 +177,7 @@ func (h *handlers) approve(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	connectionID, err := h.b.approve(r.Context(), user, id, body)
+	connectionID, err := h.b.approve(phoneContext(r), user, id, body)
 	if err != nil {
 		return err
 	}
@@ -189,7 +189,7 @@ func (h *handlers) devices(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	out, err := h.b.devices(withLanguage(r.Context(), r), p.UserID, callerInstall(r))
+	out, err := h.b.devices(phoneContext(r), p.UserID, callerInstall(r))
 	if err != nil {
 		return err
 	}
@@ -210,7 +210,7 @@ func (h *handlers) updateScopes(w http.ResponseWriter, r *http.Request) error {
 	if err := httpx.ReadJSON(r, &body); err != nil {
 		return err
 	}
-	out, err := h.b.updateScopes(withLanguage(r.Context(), r), p.UserID, id, distinct(body.Scopes), p.IsBearer())
+	out, err := h.b.updateScopes(phoneContext(r), p.UserID, id, distinct(body.Scopes), p.IsBearer())
 	if err != nil {
 		return err
 	}
