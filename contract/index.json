@@ -80,6 +80,14 @@
     "minCore": "1.7.0"
   },
   {
+    "id": "PutSheetConnectionRequest",
+    "kind": "request",
+    "method": null,
+    "path": null,
+    "file": "requests/PutSheetConnectionRequest.json",
+    "minCore": "1.8.0"
+  },
+  {
     "id": "RegisterDeviceRequest",
     "kind": "request",
     "method": null,
@@ -760,6 +768,14 @@
     "minCore": "1.7.0"
   },
   {
+    "id": "deleteSheetConnection",
+    "kind": "http",
+    "method": "DELETE",
+    "path": "/api/sheets/connections/{subjectId}/{periodKey}",
+    "file": "http/sheets/deleteSheetConnection.json",
+    "minCore": "1.8.0"
+  },
+  {
     "id": "deleteSubjectLink",
     "kind": "http",
     "method": "DELETE",
@@ -1000,6 +1016,14 @@
     "minCore": "1.7.0"
   },
   {
+    "id": "putSheetConnection",
+    "kind": "http",
+    "method": "PUT",
+    "path": "/api/sheets/connections/{subjectId}/{periodKey}",
+    "file": "http/sheets/putSheetConnection.json",
+    "minCore": "1.8.0"
+  },
+  {
     "id": "reauth_required",
     "kind": "error",
     "method": null,
@@ -1134,6 +1158,14 @@
     "path": "/api/friends/{isu}/request",
     "file": "http/friends/sendFriendRequest.json",
     "minCore": "1.2.0"
+  },
+  {
+    "id": "sheetConnections",
+    "kind": "http",
+    "method": "GET",
+    "path": "/api/sheets/connections",
+    "file": "http/sheets/sheetConnections.json",
+    "minCore": "1.8.0"
   },
   {
     "id": "sheetRule",

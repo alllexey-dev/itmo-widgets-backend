@@ -29,6 +29,7 @@
   web as connections: enrollment, scopes, pairing, connection tokens and the
   `iw_client` cookie, the `client_session` rule, «Устройства», revoke, the
   agent event long-poll and who books a sport place.
+- [Private sheet connections](contracts/sheet-connections.md) - automatic sync with a connected agent, edit order and erasure.
 - [Sheet rules](contracts/sheet-rules.md) - the AI rule of a Google Sheet a
   link shares with a flow or everybody: eligibility, the two routes, statuses,
   reason codes and the rule shape.

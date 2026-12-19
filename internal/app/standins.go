@@ -35,10 +35,11 @@ var standIns = map[reflect.Type]any{
 	key[ports.MyItmoAuthFailures](): noMyItmo{},
 	key[ports.CredentialRotation](): noMyItmo{},
 	// connections: no agent is live, no event is written, no connection token or client session is known.
-	key[ports.AgentEvents]():       noAgents{},
-	key[ports.AgentReachability](): noAgents{},
-	key[auth.ConnectionResolver](): nil,
-	key[auth.ClientSessions]():     nil,
+	key[ports.SheetAgentPresence](): nil,
+	key[ports.AgentEvents]():        noAgents{},
+	key[ports.AgentReachability]():  noAgents{},
+	key[auth.ConnectionResolver]():  nil,
+	key[auth.ClientSessions]():      nil,
 	// social: friendship notices are delivered to nobody.
 	key[ports.FriendshipNotifier](): noFriendshipNotices{},
 	// isu_verification: its job is not registered, so nothing is kicked or fetched and nobody is a known flow member;

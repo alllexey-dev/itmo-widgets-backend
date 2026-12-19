@@ -251,6 +251,12 @@ mcp | PUT | /api/links/7c9e | links:read | false
 mcp | POST | /api/links/match | links:read | false
 agent | POST | /api/links/match | links:read | false
 web | POST | /api/links/match | user | true
+web | GET | /api/sheets/connections | user | false
+web | HEAD | /api/sheets/connections | user | false
+web | PUT | /api/sheets/connections/77/2026-1 | user | false
+web | DELETE | /api/sheets/connections/77/2026-1 | user | false
+agent | GET | /api/sheets/connections | links:read | false
+mcp | GET | /api/sheets/connections | links:read | false
 mcp | GET | /api/sport/auto-sign/limits | sport:queue | true
 mcp | POST | /api/sport/free-sign/entry/create | sport:queue | true
 mcp | POST | /api/sport/auto-sign/entry/create | sport:queue | true
