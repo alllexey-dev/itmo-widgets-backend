@@ -129,10 +129,11 @@ number, lesson, when it was reserved, push or agent), and what the user's
 devices report about it a `sport_attempt_reports` row (outcome, reason code,
 three device-clock instants, the FCM priorities, the install id, platform and
 app version)
-([attempt reports](sport-automation.md#attempt-reports)). They are technical
-logs for diagnosing bookings: no API shows them, they are deleted 30 days after
-the reservation (`SPORT_ATTEMPT_RETENTION_DAYS`) and with the
-account.
+([attempt reports](sport-automation.md#attempt-reports)). These rows help
+diagnose booking failures and decide when to retry or stop an entry. A
+stored `BOOKED` from the owner's device can satisfy only its own push entry.
+No API displays the reports. Both rows are deleted 30 days after the
+reservation (`SPORT_ATTEMPT_RETENTION_DAYS`) and with the account.
 
 ### ITMO.ID session ids
 

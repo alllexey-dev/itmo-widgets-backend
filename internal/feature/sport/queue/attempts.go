@@ -18,8 +18,8 @@ import (
 )
 
 // Diagnostics of sport attempts (docs/contracts/sport-automation.md, Attempt reports): one sport_attempts row per
-// reserved attempt, written in the reservation's transaction, and what devices report happened to it. Nothing here
-// changes queue state.
+// reserved attempt, written in the reservation's transaction, and what devices report happened to it.
+// A new BOOKED report satisfies its own entry; other reports inform the next reservation.
 
 // queueKind is the queue of an attempt as sport_attempts.queue and the metrics name it.
 type queueKind string
@@ -145,12 +145,17 @@ func (s *service) report(ctx context.Context, userID uuid.UUID, req wire.SportAt
 	}
 	var stored bool
 	err := s.db.InTx(ctx, func(ctx context.Context) error {
+		// Same lock order as reservation and account deletion: owner first, then the attempt.
+		if err := s.lockOwner(ctx, userID); err != nil {
+			return err
+		}
 		q := s.db.Q(ctx)
 		// The lock makes the per-attempt cap exact under concurrent reports of the same attempt.
 		var attemptID, lessonID int64
-		err := q.QueryRow(ctx, `SELECT id, lesson_id FROM sport_attempts
+		var reservedFor executor
+		err := q.QueryRow(ctx, `SELECT id, lesson_id, executor FROM sport_attempts
 			WHERE queue = $1 AND entry_id = $2 AND attempt = $3 AND user_id = $4 FOR UPDATE`,
-			string(key.Kind), key.EntryID, key.Attempt, userID).Scan(&attemptID, &lessonID)
+			string(key.Kind), key.EntryID, key.Attempt, userID).Scan(&attemptID, &lessonID, &reservedFor)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return apierr.NotFoundf("Attempt not found")
 		}
@@ -188,6 +193,11 @@ func (s *service) report(ctx context.Context, userID uuid.UUID, req wire.SportAt
 		}
 		stored = tag.RowsAffected() == 1
 		if stored {
+			if reservedFor == executorPush && req.Outcome == wire.SportAttemptOutcomeBooked {
+				if err := s.satisfyReportedEntry(ctx, userID, key, lessonID); err != nil {
+					return err
+				}
+			}
 			s.reports.Inc(ctx, string(key.Kind), string(req.Outcome))
 			if count == 0 {
 				s.firstReports.Inc(ctx, string(key.Kind), "")
@@ -199,6 +209,29 @@ func (s *service) report(ctx context.Context, userID uuid.UUID, req wire.SportAt
 		return nil
 	})
 	return stored, err
+}
+
+// The owner is already locked. A delayed report is still recorded, but never changes another
+// entry for the same lesson, even if the user cancelled and joined the queue again.
+func (s *service) satisfyReportedEntry(ctx context.Context, userID uuid.UUID, key attemptKey, lessonID int64) error {
+	if key.Kind == kindAuto {
+		e, err := s.st.findAuto(ctx, key.EntryID)
+		if err != nil || e == nil || e.UserID != userID || e.RealLessonID == nil || *e.RealLessonID != lessonID {
+			return err
+		}
+		if satisfyEntry(&e.entryState, s.now()) {
+			return s.st.updateAuto(ctx, e)
+		}
+		return nil
+	}
+	e, err := s.st.findFree(ctx, key.EntryID)
+	if err != nil || e == nil || e.UserID != userID || e.LessonID != lessonID {
+		return err
+	}
+	if satisfyEntry(&e.entryState, s.now()) {
+		return s.st.updateFree(ctx, e)
+	}
+	return nil
 }
 
 func priorityName(p *wire.SportAttemptPriority) *string {

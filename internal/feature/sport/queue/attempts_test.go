@@ -300,12 +300,12 @@ func TestAttemptOwnersReportIsStoredWithTheAppAndBackendTimeCountedOnce(t *testi
 	}
 }
 
-func TestAttemptReportChangesNoQueueState(t *testing.T) {
+func TestAttemptFailureAloneDoesNotReserveOrChangeStatus(t *testing.T) {
 	h := newHarness(t)
 	f := h.attemptFixture(kindAuto, true)
 	in := h.prepareAttempt(f, true)
 	before := h.entryJSON(f)
-	if _, err := h.s.report(h.ctx(), f.owner, attemptReport(in, wire.SportAttemptOutcomeBooked, ""), androidReporter()); err != nil {
+	if _, err := h.s.report(h.ctx(), f.owner, failedReport(in), androidReporter()); err != nil {
 		t.Fatal(err)
 	}
 	if after := h.entryJSON(f); after != before {
@@ -345,6 +345,9 @@ func TestAttemptRepeatedReportOfTheSameInstallChangesNothing(t *testing.T) {
 	h.counters.Drain()
 	if stored := must(h.s.report(h.ctx(), f.owner, attemptReport(in, wire.SportAttemptOutcomeBooked, ""), rep)); stored {
 		t.Fatal("stored twice")
+	}
+	if h.status(freeTable, f.entry) != "NOTIFIED" {
+		t.Fatal("the ignored duplicate satisfied the entry")
 	}
 	if rows := h.attemptReports(in); len(rows) != 1 || rows[0].Outcome != "FAILED" {
 		t.Fatalf("rows %+v", rows)

@@ -199,6 +199,13 @@ func (s *store) existsDeliverable(ctx context.Context, userID uuid.UUID) (bool, 
 	return exists, err
 }
 
+func (s *store) existsAlertingIOS(ctx context.Context, userID uuid.UUID) (bool, error) {
+	var exists bool
+	err := s.db.Q(ctx).QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM push_devices
+		WHERE user_id = $1 AND platform = 'IOS' AND `+deliverable+`)`, userID).Scan(&exists)
+	return exists, err
+}
+
 // deleteIfTokenMatches removes a device only while it still holds token: a registration that took the row over in
 // the meantime keeps it.
 func (s *store) deleteIfTokenMatches(ctx context.Context, deviceID uuid.UUID, token string) (int64, error) {

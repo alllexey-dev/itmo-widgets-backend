@@ -223,10 +223,33 @@ func (s *store) unresolvedCandidates(ctx context.Context, key string) ([]candida
 		ORDER BY created_at ASC, id ASC`, key)
 }
 
-func (s *store) boundCandidates(ctx context.Context, lessonID int64) ([]candidate, error) {
-	return s.candidates(ctx, `SELECT id, user_id FROM sport_auto_sign_entries
-		WHERE real_lesson_id = $1 AND status IN ('WAITING', 'NOTIFIED') AND NOT is_cancelled
-		ORDER BY created_at ASC, id ASC`, lessonID)
+// Read each queue once per poll, not once per lesson with places. A reservation still rechecks
+// the candidate under the owner lock. Each lesson's slice keeps the SQL FIFO order.
+func (s *store) byLesson(ctx context.Context, sql string, ids []int64) (map[int64][]candidate, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	rows, err := s.db.Q(ctx).Query(ctx, sql, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make(map[int64][]candidate)
+	for rows.Next() {
+		var id int64
+		var c candidate
+		if err := rows.Scan(&id, &c.EntryID, &c.UserID); err != nil {
+			return nil, err
+		}
+		out[id] = append(out[id], c)
+	}
+	return out, rows.Err()
+}
+
+func (s *store) boundCandidates(ctx context.Context, ids []int64) (map[int64][]candidate, error) {
+	return s.byLesson(ctx, `SELECT real_lesson_id, id, user_id FROM sport_auto_sign_entries
+		WHERE real_lesson_id = ANY($1) AND status IN ('WAITING', 'NOTIFIED') AND NOT is_cancelled
+		ORDER BY created_at ASC, id ASC`, ids)
 }
 
 func (s *store) expiredAutoCandidates(ctx context.Context, cutoff time.Time) ([]candidate, error) {
@@ -363,10 +386,10 @@ func (s *store) currentFreeQueues(ctx context.Context) ([]wire.SportFreeSignQueu
 	return out, rows.Err()
 }
 
-func (s *store) freeCandidates(ctx context.Context, lessonID int64) ([]candidate, error) {
-	return s.candidates(ctx, `SELECT id, user_id FROM sport_free_sign_entries
-		WHERE lesson_id = $1 AND status IN ('WAITING', 'NOTIFIED') AND NOT is_cancelled
-		ORDER BY created_at ASC, id ASC`, lessonID)
+func (s *store) freeCandidates(ctx context.Context, ids []int64) (map[int64][]candidate, error) {
+	return s.byLesson(ctx, `SELECT lesson_id, id, user_id FROM sport_free_sign_entries
+		WHERE lesson_id = ANY($1) AND status IN ('WAITING', 'NOTIFIED') AND NOT is_cancelled
+		ORDER BY created_at ASC, id ASC`, ids)
 }
 
 // expiredFreeCandidates is deliberately a superset, not the rule: a free deadline tracks a lesson that a catalog

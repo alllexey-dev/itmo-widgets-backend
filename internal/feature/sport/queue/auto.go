@@ -25,8 +25,9 @@ const (
 	maxAutoSignLimit = 100
 	// limitWindow is the rolling window of the limit.
 	limitWindow = 30 * 24 * time.Hour
-	// defaultMaxAttempts is the column default of max_notification_attempts as the entities set it.
-	defaultMaxAttempts = 10
+	// New reservations have a hard ceiling in addition to the unanswered-push limit.
+	// Existing entries retain the limit they were created with.
+	defaultMaxAttempts = 50
 )
 
 // autoSignLimit is the stored limit; a stored value that is not a number in range (only SQL can write one) counts as

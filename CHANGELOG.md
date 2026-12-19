@@ -17,6 +17,12 @@
   one line per module. The server's stack files need the same edits before
   the deploy, as listed in the [cut-over runbook](docs/ops/go-cutover.md),
   which also has the checks and the rollback.
+- Sport: check places three seconds after each pass, backing off to a minute
+  on upstream errors. Serve both queues on each pass. Reserve up to the
+  available places in FIFO order in the free queue. Stop on a booked report
+  and [retry by outcome](docs/contracts/sport-automation.md#retry-intervals),
+  with a five-minute floor for iOS alerts. Stop after five unanswered pushes
+  in a row; new entries have an overall cap of 50 (ITMO.Widgets#792).
 - The Kotlin sources, the Gradle build, its CI job and the Kotlin image's
   `deploy/Dockerfile` are removed: the Kotlin implementation is the tag
   `v1.23.1`, its last release. The migrations moved to `migrations/` and the
@@ -77,7 +83,8 @@
   takes `SportAttemptReportRequest {attempt, lessonId, outcome, reason?,
   receivedAt, startedAt?, finishedAt}`, one report per attempt and install
   (`X-Client` `install`), stored as sent; unknown and foreign attempts are 404.
-  Diagnostics only: a report never changes queue state. The executor of an
+  Reports also inform [retry timing](docs/contracts/sport-automation.md#retry-intervals).
+  The executor of an
   attempt is now decided once at the reservation, and delivery follows it. New
   daily counters `sport_attempt`, `sport_attempt_report` and
   `sport_attempt_reported`. Attempts and reports are deleted 30 days after the

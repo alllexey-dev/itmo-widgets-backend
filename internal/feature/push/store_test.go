@@ -257,6 +257,16 @@ func TestHasDeliverableDeviceSkipsAnIOSDeviceWithoutAlerts(t *testing.T) {
 	if ok, err := f.s.HasDeliverableDevice(ctx, f.user); !ok || err != nil {
 		t.Fatal(ok, err)
 	}
+	if ok, err := f.s.HasAlertingIOSDevice(ctx, f.user); ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	f.seed(t, f.user, "synthetic-alerting", func(d *device) { d.Platform, d.AlertsAllowed = client.AppPlatformIOS, true })
+	if ok, err := f.s.HasAlertingIOSDevice(ctx, f.user); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	if ok, err := f.s.HasAlertingIOSDevice(ctx, f.other); ok || err != nil {
+		t.Fatal(ok, err)
+	}
 }
 
 func TestAdminReadsTheDevicesTheirBuildsAndLogins(t *testing.T) {

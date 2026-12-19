@@ -64,6 +64,7 @@ func (noPush) SendTyped(context.Context, uuid.UUID, string, any, time.Time, wire
 	return nil
 }
 
+func (noPush) HasAlertingIOSDevice(context.Context, uuid.UUID) (bool, error) { return false, nil }
 func (noPush) HasDeliverableDevice(context.Context, uuid.UUID) (bool, error) { return false, nil }
 
 type noClients struct{}

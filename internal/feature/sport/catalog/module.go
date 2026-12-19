@@ -57,14 +57,15 @@ type Deps struct {
 
 // service is the catalog: the refresh, the jobs and the bookings.
 type service struct {
-	db    *db.DB
-	st    store
-	clock clock.Clock
-	log   *slog.Logger
-	rep   *reporter
-	lease Lease
-	term  func() (int64, bool)
-	boot  startupState
+	db     *db.DB
+	st     store
+	clock  clock.Clock
+	log    *slog.Logger
+	rep    *reporter
+	lease  Lease
+	term   func() (int64, bool)
+	boot   startupState
+	limits limitsState
 	// credential is what the jobs last saw of the My ITMO credential: credentialUnknown, credentialStored or
 	// credentialMissing; a change is logged once.
 	credential atomic.Int32
