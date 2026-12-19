@@ -20,8 +20,8 @@ import (
 // The port of the Kotlin BackendStartupTest: the whole process (New and Run) on PostgreSQL with every module on and
 // every outside system faked on loopback, then requests of every module end to end with the real modules bound to
 // each other. It also covers what wave 1 could not, each unit having run against fakes of its neighbours: a stale web
-// cookie on /api/moderation, the consent route of the connections security test, a friend action reaching the agent
-// event of a connected agent, a report reaching moderation and a decision reaching back both targets, and the admin
+// cookie on /api/moderation, the consent route of the connections security test, phone-only friendship pushes
+// beside a live agent, a report reaching moderation and a decision reaching back both targets, and the admin
 // pages over the real ports.
 
 const (
@@ -198,25 +198,7 @@ func TestStartupEndToEnd(t *testing.T) {
 	h.do("GET", "/api/moderation/cases", "", "Cookie: iw_client="+stale).expect(t, "stale cookie", 401, "reauth_required")
 	h.do("GET", "/api/moderation/cases", "", "Cookie: iw_client="+fresh).expect(t, "fresh cookie", 200, "")
 
-	// A friend action reaches the friend's devices and the agent event of the friend's live agent.
-	agent, agentHash := connectionToken("a")
-	exec(t, p.d, `INSERT INTO connections (id, user_id, client, name, scopes, token_hash, created_at, approved_at)
-		VALUES ($1, $2, 'AGENT', 'Synthetic agent', 'friends:read', $3, now(), now())`, uuid.New(), friend, agentHash)
-	agentAuth := "Authorization: Bearer " + agent
-	h.do("GET", "/api/client/events?after=0&wait=0", "", agentAuth).expect(t, "first poll", 200, "")
-	h.do("POST", fmt.Sprintf("/api/friends/%d/request", friendISU), "", bearer(t, o, ownerISU)).expect(t, "friend request", 200, "")
-	events := h.do("GET", "/api/client/events?after=0&wait=10", "", agentAuth).expect(t, "events", 200, "")
-	if !strings.Contains(events.body, fmt.Sprint(ownerISU)) {
-		t.Fatalf("agent events %s", events.body)
-	}
-	eventually(t, 10*time.Second, "friend push", func() bool {
-		for _, m := range o.pushed() {
-			if m.Token == "synthetic-friend-token" {
-				return true
-			}
-		}
-		return false
-	})
+	p.friendshipRoundTrip(t, owner, friend, webCookie)
 
 	// Moderation: a report on a published link and one on a published review open cases (threshold 1); the
 	// moderator's HIDE reaches back each target through the target registry.
@@ -364,4 +346,54 @@ func (p *process) moderationRoundTrip(t *testing.T, owner uuid.UUID) {
 		t.Fatalf("notices %d", n)
 	}
 	h.do("GET", "/api/users/me/moderation-notices", "", bearer(t, o, ownerISU)).expect(t, "notices", 200, "")
+}
+
+func (p *process) friendshipRoundTrip(t *testing.T, owner, friend uuid.UUID, webCookie string) {
+	t.Helper()
+	h, o := p.http, p.o
+	// Both recipients have a live agent with friends:read. Neither the request nor its acceptance
+	// should add an agent event. Drain the actual after-commit deliveries before checking absence.
+	agentFor := func(user uuid.UUID, fill string) string {
+		token, hash := connectionToken(fill)
+		exec(t, p.d, `INSERT INTO connections (id, user_id, client, name, scopes, token_hash, created_at, approved_at)
+			VALUES ($1, $2, 'AGENT', 'Synthetic agent', 'friends:read', $3, now(), now())`, uuid.New(), user, hash)
+		auth := "Authorization: Bearer " + token
+		h.do("GET", "/api/client/events?after=0&wait=0", "", auth).expect(t, "first poll", 200, "")
+		return auth
+	}
+	friendAgent, ownerAgent := agentFor(friend, "a"), agentFor(owner, "b")
+	h.do("POST", fmt.Sprintf("/api/friends/%d/request", friendISU), "", bearer(t, o, ownerISU)).expect(t, "friend request", 200, "")
+	p.waitNotices(t.Context())
+	h.do("POST", fmt.Sprintf("/api/friends/%d/accept", ownerISU), "", bearer(t, o, friendISU)).expect(t, "friend acceptance", 200, "")
+	p.waitNotices(t.Context())
+	for token, event := range map[string]string{"synthetic-friend-token": "REQUEST_RECEIVED", "synthetic-owner-token": "REQUEST_ACCEPTED"} {
+		sent := 0
+		for _, m := range o.pushed() {
+			if m.Token == token && strings.Contains(m.Data["data"], "FRIENDSHIP_EVENT_PAYLOAD") && strings.Contains(m.Data["data"], event) {
+				sent++
+			}
+		}
+		if sent != 1 {
+			t.Fatalf("%s: sent %d phone pushes", event, sent)
+		}
+	}
+	if n := p.count(t, `SELECT count(*) FROM connection_events WHERE user_id IN ($1,$2) AND type='FRIENDSHIP_EVENT_PAYLOAD'`, owner, friend); n != 0 {
+		t.Fatalf("friendship notifications created %d agent events", n)
+	}
+	// Reading the list remains independent of agent event delivery.
+	mcp, mcpHash := connectionToken("m")
+	exec(t, p.d, `INSERT INTO connections (id, user_id, client, name, scopes, token_hash, created_at, approved_at)
+		VALUES ($1, $2, 'MCP', 'Synthetic reader', 'friends:read', $3, now(), now())`, uuid.New(), owner, mcpHash)
+	for _, auth := range []string{webCookie, "Authorization: Bearer " + mcp, ownerAgent, bearer(t, o, ownerISU)} {
+		friends := h.do("GET", "/api/friends", "", auth).expect(t, "authorised friends read", 200, "")
+		if !strings.Contains(friends.body, fmt.Sprint(friendISU)) {
+			t.Fatal("missing accepted friend")
+		}
+	}
+	for _, auth := range []string{friendAgent, ownerAgent} {
+		page := h.do("GET", "/api/client/events?after=0&wait=0", "", auth).expect(t, "poll after friendship", 200, "")
+		if !strings.Contains(page.body, `"events":[]`) || !strings.Contains(page.body, `"nextCursor":0`) {
+			t.Fatal("friendship moved an agent cursor")
+		}
+	}
 }

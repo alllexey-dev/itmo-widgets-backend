@@ -126,6 +126,24 @@ host:  driver (go run ./cmd/replay) --> 127.0.0.1:<base+0..4>
   `postgres`/`replay`), the fake's control API and the rehearsal backend on
   127.0.0.1.
 
+## Friendship event history
+
+Kotlin `v1.23.1` copied friend requests and acceptances into a live
+`friends:read` agent's log. Go now sends only the device push. Two scenarios
+compare retained history rather than expecting this old write on both sides:
+
+- `connections/events` seeds the same synthetic pending friendship and
+  historical event, then a queued sport event. It still compares the
+  payload, cursor, replay, gaps, superseded waits and scope filtering.
+- `social/friendship-events` reads friends before the first heartbeat,
+  narrows to sport and checks that the historical row is hidden while
+  its cursor advances. The account deletion also removes that history.
+
+No comparison exception is needed. Go's `TestStartupEndToEnd` covers both
+pushes with live agents and no new events. `TestAgentOverHTTP` verifies
+that an actual sport append wakes a parked poll without waiting for the
+next scheduler tick.
+
 ## Reading the report
 
 `reports/<time>/report.md` is for a person, `report.json` for tools (every step

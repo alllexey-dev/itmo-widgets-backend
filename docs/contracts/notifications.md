@@ -172,9 +172,8 @@ the built `Message`.
   `attempt` key. The agent result pushes never instruct the receiving device
   to book. Android 2.3.x ignores the new refusal type; iOS 2.3.x can show
   the localised alert but does not map that type to the sport channel.
-- Friendships also go to the event log of an agent live for `friends:read`,
-  next to the push.
-- Friendships: the social module returns notices; the users module's profile
+- Friendships go only to the recipient's devices, even with an agent live
+  for `friends:read`. The social module returns notices; the users module's profile
   action hands them, after the commit, to a goroutine of their own (never the
   request's), bounded by 10 seconds, so the answer does not wait for FCM. The
   social notifier (`internal/feature/social/notifier.go`) builds the payload in

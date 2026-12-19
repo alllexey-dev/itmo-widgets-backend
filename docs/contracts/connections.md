@@ -136,7 +136,7 @@ into new fields or routes only. Requests send scope ids; answers carry them as
 |---|---|---|
 | any | - | [client routes](#client-routes), `GET /api/app/**` |
 | `sport` | `SPORT_FREE_SIGN_LESSONS_PAYLOAD`, `SPORT_AUTO_SIGN_LESSONS_PAYLOAD` | `GET /api/sport/{auto,free}-sign/entry/my`, `POST /api/sport/{auto,free}-sign/lesson/{lessonId}/{mark-satisfied,cancel}`, `POST /api/sport/sign/sync` |
-| `friends:read` | `FRIENDSHIP_EVENT_PAYLOAD` | `GET /api/friends` |
+| `friends:read` | historical `FRIENDSHIP_EVENT_PAYLOAD` only | `GET /api/friends` |
 | `schedule:write` | - | `POST /api/schedule/lessons/sync` |
 | `reviews:read` | - | `GET /api/teachers/{isu}/reviews`, `GET /api/teachers/summary-levels` |
 | `links:read` | - | `GET /api/subjects/{subjectId}/links` |
@@ -657,6 +657,9 @@ ClientEvent {seq: long, id: string, type: string, occurredAt: instant, expiresAt
   idempotency key; delivery is at least once. `expiresAt` is the push's
   deadline, at most 7 days after `occurredAt`. Events are kept until then, at
   most the newest 1000 per user; ack is the next poll's `after`.
+- Friend requests and acceptances no longer append events or advance a
+  cursor. An agent with `friends:read` can still read older entries until
+  normal retention removes them. The scope still permits `GET /api/friends`.
 - Every poll is a heartbeat: the time (at most once a minute) and `itmo` (at
   once when it changes). An agent is **live** for a scope while it has the
   scope and polled within the liveness window (3 min, fixed in `internal/platform/config`); live for
@@ -681,9 +684,7 @@ executor gets each attempt:
 The agent reports a booking with
 `POST /api/sport/{auto,free}-sign/lesson/{lessonId}/mark-satisfied`. A
 [refusal](sport-automation.md#agent-refusals) names one agent attempt;
-older agents only cancel by lesson, which never sends a refusal notification. A
-friendship event goes to the devices as before and, when an agent is live for
-`friends:read`, also to the event log.
+older agents only cancel by lesson, which never sends a refusal notification.
 
 ### Agent booked push
 

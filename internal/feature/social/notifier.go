@@ -2,7 +2,6 @@ package social
 
 import (
 	"context"
-	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -16,16 +15,14 @@ import (
 // PushLifetime: a friendship event older than this is no longer news; the app shows the state on its next refresh.
 const PushLifetime = 12 * time.Hour
 
-// Notifier delivers friendship notices (ports.FriendshipNotifier): to every device of the recipient and, when the
-// recipient has a live agent with friends:read, as an agent event. It holds no transaction around the network.
+// Notifier delivers friendship notices only to the recipient's devices.
+// It holds no transaction around the network.
 type Notifier struct {
 	db      *db.DB
 	users   ports.UserReader
 	privacy ports.Privacy
 	friends ports.FriendReader
 	push    ports.PushSender
-	agents  ports.AgentReachability
-	events  ports.AgentEvents
 }
 
 // Deliver sends the push a notice owes unless the friendship moved on since: a request already answered or a
@@ -36,16 +33,7 @@ func (n *Notifier) Deliver(ctx context.Context, notice ports.FriendshipNotice) e
 		return err
 	}
 	expiresAt := notice.OccurredAt.Add(PushLifetime)
-	if err := n.push.SendData(ctx, notice.RecipientID, *payload, expiresAt, alert(*payload), nil); err != nil {
-		return err
-	}
-	live, err := n.agents.IsLive(ctx, notice.RecipientID, wire.ConnectionScopeFriendsRead)
-	if err != nil || !live {
-		return err
-	}
-	key := fmt.Sprintf("friend:%s:%d:%d", notice.Event, notice.ActorISU, notice.OccurredAt.Unix())
-	_, err = n.events.Append(ctx, notice.RecipientID, payload.FcmType(), key, *payload, expiresAt)
-	return err
+	return n.push.SendData(ctx, notice.RecipientID, *payload, expiresAt, alert(*payload), nil)
 }
 
 // currentPayload reads the recipient, the actor and their relation in one short read transaction, never around the
@@ -73,7 +61,7 @@ func (n *Notifier) currentPayload(ctx context.Context, notice ports.FriendshipNo
 		if err != nil {
 			return err
 		}
-		// The payload leaves through FCM and to agents: the birthday stays in the answers of the API.
+		// The birthday stays in API answers, never in the push.
 		data.Birthday = nil
 		out = &wire.FriendshipEventPayload{Event: notice.Event, User: data, OccurredAt: jsonx.NewOffsetDateTime(notice.OccurredAt)}
 		return nil

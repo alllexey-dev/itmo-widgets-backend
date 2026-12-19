@@ -35,8 +35,6 @@ type Deps struct {
 	Privacy  ports.Privacy
 	Profiles ports.Profiles
 	Push     ports.PushSender
-	Agents   ports.AgentReachability
-	Events   ports.AgentEvents
 }
 
 // Module is the social feature.
@@ -58,9 +56,8 @@ func New(deps Deps) *Module {
 		actions: deps.Counters.Counter(Metric),
 	}
 	return &Module{
-		service: s,
-		notifier: &Notifier{db: deps.DB, users: deps.Users, privacy: deps.Privacy, friends: s, push: deps.Push,
-			agents: deps.Agents, events: deps.Events},
+		service:    s,
+		notifier:   &Notifier{db: deps.DB, users: deps.Users, privacy: deps.Privacy, friends: s, push: deps.Push},
 		statistics: &Statistics{db: deps.DB},
 		usage:      FriendUsage{db: deps.DB},
 		profiles:   deps.Profiles,

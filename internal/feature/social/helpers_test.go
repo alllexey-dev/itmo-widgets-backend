@@ -134,28 +134,6 @@ func (p *pushes) SendTyped(context.Context, uuid.UUID, string, any, time.Time, w
 	panic("not used")
 }
 
-// agents is AgentReachability and AgentEvents: the users with a live friends:read agent, and the appended events.
-type agents struct {
-	live   map[uuid.UUID]bool
-	events []appended
-}
-
-type appended struct {
-	user      uuid.UUID
-	typ, key  string
-	payload   any
-	expiresAt time.Time
-}
-
-func (a *agents) IsLive(_ context.Context, userID uuid.UUID, scope wire.ConnectionScope) (bool, error) {
-	return scope == wire.ConnectionScopeFriendsRead && a.live[userID], nil
-}
-
-func (a *agents) Append(_ context.Context, userID uuid.UUID, typ, key string, payload any, expiresAt time.Time) (bool, error) {
-	a.events = append(a.events, appended{userID, typ, key, payload, expiresAt})
-	return true, nil
-}
-
 // fixture is the module over a fresh database with two users and fakes for the rest.
 type fixture struct {
 	d        *db.DB
@@ -165,7 +143,6 @@ type fixture struct {
 	users    *users
 	privacy  *privacy
 	pushes   *pushes
-	agents   *agents
 	m        *Module
 	s        *Service
 	ids      map[int]uuid.UUID
@@ -179,13 +156,12 @@ func setup(t *testing.T) *fixture {
 		users:   &users{byID: map[uuid.UUID]ports.User{}},
 		privacy: &privacy{data: map[int]wire.UserData{}},
 		pushes:  &pushes{},
-		agents:  &agents{live: map[uuid.UUID]bool{}},
 		ids:     map[int]uuid.UUID{},
 	}
 	f.counters = metrics.NewDailyCounters(f.clock)
 	f.locker = &locker{d: f.d}
 	f.m = New(Deps{DB: f.d, Clock: f.clock, Counters: f.counters, Locker: f.locker, Users: f.users, Privacy: f.privacy,
-		Push: f.pushes, Agents: f.agents, Events: f.agents})
+		Push: f.pushes})
 	f.s = f.m.Service()
 	f.user(t, first, "Synthetic first")
 	f.user(t, second, "Synthetic second")

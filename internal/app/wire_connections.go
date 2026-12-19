@@ -13,7 +13,7 @@ import (
 // file.
 //
 // Provides auth.ConnectionResolver and auth.ClientSessions (the security filters), AgentEvents and AgentReachability
-// (social, sport), ConnectionLastUsed (activity) and ConnectionsAdmin (admin). The CONNECTIONS usage row is m.Usage(),
+// (sport), ConnectionLastUsed (activity) and ConnectionsAdmin (admin). The CONNECTIONS usage row is m.Usage(),
 // for the admin statistics.
 //
 // Interrupts closes when the process starts shutting down or loses the lease (interrupts.go): parked long-polls

@@ -406,14 +406,15 @@ func socialAccountDeletion(s *replay.S) {
 	lists(s, "peer after the web deletion", peer)
 }
 
-// socialFriendshipEvents: an agent live for friends:read gets REQUEST_RECEIVED and REQUEST_ACCEPTED as events
-// (connection_events, compared in the databases); retries and other actions add none.
+// The archived Kotlin image still appends events for a live friends:read
+// agent. Exercise REST before the first heartbeat, then poll as sport only.
+// TestStartupEndToEnd covers the intentional difference with a live reader.
 func socialFriendshipEvents(s *replay.S) {
 	owner, actor := s.User(isuEvAgentOwner), s.User(isuEvActor)
 	owner.Enroll()
 	actor.Enroll()
-	agent := owner.ConnectAgent("friendsagent", []string{"friends:read"})
-	s.Step("agent polls: live", replay.Req{Method: "GET", Path: "/api/client/events?wait=0", Auth: agent, Want: 200})
+	agent := owner.ConnectAgent("friendsagent", []string{"friends:read", "sport"})
+	historicalFriendRequest(s, isuEvAgentOwner, isuEvActor)
 	act(s, "actor asks owner", actor, isuEvAgentOwner, "request", 200)
 	act(s, "actor asks again", actor, isuEvAgentOwner, "request", 200)
 	act(s, "owner rejects", owner, isuEvActor, "reject", 200)
@@ -424,12 +425,20 @@ func socialFriendshipEvents(s *replay.S) {
 	s.Step("agent friends", replay.Req{Method: "GET", Path: "/api/friends", Auth: agent, Want: 200})
 	s.Step("agent cannot write", replay.Req{Method: "DELETE", Path: friendPath(isuEvActor, ""), Auth: agent, Want: 403})
 	s.Step("agent cannot read privacy", replay.Req{Method: "GET", Path: "/api/users/me/privacy", Auth: agent, Want: 403})
-	s.Step("agent events", replay.Req{Method: "GET", Path: "/api/client/events?wait=0", Auth: agent, Want: 200})
+	s.Step("stop reading friends before polling", replay.Req{Method: "PUT", Path: "/api/users/me/connections/{{friendsagent.connectionId}}/scopes", Auth: owner.Bearer(),
+		JSON: map[string]any{"scopes": []string{"sport"}}, Want: 200})
+	s.Step("agent polls: live for sport", replay.Req{Method: "GET", Path: "/api/client/events?wait=0", Auth: agent, Want: 200})
+	s.Step("agent no longer reads friends", replay.Req{Method: "GET", Path: "/api/friends", Auth: agent, Want: 403})
 	act(s, "owner asks the actor again (friends)", owner, isuEvActor, "request", 200)
 	act(s, "actor removes owner", actor, isuEvAgentOwner, "remove", 200)
 	act(s, "owner asks actor anew", owner, isuEvActor, "request", 200)
 	act(s, "actor crosses it", actor, isuEvAgentOwner, "request", 200)
-	s.Step("agent events at the end", replay.Req{Method: "GET", Path: "/api/client/events?wait=0", Auth: agent, Want: 200})
+	page := s.Step("agent events at the end", replay.Req{Method: "GET", Path: "/api/client/events?wait=0", Auth: agent, Want: 200})
+	for _, side := range replay.Sides {
+		if page.Str(side, "data.nextCursor") != "1" || page.Str(side, "data.events.0.type") != "" {
+			s.Failf("%s: expected only a filtered historical row", side)
+		}
+	}
 
 	// The owner, with the agent and a phone registered, deletes the account: the connection and its events go.
 	s.Step("owner registers the phone", replay.Req{Method: "POST", Path: "/api/device/register-device", Auth: owner.Bearer(), Want: 200,

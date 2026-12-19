@@ -87,6 +87,9 @@
   change: `openapi`, `myPrivacySettings`, `updateMyPrivacySettings`, the new
   `updateMyPrivacySettingsBirthday` and `UserPrivacySettingsBirthday`,
   `myUserData`, and every fixture with a `UserData`.
+- Friend requests and acceptances still notify the recipient's devices
+  but no longer add [agent events](docs/contracts/connections.md#events).
+  `friends:read` keeps list access and existing events expire normally.
 - Sport attempt reports name the FCM priority, with
   `V42__sport_attempt_priority.sql`: `SportAttemptReportRequest` takes the
   optional `priority` (what the message arrived with) and `originalPriority`
