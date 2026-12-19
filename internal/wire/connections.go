@@ -8,6 +8,18 @@ import (
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/jsonx"
 )
 
+// WatchedSheet is the read-only, account-wide plan for an authorised agent.
+type WatchedSheet struct {
+	SheetID string        `json:"sheetId"`
+	Cells   []WatchedCell `json:"cells"`
+}
+
+type WatchedCell struct {
+	GID        int64  `json:"gid"`
+	Column     int    `json:"column"`
+	HeaderHash string `json:"headerHash"`
+}
+
 // ClientType is the kind of a connected client (docs/contracts/connections.md#clients): the beta switches and the
 // client routes go by kind, what a client may request by its entry in the registry. `app` is for client apps
 // registered later.
@@ -46,10 +58,15 @@ const (
 	ConnectionScopeLinksRead     ConnectionScope = "links:read"
 	ConnectionScopeSportQueue    ConnectionScope = "sport:queue"
 	ConnectionScopeUser          ConnectionScope = "user"
+	ConnectionScopeWatchSchedule ConnectionScope = "watch:schedule"
+	ConnectionScopeWatchMarks    ConnectionScope = "watch:marks"
+	ConnectionScopeWatchBars     ConnectionScope = "watch:bars"
+	ConnectionScopeWatchQR       ConnectionScope = "watch:qr"
 )
 
 func (ConnectionScope) EnumValues() []string {
-	return []string{"sport", "friends:read", "schedule:write", "reviews:read", "links:read", "sport:queue", "user"}
+	return []string{"sport", "friends:read", "schedule:write", "reviews:read", "links:read", "sport:queue", "user",
+		"watch:schedule", "watch:marks", "watch:bars", "watch:qr"}
 }
 
 // ClientDeployment is where a client app runs: on the user's own machine for that user alone, or as a service
@@ -364,3 +381,8 @@ type DeviceConnectedPayload struct {
 }
 
 func (DeviceConnectedPayload) FcmType() string { return DeviceConnectedPayloadType }
+
+// ClientSignalsRequest is the agent's batch of source names. The connection supplies the owner.
+type ClientSignalsRequest struct {
+	Kinds []CheckKind `json:"kinds" jsonx:"required"`
+}

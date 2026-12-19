@@ -1693,6 +1693,56 @@
         ]
       }
     },
+    "/api/client/sheets": {
+      "get": {
+        "operationId": "client_sheets",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListWatchedSheet"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "connections"
+        ]
+      }
+    },
+    "/api/client/signals": {
+      "post": {
+        "operationId": "client_signals",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClientSignalsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseUnit"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "connections"
+        ]
+      }
+    },
     "/api/client/status": {
       "put": {
         "operationId": "client_status",
@@ -3800,6 +3850,18 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "in": "query",
+            "name": "watch",
+            "description": "Set to 1 only when the phone understands watch scopes and separate BARS access.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "enum": [
+                1
+              ]
+            }
           }
         ],
         "requestBody": {
@@ -3882,6 +3944,20 @@
     "/api/users/me/devices": {
       "get": {
         "operationId": "connections_devices",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "watch",
+            "description": "Set to 1 only when the phone understands watch scopes and separate BARS access.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "enum": [
+                1
+              ]
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -3992,6 +4068,18 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "in": "query",
+            "name": "watch",
+            "description": "Set to 1 only when the phone understands watch scopes and separate BARS access.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "enum": [
+                1
+              ]
+            }
           }
         ],
         "requestBody": {
@@ -4040,6 +4128,18 @@
             "schema": {
               "type": "integer",
               "format": "int32"
+            }
+          },
+          {
+            "in": "query",
+            "name": "watch",
+            "description": "Set to 1 only when the phone understands watch scopes and separate BARS access.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "enum": [
+                1
+              ]
             }
           }
         ],
@@ -8975,6 +9075,38 @@
           "success"
         ]
       },
+      "ApiResponseListWatchedSheet": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/WatchedSheet"
+            }
+          },
+          "error": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ErrorDetails"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "error",
+          "success"
+        ]
+      },
       "ApiResponseModerationCase": {
         "type": "object",
         "properties": {
@@ -9695,6 +9827,7 @@
             ]
           },
           "scopes": {
+            "description": "Protocol 1 only: a watch approval must use granted and watch=1.",
             "type": [
               "array",
               "null"
@@ -9708,7 +9841,11 @@
                 "reviews:read",
                 "links:read",
                 "sport:queue",
-                "user"
+                "user",
+                "watch:schedule",
+                "watch:marks",
+                "watch:bars",
+                "watch:qr"
               ]
             }
           },
@@ -9879,6 +10016,29 @@
         "required": [
           "connection",
           "isu"
+        ]
+      },
+      "ClientSignalsRequest": {
+        "type": "object",
+        "properties": {
+          "kinds": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 5,
+            "items": {
+              "type": "string",
+              "enum": [
+                "schedule",
+                "marks",
+                "bars",
+                "sheets",
+                "qr"
+              ]
+            }
+          }
+        },
+        "required": [
+          "kinds"
         ]
       },
       "ClientStatusRequest": {
@@ -10220,6 +10380,7 @@
             ]
           },
           "scopes": {
+            "description": "Protocol 1 only: watch scopes are not allowed here. Request explicit widgets:watch:* grants via grants.",
             "type": [
               "array",
               "null"
@@ -10233,7 +10394,11 @@
                 "reviews:read",
                 "links:read",
                 "sport:queue",
-                "user"
+                "user",
+                "watch:schedule",
+                "watch:marks",
+                "watch:bars",
+                "watch:qr"
               ]
             }
           },
@@ -11806,7 +11971,11 @@
               "reviews:read",
               "links:read",
               "sport:queue",
-              "user"
+              "user",
+              "watch:schedule",
+              "watch:marks",
+              "watch:bars",
+              "watch:qr"
             ]
           },
           "title": {
@@ -13299,6 +13468,7 @@
         "type": "object",
         "properties": {
           "scopes": {
+            "description": "Without watch=1, omit watch scopes; stored watch scopes are preserved.",
             "type": "array",
             "items": {
               "type": "string",
@@ -13309,7 +13479,11 @@
                 "reviews:read",
                 "links:read",
                 "sport:queue",
-                "user"
+                "user",
+                "watch:schedule",
+                "watch:marks",
+                "watch:bars",
+                "watch:qr"
               ]
             }
           }
@@ -13630,6 +13804,50 @@
         "required": [
           "entries",
           "lessonIds"
+        ]
+      },
+      "WatchedCell": {
+        "type": "object",
+        "properties": {
+          "column": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 18277
+          },
+          "gid": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 999999999999
+          },
+          "headerHash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        },
+        "required": [
+          "column",
+          "gid",
+          "headerHash"
+        ]
+      },
+      "WatchedSheet": {
+        "type": "object",
+        "properties": {
+          "cells": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WatchedCell"
+            }
+          },
+          "sheetId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{20,128}$"
+          }
+        },
+        "required": [
+          "cells",
+          "sheetId"
         ]
       }
     }

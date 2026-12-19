@@ -197,6 +197,24 @@ func TestGoldenOpen(t *testing.T) {
 	wantCalls(t, w.b.taken(), "open "+v+" "+pairCode+" 2")
 
 	w.b.preview = func(ctx context.Context) wire.PairingPreview {
+		if !knowsWatch(ctx) {
+			t.Fatal("missing watch negotiation")
+		}
+		var scopes []wire.ScopeInfo
+		grants := []wire.PairingGrant{{ID: grantItmoRefresh, Required: true}, {ID: grantItmoSSO}}
+		for _, kind := range []string{"schedule", "marks", "bars", "qr"} {
+			info := scopeInfo(ctx, wire.ConnectionScope("watch:"+kind))
+			scopes = append(scopes, info)
+			grants = append(grants, wire.PairingGrant{ID: widgetsGrant(info.ID), Title: &info.Title, Description: &info.Description})
+		}
+		return wire.PairingPreview{ChallengeID: challengeID, Kind: wire.PairKindConnect, Client: wire.ClientTypeAgent, Name: "nas",
+			Version: ptr("1.2.0"), Platform: ptr("linux"), RequestedScopes: scopes, KeyCommitment: sampleCommitment,
+			ExpiresAt: expires, Protocol: ptr(2), App: ptr(appInfo(agentClient())), Grants: &grants}
+	}
+	w.golden(t, "http/connections/openPairingWatch.json", "POST", "/api/users/me/pair/"+pairCode+"/open?protocol=2&watch=1", nil, phone())
+	wantCalls(t, w.b.taken(), "open "+v+" "+pairCode+" 2")
+
+	w.b.preview = func(ctx context.Context) wire.PairingPreview {
 		service := serviceClient()
 		text := identityText(ctx)
 		var grants []wire.PairingGrant
@@ -252,6 +270,20 @@ func TestGoldenDevicesAndConnections(t *testing.T) {
 	wantCalls(t, w.b.taken(), "signOutInstall "+v+" "+otherInstallID.String()+" "+installID.String())
 }
 
+const sampleHeaderHash = "1111111111111111111111111111111111111111111111111111111111111111"
+
+func sampleWatchPlan() []wire.WatchedSheet {
+	return []wire.WatchedSheet{{SheetID: "synthetic_sheet_id_42",
+		Cells: []wire.WatchedCell{{GID: 1, Column: 3, HeaderHash: sampleHeaderHash}}}}
+}
+
+func TestGoldenWatchSheets(t *testing.T) {
+	w := newWebHarness(t, agentConnectionID, "watch:marks")
+	w.b.watched = sampleWatchPlan()
+	w.golden(t, "http/client/clientSheets.json", "GET", watchSheetPath, nil, asAgent())
+	wantCalls(t, w.b.taken(), "watchSheets "+agentConnectionID.String())
+}
+
 func TestGoldenClientRoutes(t *testing.T) {
 	w := newWebHarness(t, webConnectionID, "sport", "friends:read")
 	v := w.viewer.String()
@@ -274,6 +306,9 @@ func TestGoldenClientRoutes(t *testing.T) {
 		CreatedAt: webNow, ExpiresAt: webNow.Add(time.Hour)}}, nextCursor: 7}
 	w.golden(t, "http/client/clientEvents.json", "GET", "/api/client/events?after=4&wait=0&itmo=ok", nil, asAgent())
 	wantCalls(t, w.b.taken(), "poll "+webConnectionID.String()+" 4 0 ok")
+
+	w.golden(t, "http/client/clientSignals.json", "POST", "/api/client/signals", contract.Read(t, "requests/ClientSignalsRequest.json"), asAgent())
+	wantCalls(t, w.b.taken(), "signal "+webConnectionID.String()+" [marks qr]")
 
 	w.golden(t, "http/client/updateClientStatus.json", "PUT", "/api/client/status", `{"itmo":"closed","version":"1.2.1"}`, asAgent())
 	wantCalls(t, w.b.taken(), "reportStatus "+webConnectionID.String()+" closed 1.2.1")

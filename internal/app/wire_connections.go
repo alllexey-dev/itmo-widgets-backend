@@ -30,6 +30,7 @@ func wireConnections(a *App) module.Module {
 		Lease:          a.lease,
 		Interrupts:     a.interrupts.current,
 		Push:           provided[ports.PushSender](a),
+		Checks:         provided[ports.CheckRequestSender](a),
 		Devices:        provided[ports.InstallDevices](a),
 		Installs:       provided[ports.ClientInstalls](a),
 		Users:          provided[ports.UserReader](a),
@@ -42,6 +43,10 @@ func wireConnections(a *App) module.Module {
 	provide[ports.ConnectionLastUsed](a, m.LastUsed())
 	provide[ports.ConnectionsAdmin](a, m.Admin())
 	provide[ports.ConnectionsAccountDeletion](a, m.AccountDeletion())
+	// Sheets comes after connections. Until it is bound, the watch list is unavailable.
+	afterBuild(a, func() {
+		m.BindSheets(provided[ports.SheetWatchSource](a))
+	})
 	addUsage(a, m.Usage())
 	return m
 }

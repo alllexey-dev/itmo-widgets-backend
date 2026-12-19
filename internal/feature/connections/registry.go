@@ -245,6 +245,13 @@ func validateClient(c *ports.ConnectionClient) error {
 	ids := make([]string, 0, len(c.Grants))
 	for _, g := range c.Grants {
 		ids = append(ids, g.ID)
+		if mustBeOptional(c, g.ID) && g.Required {
+			return apierr.InvalidRequestDataf("Watch grants and the agent's SSO must be optional")
+		}
+		if g.RequestedByDefault && (g.ID == widgetsGrant(wire.ConnectionScopeWatchBars) ||
+			(watchAgent(c) && g.ID == grantItmoSSO)) {
+			return apierr.InvalidRequestDataf("SSO and BARS require an explicit choice")
+		}
 	}
 	if len(distinct(ids)) != len(ids) {
 		return apierr.InvalidRequestDataf("Each grant at most once")

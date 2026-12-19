@@ -36,6 +36,7 @@ type fakeBackend struct {
 	devs     wire.UserDevices
 	info     wire.ConnectionInfo
 	slice    eventsSlice
+	watched  []wire.WatchedSheet
 	isu      int
 }
 
@@ -135,6 +136,14 @@ func (f *fakeBackend) reportStatus(_ context.Context, id uuid.UUID, itmo wire.It
 
 func (f *fakeBackend) signOutInstall(_ context.Context, userID, id uuid.UUID, install *uuid.UUID) error {
 	return f.record("signOutInstall", userID, id, install)
+}
+
+func (f *fakeBackend) signal(_ context.Context, agent *auth.Connection, kinds []wire.CheckKind) error {
+	return f.record("signal", agent.ConnectionID, kinds)
+}
+
+func (f *fakeBackend) watchSheets(_ context.Context, agent *auth.Connection) ([]wire.WatchedSheet, error) {
+	return f.watched, f.record("watchSheets", agent.ConnectionID)
 }
 
 func (f *fakeBackend) poll(_ context.Context, agent *auth.Connection, after int64, wait int, itmo string) (eventsSlice, error) {
