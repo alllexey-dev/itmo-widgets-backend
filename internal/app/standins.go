@@ -35,6 +35,7 @@ var standIns = map[reflect.Type]any{
 	key[ports.MyItmoAuthFailures](): noMyItmo{},
 	key[ports.CredentialRotation](): noMyItmo{},
 	// connections: no agent is live, no event is written, no connection token or client session is known.
+	key[ports.AgentSportReports](): nil,
 	key[ports.AgentEvents]():       noAgents{},
 	key[ports.AgentReachability](): noAgents{},
 	key[auth.ConnectionResolver](): nil,

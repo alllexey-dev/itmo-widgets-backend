@@ -38,6 +38,7 @@ var routes = []route{
 	{method: "POST", path: whole("/api/client/pair/renew")},
 	{method: "PUT", path: whole("/api/client/status"), clients: itmoClients},
 	{method: "GET", path: whole("/api/client/events"), clients: []wire.ClientType{wire.ClientTypeAgent}, events: true},
+	{method: "POST", path: whole("/api/client/sport/attempts/rejected"), scope: wire.ConnectionScopeSport, clients: []wire.ClientType{wire.ClientTypeAgent}},
 	{method: "GET", path: whole("/api/app/.+")},
 	{method: "GET", path: whole("/api/sport/(auto|free)-sign/entry/my"), scope: wire.ConnectionScopeSport},
 	{method: "POST", path: whole("/api/sport/(auto|free)-sign/lesson/" + idPart + "/(mark-satisfied|cancel)"), scope: wire.ConnectionScopeSport},

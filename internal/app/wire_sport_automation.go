@@ -29,6 +29,7 @@ func wireSportAutomation(a *App) module.Module {
 		Settings:             provided[ports.AppSettingStore](a),
 		Devices:              provided[ports.Deliverability](a),
 		Agents:               provided[ports.AgentReachability](a),
+		AgentReports:         provided[ports.AgentSportReports](a),
 		Push:                 provided[ports.PushSender](a),
 		Events:               provided[ports.AgentEvents](a),
 	})

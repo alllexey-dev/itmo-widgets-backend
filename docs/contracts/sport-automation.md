@@ -374,8 +374,9 @@ stored `BOOKED` for a push immediately satisfies that exact entry under the
 owner lock, including the final attempt. It cannot revive a cancelled or
 expired entry, affect a replacement entry for the same lesson, create an
 official booking, or change quota or attempt counters. A report ignored as a
-duplicate or over the per-attempt limit has no effect. An agent still uses
-`mark-satisfied` or `cancel`; a phone report cannot settle an agent attempt.
+duplicate or over the per-attempt limit has no effect. An agent uses
+`mark-satisfied` or an [explicit refusal](#agent-refusals); an ordinary
+`cancel` is never evidence of a refusal. A phone report cannot settle an agent attempt.
 Booking sync remains authoritative for the list of confirmed bookings.
 
 **Reservations.** Every reserved attempt writes one `sport_attempts` row in the
@@ -444,10 +445,9 @@ Answers:
   installs of the user (two phones) keep a report each. Reports without an
   install id share one slot per attempt: the first is kept. At most 5 reports
   are kept per attempt; more answer 200 and are not stored.
-- **Agent attempts.** A reserved `AGENT` attempt gets no report: an agent tells
-  Backend only what it books or what My ITMO refuses, through
-  `POST /api/sport/{auto,free}-sign/lesson/{lessonId}/{mark-satisfied,cancel}`,
-  and acknowledges events with its next poll's `after`
+- **Agent attempts.** An `AGENT` reservation gets no device report. Agents
+  confirm bookings with `mark-satisfied`, report explicit refusals separately
+  and acknowledge events with the next poll's `after`
   ([connected clients](connections.md#events)).
 - **Counting.** Reservations and reports are also counted per day
   ([server statistics](server-statistics.md#what-is-counted)): reserved push
@@ -459,6 +459,38 @@ Answers:
   ([account deletion](../ops/account-deletion.md)).
 - **Logs.** Nothing about a report is logged; the stored row holds no token,
   name or payload.
+
+### Agent refusals
+
+`POST /api/client/sport/attempts/rejected` accepts
+`{"attempt":"sport-free:11:1","lessonId":9001}`. The attempt is the event's
+exact `id`. Send this only for a definitive My ITMO refusal, after ruling
+out a booking that already succeeded. Do not send a reason. Full capacity,
+loss of session, transport failures and user cancellations are not refusals.
+
+- Only the active self-hosted `itmo-widgets-agent` with `sport`, live
+  My ITMO refresh access, a current poll and the same approval as on
+  authentication may report. Approval must precede or equal the reservation.
+  The owner's unexpired event must match the attempt and queue. Events are
+  per owner, not per connection: this is an agent assertion, not a My ITMO
+  receipt or proof of which of the owner's agents executed the attempt.
+- An invalid key or non-positive lesson id is 400. A foreign, unknown,
+  mismatched or device attempt is 404. Missing authorisation or event is 403.
+- Under the owner lock only the current `AGENT` reservation for that entry,
+  number, timestamp and lesson can cancel it. The entry must be `NOTIFIED`
+  or just have reached `GAVE_UP_NOTIFYING` on its exact last attempt.
+  The original event, the 15-minute agent interval and the actual eligibility
+  deadline must still hold. A changed auto match, a confirmed booking,
+  cancellation, satisfaction, expiry or replacement prevents the transition.
+- Success returns `data: {}`, including an obsolete or repeated report while
+  still authorised. Only a committed cancellation triggers one best-effort
+  [notification](notifications.md) to the owner's devices. There is no
+  device report, quota change, extra attempt or retry of the notification.
+- Deploy Backend before the updated agent. Old agents keep sending a
+  lesson-wide `cancel` without this alert. A newer agent on an older Backend
+  must treat an unsupported route (403 under the previous agent policy) or
+  failed report as unconfirmed, never fall back to cancelling a whole lesson.
+  The existing queue rules still apply.
 
 ## One active instance
 

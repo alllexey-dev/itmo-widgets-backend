@@ -23,6 +23,11 @@
   and [retry by outcome](docs/contracts/sport-automation.md#retry-intervals),
   with a five-minute floor for iOS alerts. Stop after five unanswered pushes
   in a row; new entries have an overall cap of 50 (ITMO.Widgets#792).
+- An agent can [report a refused sport attempt](docs/contracts/sport-automation.md#agent-refusals)
+  by its event ID. Only a committed cancellation of that entry notifies
+  the owner. Plain cancellations and older agents do not trigger this alert.
+  Contract change: `openapi`, `reportAgentSportRejection`, `SportRejectedAttemptRequest`,
+  `SPORT_AGENT_REJECTED_PAYLOAD`.
 - The Kotlin sources, the Gradle build, its CI job and the Kotlin image's
   `deploy/Dockerfile` are removed: the Kotlin implementation is the tag
   `v1.23.1`, its last release. The migrations moved to `migrations/` and the
