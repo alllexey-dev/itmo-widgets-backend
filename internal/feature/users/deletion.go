@@ -166,7 +166,7 @@ func (s *Service) DeleteAccount(ctx context.Context, isu int) error {
 			`DELETE FROM user_study_groups WHERE user_id = $1`,
 			`DELETE FROM user_settings WHERE user_id = $1`,
 			// app_settings, service_credentials and teacher_summaries set their editor to NULL themselves; client
-			// installs, and pairing challenges renewing a deleted connection, cascade. Any reference nobody handled
+			// installs, sheet sync and renewing pairing challenges cascade. Any reference nobody handled
 			// fails here and rolls everything back.
 			`DELETE FROM users WHERE id = $1`,
 		} {

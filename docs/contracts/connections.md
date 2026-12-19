@@ -168,8 +168,9 @@ to send a choice back.
 Phone-only routes take the app's ITMO.ID bearer alone: `/api/users/me/pair/**`,
 `PUT /api/users/me/consent`, `PUT /api/users/me/id-token`, `/api/device/**`,
 `POST /api/users/me/connections/{id}/itmo-ended`,
-`POST /api/users/me/connections/{id}/itmo-closed`, `POST /api/sport/attempts/report`
-and widening scopes. Any other
+`/api/users/me/connections/{id}/itmo-delivery` and its subpaths,
+`POST /api/users/me/connections/{id}/itmo-closed`, `POST /api/sport/attempts/report`,
+`/api/sheets/connections` and its subpaths, and widening scopes. Any other
 connection request is 403 `access_denied` before a handler runs
 (`internal/feature/connections/policy.go`).
 
@@ -443,6 +444,9 @@ Released apps log and drop the unknown type.
 
 ## Client routes
 
+The optional [session delivery pilot](session-delivery.md) has separate
+agent and phone routes. It is off by default.
+
 | Route | Clients | Body | Data |
 |---|---|---|---|
 | `GET /api/client/me` | any | - | `ClientMe {isu, name, pictureUrl, groups, roles, connection: ConnectionInfo}` |
@@ -598,6 +602,7 @@ is a fixed value there.
 | Environment variable | Default | Meaning |
 |---|---|---|
 | `AGENT_ENABLED` | `true` | agents for every enrolled user; off answers agents 403 `permission_denied` and routes every attempt to devices |
+| `AGENT_DELIVERY_ENABLED` | `false` | [deferred session delivery](session-delivery.md) for a registered self-hosted agent |
 | `MCP_ENABLED` | `true` | MCP servers for every enrolled user |
 | - (liveness) | `3m` | an agent is live while it polled within this; more than a minute |
 | - (max per client) | `5` | live connections per user and registry entry without its own `maxPerUser` |
@@ -612,6 +617,37 @@ idempotent. Wake-ups and rate limits are in memory per instance, and a
 waiting poll also rechecks the user's sequence every 5 seconds, so an event
 appended by another instance arrives at most that much later; the registry
 cache reloads every minute, at once on the instance that wrote it.
+
+## Deferred session storage
+
+V47 stores one slot for the [session delivery pilot](session-delivery.md).
+It grants no new access. The self-hosted public `itmo-widgets-agent`
+must explicitly confirm keeping its latest protocol-2 ITMO pairing within two
+minutes of the claim. A QR claim by itself never enables delivery. The pairing
+marker stays on the connection after J8 removes the old challenge.
+
+- The phone names its connection, pairing, exact approval and current delivery
+  version (initially zero). Publishing increments the version, not the approval.
+  Repeating an identical pending offer does not extend its lifetime. Only one
+  sealed blob (48 to 16384 bytes) can wait, at most seven days and never past
+  the proposed session's expiry. The agent reads it without consuming it.
+- Only a matching agent acknowledgement moves the approval and switches
+  the active session and ITMO grants. The phone must have approved the grants;
+  they must still be allowed by the registry. A smaller grant set requires
+  closing the old session first. Changing Widgets scopes is not a delivery.
+- A cancellation, rejection, timeout, revocation, incompatible registry change, closing
+  the current session or starting a QR renewal removes the pending blob without
+  activating the proposed session. No pending delivery blocks disconnection.
+- The unused session (old after acknowledgement, proposed after cancellation)
+  remains reserved for phone-side logout until confirmed closed or expired.
+  The [client session filter](#the-client_session-rule) covers both session ids.
+  A new publish must wait for cleanup. A registered agent's QR renewal also
+  needs the current session closed before approval and resets the pairing marker.
+  The phone must identify the exact session it closed; a late report for an old
+  session cannot close the replacement. Legacy pairings need no such marker.
+- After cleanup the slot retains only the latest delivery id, version and phase
+  on the connection. Retries reference the delivery id and version. Removing
+  the account or connection erases the entire slot.
 
 ## Storage and privacy
 

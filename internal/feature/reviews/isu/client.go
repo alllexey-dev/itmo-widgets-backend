@@ -18,15 +18,16 @@ import (
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/db"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/jsonx"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/outbound"
+	"github.com/alllexey-dev/itmo-widgets-backend/internal/ports"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/wire"
 )
 
-// Client reads ISU flow pages. It returns numbers only: names and groups are never read.
+// Client reads ISU flow pages. Only the roster includes names, for link matching.
 type Client interface {
 	// Login opens an APEX session with the identity cookie.
 	Login(ctx context.Context, identity string) (*Session, error)
-	// Members are the ISU numbers of the flow's members on day; empty when ISU reports no data.
-	Members(ctx context.Context, s *Session, flowID int64, day jsonx.LocalDate) ([]int, error)
+	// Members are the ISU numbers and names of the flow's members on day; empty when ISU reports no data.
+	Members(ctx context.Context, s *Session, flowID int64, day jsonx.LocalDate) ([]ports.FlowMember, error)
 	// Teachers are the ISU numbers of the teachers in the flow's schedule; empty is valid.
 	Teachers(ctx context.Context, s *Session, flowID int64) ([]int, error)
 }
@@ -236,14 +237,14 @@ func (c *HTTPClient) Login(ctx context.Context, identity string) (*Session, erro
 	return session, nil
 }
 
-func (c *HTTPClient) Members(ctx context.Context, s *Session, flowID int64, day jsonx.LocalDate) ([]int, error) {
+func (c *HTTPClient) Members(ctx context.Context, s *Session, flowID int64, day jsonx.LocalDate) ([]ports.FlowMember, error) {
 	if db.Active(ctx) {
 		return nil, ErrInTransaction
 	}
 	where := "members/" + strconv.FormatInt(flowID, 10)
 	target := c.apexURL("f?p=" + app + ":GR:" + s.ID() + "::NO:RP:GR_TYPE,GR_DATE,ID_POTOK,ID_DISTP:potok," +
 		day.In(time.UTC).Format(memberDayLayout) + "," + strconv.FormatInt(flowID, 10) + ",")
-	var members []int
+	members := []ports.FlowMember{}
 	seen := map[int]bool{}
 	minRow := 1
 	for index := range maxMemberPages {
@@ -254,7 +255,7 @@ func (c *HTTPClient) Members(ctx context.Context, s *Session, flowID int64, day 
 		report := doc.membersReport()
 		if report == nil {
 			if index == 0 && doc.noData() {
-				return []int{}, nil
+				return members, nil
 			}
 			return nil, &Failure{Category: Mapping, Where: where, Reason: "no-report"}
 		}
@@ -265,14 +266,11 @@ func (c *HTTPClient) Members(ctx context.Context, s *Session, flowID int64, day 
 			}
 			if !seen[isu] {
 				seen[isu] = true
-				members = append(members, isu)
+				members = append(members, ports.FlowMember{ISU: isu, Name: memberName(cell)})
 			}
 		}
 		next, row, ok := c.nextPage(doc, at, minRow)
 		if !ok {
-			if members == nil {
-				members = []int{}
-			}
 			return members, nil
 		}
 		minRow, target = row, next

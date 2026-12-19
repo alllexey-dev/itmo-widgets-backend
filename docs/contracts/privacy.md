@@ -152,6 +152,39 @@ the account. An ITMO.ID access token of a connected client's own session is
 refused ([`client_session`](connections.md#the-client_session-rule)). The IP
 addresses, labels and times of ITMO.ID sessions stay on the phone.
 
+### Flow names and shared sheets
+
+The [ISU cache](../ops/isu-verification.md) holds a member's number, name
+when available and a normalized key until the roster is replaced or purged.
+[Matching](subject-links.md#sheet-matching) requires the caller to belong
+to the flow according to a roster no older than one day. The server reads a
+public spreadsheet without the user's credentials. It does not store the
+export or add names from it to the cache. A private save never starts a match.
+The author's preview and the verdict kept with a shared revision for
+moderation contain only aggregate evidence, not the rosters or individual
+grades. Counts for small samples are suppressed.
+
+### Private sheet connection sync
+
+[Sheet connection sync](sheet-connections.md) is automatic while the owner
+has a claimed self-hosted ITMO.Widgets agent, including one paired earlier.
+Only that account's app bearer can access the full settings. Only an
+unambiguous row confirmed by the owner's ISU qualifies; other rows stay local.
+
+Backend stores the subject, period, sheet and optional link IDs, tab and
+column references, header digests, formula choices and the snapshot's
+generation and revision. A sheet ID can identify the sheet and a digest
+can be recognizable. No workbook, row key, occurrence, names, raw headers,
+labels, AI summary, read value or baseline is part of the sync contract.
+Disconnecting the last qualifying agent or deleting the account erases
+the entire server snapshot. An offline agent remains connected.
+
+Pairing does not itself grant read access. An agent authorised for
+`watch:marks` may read only the sheet ID and the tab, column and header
+digest for each input to the chosen total. It resolves the owner's row
+on its own machine. It gets neither the formula nor the separate official
+total displayed alongside it. No copy is stored on Backend per agent.
+
 ## Authentication
 
 - A request is authenticated by an ITMO.ID access token (`Authorization:

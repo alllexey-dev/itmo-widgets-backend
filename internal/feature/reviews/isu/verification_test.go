@@ -12,6 +12,7 @@ import (
 
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/config"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/db"
+	"github.com/alllexey-dev/itmo-widgets-backend/internal/ports"
 	testclock "github.com/alllexey-dev/itmo-widgets-backend/internal/testkit/clock"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/testkit/pgtest"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/wire"
@@ -493,10 +494,10 @@ func TestMaintenancePurgesAndRenewsAfterAWeek(t *testing.T) {
 	day := 24 * time.Hour
 	for _, err := range []error{
 		cache.SaveTeachers(h.ctx, 1, []int{teacher}, vNow.Add(-2*day)),
-		cache.SaveMembers(h.ctx, 1, []int{firstISU}, vNow.Add(-2*day)),
+		cache.SaveMembers(h.ctx, 1, rosterOf(firstISU), vNow.Add(-2*day)),
 		cache.SaveTeachers(h.ctx, 2, []int{teacher}, vNow.Add(-31*day)),
 		cache.SaveTeachers(h.ctx, 3, []int{teacher}, vNow.Add(-31*day)),
-		cache.SaveMembers(h.ctx, 3, []int{firstISU}, vNow.Add(-time.Hour)),
+		cache.SaveMembers(h.ctx, 3, rosterOf(firstISU), vNow.Add(-time.Hour)),
 	} {
 		if err != nil {
 			t.Fatal(err)
@@ -644,5 +645,54 @@ func TestJobs(t *testing.T) {
 	if len(jobs) != 2 || jobs[0].Every != 5*time.Minute || jobs[0].InitialDelay != time.Minute || jobs[0].Group != "isu" ||
 		jobs[1].Cron != "0 40 4 * * *" || jobs[1].Group != "isu" {
 		t.Fatalf("%+v", jobs)
+	}
+}
+
+func TestMatchUsesOnlyTheViewersFreshRostersAndSharesTheReaderQueue(t *testing.T) {
+	h := newHarness(t, 50)
+	h.cookie(wire.ServiceCredentialStatusOk, nil)
+	author := h.author()
+	id := h.users.add(author)
+	other := h.users.add(h.author())
+	f := flow + 1
+	h.isu.members[f] = []int{author}
+	r := h.module.FlowMembers()
+	got, err := r.MatchMembers(h.ctx, id, []int64{f})
+	if err != nil || len(got[f]) != 1 || got[f][0].ISU != author {
+		t.Fatal("missing verified roster", err)
+	}
+	if denied, err := r.MatchMembers(h.ctx, other, []int64{f}); err != nil || len(denied) != 0 {
+		t.Fatal("unverified viewer saw members", err)
+	}
+	if ok, err := r.IsMember(h.ctx, id, f); err != nil || !ok {
+		t.Fatal("reader failed", err)
+	}
+	h.calls("login", "members/93725")
+}
+
+func TestMatchNamesExpireWithTheMembers(t *testing.T) {
+	h := newHarness(t, 50)
+	author := h.author()
+	id := h.users.add(author)
+	name := "Семёнов   Иван Иванович"
+	cache := NewCache(h.db)
+	if err := cache.SaveMembers(h.ctx, flow, []ports.FlowMember{{ISU: author, Name: name}}, vNow); err != nil {
+		t.Fatal(err)
+	}
+	got, err := h.module.FlowMembers().MatchMembers(h.ctx, id, []int64{flow})
+	if err != nil || len(got[flow]) != 1 || got[flow][0].Name != name || got[flow][0].NameKey != "семенов и" {
+		t.Fatal("wrong name or normalised key", err)
+	}
+	h.clock.Advance(MembersTTL + time.Second)
+	// No ISU credential: the old list is still within ReadAge but cannot be used for matching.
+	stale, err := h.module.FlowMembers().MatchMembers(h.ctx, id, []int64{flow})
+	if err != nil || len(stale) != 0 {
+		t.Fatal("stale roster used", err)
+	}
+	if err := cache.Purge(h.ctx, h.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if count(t, h.db, `SELECT count(*) FROM isu_flow_members WHERE potok_id=$1`, flow) != 0 {
+		t.Fatal("roster retained")
 	}
 }

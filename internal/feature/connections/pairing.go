@@ -221,6 +221,22 @@ func (p *pairing) renew(ctx context.Context, connectionID uuid.UUID, req wire.Re
 		if c == nil || c.RevokedAt != nil {
 			return connectionNotFound()
 		}
+		if c.registryID() == deliveryClient {
+			// A new QR and deferred delivery exclude one another. Lock the owner and registry before the
+			// connection: the INSERT below also needs the registry FK, while suspension locks it first.
+			if found, err := p.locker.LockByID(ctx, c.UserID); err != nil {
+				return err
+			} else if !found {
+				return connectionNotFound()
+			}
+			if _, err := p.store.deliveryPolicy(ctx); err != nil {
+				return err
+			}
+			c, err = p.service.live(ctx, c.UserID, connectionID)
+			if err != nil {
+				return err
+			}
+		}
 		if !p.renewLimiter.Allow(connectionID.String()) {
 			return apierr.TooManyRequestsf("Too many renewals, try again later")
 		}
@@ -263,6 +279,9 @@ func (p *pairing) renew(ctx context.Context, connectionID uuid.UUID, req wire.Re
 		}
 		out, err = p.save(ctx, wire.PairKindRenew, client, commitment, c.Name, c.Version, c.Platform, c.scopeSet(), requested,
 			protocol, clientIP, &c.ID, p.clock.Now())
+		if err == nil && c.DeliveryPairingID != nil {
+			return p.store.cancelDelivery(ctx, c.ID)
+		}
 		return err
 	})
 	return out, err
@@ -427,6 +446,11 @@ func (p *pairing) approve(ctx context.Context, userID, challengeID uuid.UUID, re
 		var connectionID uuid.UUID
 		switch ch.Kind {
 		case wire.PairKindConnect:
+			if sid != nil {
+				if err := p.service.reserveSession(ctx, *sid, now, nil, true); err != nil {
+					return err
+				}
+			}
 			scopes := d.scopes
 			if d.keepScopes {
 				scopes = ch.scopeSet()
@@ -449,9 +473,31 @@ func (p *pairing) approve(ctx context.Context, userID, challengeID uuid.UUID, re
 			if err != nil {
 				return err
 			}
-			if c == nil {
+			if c == nil || c.UserID != userID || c.RevokedAt != nil {
 				return pairingNotFound()
 			}
+			if c.DeliveryPairingID != nil {
+				slot, err := p.store.deliveryForUpdate(ctx, c.ID)
+				if err != nil {
+					return err
+				}
+				// QR approval has no deferred ACK. Do not lose either session on that path.
+				if c.ItmoSid != nil {
+					return ErrDeliveryCloseRequired
+				}
+				if slot.sid != nil && slot.sidExpiresAt.After(now) {
+					return ErrDeliveryCleanup
+				}
+			}
+			if sid != nil {
+				if err := p.service.reserveSession(ctx, *sid, now, nil, c.DeliveryPairingID == nil); err != nil {
+					return err
+				}
+			}
+			if c.registryID() == deliveryClient {
+				now = nextApproval(c.ApprovedAt, now)
+			}
+			c.DeliveryPairingID = nil
 			c.ApprovedAt = now
 			if d.identity {
 				c.Identity = true
@@ -606,7 +652,7 @@ func (p *pairing) claimed(ctx context.Context, ch *challenge, now time.Time) (cl
 	if c == nil || c.RevokedAt != nil || !now.Before(ch.ExpiresAt.Add(claimGrace)) {
 		return claim{}, pairingNotFound()
 	}
-	if n, err := p.store.markClaimed(ctx, ch.ID); err != nil {
+	if n, err := p.store.markClaimed(ctx, ch.ID, now); err != nil {
 		return claim{}, err
 	} else if n != 1 {
 		return claim{}, pairingNotFound()

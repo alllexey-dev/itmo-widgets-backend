@@ -157,4 +157,26 @@ type SubjectLinkRevision struct {
 	Note        *string            `json:"note"`
 	// FlowOptions are the flows the author could pick from when submitting; null when the client sent none.
 	FlowOptions *[]LinkAudience `json:"flowOptions"`
+	// Match is the submission-time aggregate. Nil on earlier revisions and ordinary links.
+	Match *[]LinkMatchOption `json:"match"`
+}
+
+// LinkMatchRequest previews a shared link, never a private save. Flows come from the caller's schedule.
+type LinkMatchRequest struct {
+	URL       string `json:"url" jsonx:"required"`
+	SubjectID int64  `json:"subjectId"`
+	PeriodKey string `json:"periodKey" jsonx:"required"`
+}
+
+// LinkMatchOption is the entire disclosure to the author and moderators. A nil FlowID denotes ALL.
+// Unknown counts are null rather than a misleading zero.
+type LinkMatchOption struct {
+	FlowID       *int64  `json:"flowId"`
+	AudienceSize *int    `json:"audienceSize"`
+	SheetPeople  *int    `json:"sheetPeople"`
+	Matched      *int    `json:"matched"`
+	Level        string  `json:"level"`
+	Reason       *string `json:"reason"`
+	Suggested    bool    `json:"suggested"`
+	Tie          bool    `json:"tie"`
 }
