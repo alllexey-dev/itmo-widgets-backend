@@ -37,6 +37,7 @@ var routes = []route{
 	{method: "DELETE", path: whole("/api/client/self"), selfRevoke: true},
 	{method: "POST", path: whole("/api/client/pair/renew")},
 	{method: "PUT", path: whole("/api/client/status"), clients: itmoClients},
+	{method: "GET", path: whole("/api/client/sheets"), clients: []wire.ClientType{wire.ClientTypeAgent}, scope: wire.ConnectionScopeWatchSheets},
 	// The body determines which watch grants the agent needs. The service checks every one.
 	{method: "POST", path: whole("/api/client/signals"), clients: []wire.ClientType{wire.ClientTypeAgent}},
 	{method: "GET", path: whole("/api/client/events"), clients: []wire.ClientType{wire.ClientTypeAgent}, events: true},

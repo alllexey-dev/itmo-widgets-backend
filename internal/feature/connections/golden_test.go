@@ -270,6 +270,20 @@ func TestGoldenDevicesAndConnections(t *testing.T) {
 	wantCalls(t, w.b.taken(), "signOutInstall "+v+" "+otherInstallID.String()+" "+installID.String())
 }
 
+const sampleHeaderHash = "1111111111111111111111111111111111111111111111111111111111111111"
+
+func sampleWatchPlan() []wire.WatchedSheet {
+	return []wire.WatchedSheet{{SheetID: "synthetic_sheet_id_42",
+		Cells: []wire.WatchedCell{{GID: 1, Column: 3, HeaderHash: sampleHeaderHash}}}}
+}
+
+func TestGoldenWatchSheets(t *testing.T) {
+	w := newWebHarness(t, agentConnectionID, "watch:sheets")
+	w.b.watched = sampleWatchPlan()
+	w.golden(t, "http/client/clientSheets.json", "GET", watchSheetPath, nil, asAgent())
+	wantCalls(t, w.b.taken(), "watchSheets "+agentConnectionID.String())
+}
+
 func TestGoldenClientRoutes(t *testing.T) {
 	w := newWebHarness(t, webConnectionID, "sport", "friends:read")
 	v := w.viewer.String()

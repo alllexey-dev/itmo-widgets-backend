@@ -91,8 +91,11 @@
   [background check](docs/contracts/notifications.md#background-checks)
   on the owner's Android and iOS devices. Optional protocol-2 watch scopes
   require a watch-aware phone and live grants. No registry grants are seeded;
-  existing connections gain no rights. Sheet access stays off without the
-  separate sync consent provider. Contract change: `openapi`, `openPairingWatch`.
+  existing connections gain no rights. `GET /api/client/sheets` gives every
+  authorised agent the same current set of cell selectors, only while the
+  owner separately enables sheet sync. No settings events or per-agent copies.
+  Contract change: `openapi`, `CHECK_REQUEST_PAYLOAD`, `ClientSignalsRequest`,
+  `clientSignals`, `openPairingWatch`, `clientSheets`.
 - Self-hosted agents are open to every enrolled user: pairing and every agent
   request check only `itmowidgets.connections.agent-enabled`, no longer the
   per-user grant of the closed beta. The scopes, the per-entry connection cap,

@@ -32,6 +32,7 @@ type backend interface {
 	reportStatus(ctx context.Context, id uuid.UUID, itmo wire.ItmoStatus, version *string) error
 	signOutInstall(ctx context.Context, userID, instanceID uuid.UUID, currentInstall *uuid.UUID) error
 	signal(ctx context.Context, agent *auth.Connection, kinds []wire.CheckKind) error
+	watchSheets(ctx context.Context, agent *auth.Connection) ([]wire.WatchedSheet, error)
 	poll(ctx context.Context, agent *auth.Connection, after int64, waitSeconds int, itmo string) (eventsSlice, error)
 	isuOf(ctx context.Context, userID uuid.UUID) (int, error)
 	connected(ctx context.Context, userID, connectionID uuid.UUID, client wire.ClientType, name string)
@@ -63,6 +64,7 @@ func (h *handlers) routes(r *httpx.Router) {
 	r.Handle("PUT /api/client/status", h.status)
 	r.Handle("GET /api/client/events", h.events)
 	r.Handle("POST /api/client/signals", h.signal)
+	r.Handle("GET /api/client/sheets", h.watchSheets)
 }
 
 // phoneUser is the app's ITMO.ID bearer only: no connection, the web included, approves or reconciles for the phone.
@@ -331,6 +333,22 @@ func (h *handlers) status(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	return httpx.OK(w, httpx.Unit)
+}
+
+func (h *handlers) watchSheets(w http.ResponseWriter, r *http.Request) error {
+	agent, err := auth.RequireConnection(r.Context())
+	if err != nil {
+		return err
+	}
+	if r.URL.RawQuery != "" || r.ContentLength != 0 {
+		return apierr.InvalidParameter()
+	}
+	plans, err := h.b.watchSheets(r.Context(), agent)
+	if err != nil {
+		return err
+	}
+	w.Header().Set("Cache-Control", "private, no-store")
+	return httpx.OK(w, plans)
 }
 
 func (h *handlers) signal(w http.ResponseWriter, r *http.Request) error {

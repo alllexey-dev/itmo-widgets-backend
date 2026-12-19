@@ -66,9 +66,17 @@ type Module struct {
 	events   *events
 	poller   *poller
 	checks   *checkSignals
+	watched  ports.SheetWatchSource
 	admin    *admin
 	jobs     *jobs
 	handlers *handlers
+}
+
+// BindSheets installs the late dependency before any route can serve requests.
+func (m *Module) BindSheets(consent ports.SheetSyncConsent, source ports.SheetWatchSource) {
+	m.service.sheetSync = consent
+	m.checks.sheetSync = consent
+	m.watched = source
 }
 
 // New builds the module. A malformed identity key is refused by the configuration at start; here it would only

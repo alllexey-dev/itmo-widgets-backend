@@ -8,6 +8,18 @@ import (
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/jsonx"
 )
 
+// WatchedSheet is the read-only, account-wide plan for an authorised agent.
+type WatchedSheet struct {
+	SheetID string        `json:"sheetId"`
+	Cells   []WatchedCell `json:"cells"`
+}
+
+type WatchedCell struct {
+	GID        int64  `json:"gid"`
+	Column     int    `json:"column"`
+	HeaderHash string `json:"headerHash"`
+}
+
 // ClientType is the kind of a connected client (docs/contracts/connections.md#clients): the beta switches and the
 // client routes go by kind, what a client may request by its entry in the registry. `app` is for client apps
 // registered later.

@@ -672,6 +672,14 @@
     "minCore": "1.8.0"
   },
   {
+    "id": "clientSheets",
+    "kind": "http",
+    "method": "GET",
+    "path": "/api/client/sheets",
+    "file": "http/client/clientSheets.json",
+    "minCore": "1.8.0"
+  },
+  {
     "id": "clientSignals",
     "kind": "http",
     "method": "POST",

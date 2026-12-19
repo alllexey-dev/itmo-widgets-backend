@@ -142,7 +142,7 @@ into new fields or routes only. Requests send scope ids; answers carry them as
 | `links:read` | - | `GET /api/subjects/{subjectId}/links` |
 | `sport:queue` | - | `GET /api/sport/auto-sign/limits`, `POST /api/sport/{auto,free}-sign/entry/create`, `GET /api/sport/{auto,free}-sign/entry/my`, `POST /api/sport/{auto,free}-sign/entry/{id}/cancel` |
 | `user` | - | every route but the client routes of other types and the phone-only routes below; admin and moderation by role |
-| `watch:schedule`, `watch:marks`, `watch:bars`, `watch:sheets`, `watch:qr` | - | `POST /api/client/signals` for the corresponding kind only ([check signals](#check-signals)) |
+| `watch:schedule`, `watch:marks`, `watch:bars`, `watch:sheets`, `watch:qr` | - | `POST /api/client/signals` for the corresponding kind; only `watch:sheets` allows `GET /api/client/sheets` ([watch list](#watch-list)) |
 
 ### Watch grants
 
@@ -169,10 +169,10 @@ on registration, client upgrade or renewal. The synthetic protocol-2 preview is
   may be required or on by default for the agent. Closing the ITMO session,
   reporting it closed or replacing it without SSO revokes `watch:bars`.
   Reporting `ok` again cannot restore the scope.
-- Sheets require a separate live sync opt-in, checked on approval, scope edit
-  and signal. No provider means denied. Before enabling this grant, wire both
-  `SheetSyncConsent.Enabled` and `SheetSyncRevoker.RevokeSheetWatch`. Call
-  the latter in the disabling transaction under the owner lock. It removes
+- Sheets require a separate live sync opt-in, checked on approval, scope edit,
+  plan lookup and signal. No provider means denied. The app binds the provider
+  after both modules are built. Turning sync off calls
+  `SheetSyncRevoker.RevokeSheetWatch` in the owner's transaction. It removes
   sheet access, expires the owner's opened sheet requests and revokes
   unclaimed approvals holding it. Enabling sync again does not restore access.
 
@@ -481,6 +481,7 @@ Released apps log and drop the unknown type.
 |---|---|---|---|
 | `GET /api/client/me` | any | - | `ClientMe {isu, name, pictureUrl, groups, roles, connection: ConnectionInfo}` |
 | `GET /api/client/events?after=&wait=&itmo=` | `agent` | - | `ClientEventsPage`, see [events](#events) |
+| `GET /api/client/sheets` | `itmo-widgets-agent` with `watch:sheets` | - | `List<WatchedSheet>`, see [watch list](#watch-list) |
 | `POST /api/client/signals` | `itmo-widgets-agent` | `ClientSignalsRequest {kinds: CheckKind[]}` | `{}`, see [check signals](#check-signals) |
 | `PUT /api/client/status` | `agent`, `mcp` | `ClientStatusRequest {itmo: "ok"\|"closed"\|"none", version?}` | `{}` |
 | `POST /api/client/pair/renew` | any | `RenewChallengeRequest {keyCommitment, grants?, clientAssertion?}` | `CreatedChallenge` |
@@ -491,6 +492,29 @@ The app's bearer gets 403 `access_denied` on every client route. `DELETE
 revocation as in the app, so a second call is 401. It works with the client type
 off. `PUT /api/client/status` stores the ITMO session state at once (an MCP
 server reports `closed` on `invalid_grant Session not active`).
+
+### Watch list
+
+The sheet choice belongs to the account, not a particular agent. On startup
+and before checking sheets each agent reads `GET /api/client/sheets` without
+parameters. There is no change stream, write operation or acknowledgement
+for settings. No new status or timestamp on the devices page is needed.
+After a long offline interval the latest answer replaces all older plans.
+
+The caller must be the same active, claimed, self-hosted agent as for a
+sheet signal, with a live registry grant, connection scope and the owner's
+separate sheet sync consent. Missing consent or provider means 403, not an
+empty plan. Stop checking and discard remembered sheet fingerprints on
+revocation. A transient failure never means that a sheet was removed.
+
+Each `WatchedSheet` has only `sheetId` and `cells`. Each cell has the
+numeric `gid`, zero-based `column` and hexadecimal `headerHash`. The list
+contains deduplicated references of the chosen total only, not a separate
+official total, arithmetic constants, formulas, subjects, row identifiers,
+names or readings. The agent locates one unambiguous row by its own ISU and
+verifies headers before comparing. New cells establish a baseline. No
+notification is sent for a settings change alone. The server does not
+retain a per-agent copy and the answer carries `Cache-Control: private, no-store`.
 
 ### Check signals
 

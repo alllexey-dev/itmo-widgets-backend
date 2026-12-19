@@ -43,6 +43,11 @@ func wireConnections(a *App) module.Module {
 	provide[ports.ConnectionLastUsed](a, m.LastUsed())
 	provide[ports.ConnectionsAdmin](a, m.Admin())
 	provide[ports.ConnectionsAccountDeletion](a, m.AccountDeletion())
+	provide[ports.SheetSyncRevoker](a, m)
+	// Sheets comes after connections. Until it is bound, the consent check denies access.
+	afterBuild(a, func() {
+		m.BindSheets(provided[ports.SheetSyncConsent](a), provided[ports.SheetWatchSource](a))
+	})
 	addUsage(a, m.Usage())
 	return m
 }

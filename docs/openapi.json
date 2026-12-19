@@ -1693,6 +1693,26 @@
         ]
       }
     },
+    "/api/client/sheets": {
+      "get": {
+        "operationId": "client_sheets",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListWatchedSheet"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "connections"
+        ]
+      }
+    },
     "/api/client/signals": {
       "post": {
         "operationId": "client_signals",
@@ -9055,6 +9075,38 @@
           "success"
         ]
       },
+      "ApiResponseListWatchedSheet": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/WatchedSheet"
+            }
+          },
+          "error": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ErrorDetails"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "error",
+          "success"
+        ]
+      },
       "ApiResponseModerationCase": {
         "type": "object",
         "properties": {
@@ -13756,6 +13808,50 @@
         "required": [
           "entries",
           "lessonIds"
+        ]
+      },
+      "WatchedCell": {
+        "type": "object",
+        "properties": {
+          "column": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 18277
+          },
+          "gid": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 999999999999
+          },
+          "headerHash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        },
+        "required": [
+          "column",
+          "gid",
+          "headerHash"
+        ]
+      },
+      "WatchedSheet": {
+        "type": "object",
+        "properties": {
+          "cells": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WatchedCell"
+            }
+          },
+          "sheetId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{20,128}$"
+          }
+        },
+        "required": [
+          "cells",
+          "sheetId"
         ]
       }
     }
