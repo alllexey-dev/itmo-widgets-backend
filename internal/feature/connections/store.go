@@ -123,6 +123,7 @@ func (s *store) insertConnection(ctx context.Context, c *connection) error {
 // saveConnection writes the fields a service changes on a loaded connection; the per-request ones (last_used_at,
 // last_poll_at) change only through their own updates.
 func (s *store) saveConnection(ctx context.Context, c *connection) error {
+	c.reconcileBarsWatch()
 	_, err := s.q(ctx).Exec(ctx, `UPDATE connections SET version = $2, scopes = $3, token_hash = $4, approved_at = $5,
 		revoked_at = $6, itmo_sid = $7, itmo_expires_at = $8, itmo_status = $9, itmo_ended_at = $10, itmo_grants = $11,
 		identity = $12, delivery_pairing_id = $13 WHERE id = $1`,
@@ -210,7 +211,8 @@ func (s *store) revoke(ctx context.Context, id uuid.UUID, now time.Time) error {
 
 // recordPoll is a heartbeat: written at most once per step, at once when the ITMO session state changes.
 func (s *store) recordPoll(ctx context.Context, id uuid.UUID, now, before time.Time, status wire.ItmoStatus) error {
-	_, err := s.q(ctx).Exec(ctx, `UPDATE connections SET last_poll_at = $2, itmo_status = $4
+	_, err := s.q(ctx).Exec(ctx, `UPDATE connections SET last_poll_at = $2, itmo_status = $4,
+		scopes=CASE WHEN $4='CLOSED' THEN array_to_string(array_remove(string_to_array(scopes, ','), 'watch:bars'), ',') ELSE scopes END
 		WHERE id = $1 AND (last_poll_at IS NULL OR last_poll_at < $3 OR itmo_status <> $4)`, id, now, before, itmoStatusName(status))
 	return err
 }
@@ -622,4 +624,47 @@ func (s *store) useAssertion(ctx context.Context, clientID, jti string, expiresA
 func (s *store) deleteAssertionsExpiredBefore(ctx context.Context, cutoff time.Time) error {
 	_, err := s.q(ctx).Exec(ctx, `DELETE FROM connection_client_assertions WHERE expires_at < $1`, cutoff)
 	return err
+}
+
+// canSignal checks all grants in one statement against the live connection AND its current
+// registry entry. Never trust a cached registry or a client-supplied owner or scope list.
+// Watch scopes are never seeded by default.
+func (s *store) canSignal(ctx context.Context, id, owner uuid.UUID, approvedAt time.Time, scopes, itmo []string, now time.Time) (bool, error) {
+	agentID, _ := legacyClientID(wire.ClientTypeAgent)
+	grants := make([]string, 0, len(scopes)+len(itmo))
+	for _, scope := range scopes {
+		grants = append(grants, widgetsPrefix+scope)
+	}
+	grants = append(grants, itmo...)
+	var allowed bool
+	err := s.q(ctx).QueryRow(ctx, `SELECT EXISTS (
+		SELECT 1 FROM connections c JOIN connection_clients a ON a.id = c.client_id
+		WHERE c.id=$1 AND c.user_id=$2 AND c.approved_at=$3 AND c.client='AGENT'
+		  AND c.revoked_at IS NULL AND c.token_hash IS NOT NULL
+		  AND a.id=$4 AND a.kind='agent' AND a.status='active' AND a.deployment='self_hosted'
+		  AND string_to_array(c.scopes, ',') @> $5::text[]
+		  AND (cardinality($6::text[]) = 0 OR (
+			c.itmo_grants @> $6::text[] AND c.itmo_status='OK'
+			AND c.itmo_sid IS NOT NULL AND c.itmo_ended_at IS NULL AND c.itmo_expires_at > $7))
+		  AND ARRAY(SELECT grant_id FROM connection_client_grants WHERE client_id=a.id) @> $8::text[]
+	)`, id, owner, approvedAt, agentID, scopes, nonNil(itmo), now, grants).Scan(&allowed)
+	return allowed, err
+}
+
+// The registry writer takes FOR UPDATE before replacing the client's grants.
+func (s *store) lockWatchClient(ctx context.Context, id string) (bool, error) {
+	var active bool
+	err := s.q(ctx).QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM connection_clients
+		WHERE id=$1 AND kind='agent' AND status='active' AND deployment='self_hosted' FOR SHARE)`, id).Scan(&active)
+	return active, err
+}
+
+// watchGrants bypasses the display cache on approval, scope edits and agent reads.
+func (s *store) watchGrants(ctx context.Context, id string) ([]string, error) {
+	var grants []string
+	err := s.q(ctx).QueryRow(ctx, `SELECT ARRAY(
+		SELECT g.grant_id FROM connection_client_grants g JOIN connection_clients a ON a.id=g.client_id
+		WHERE a.id=$1 AND a.kind='agent' AND a.status='active' AND a.deployment='self_hosted'
+	)`, id).Scan(&grants)
+	return grants, err
 }

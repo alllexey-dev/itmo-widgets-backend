@@ -31,6 +31,7 @@ func wirePush(a *App) module.Module {
 	})
 	s := m.Service()
 	provide[ports.PushSender](a, s)
+	provide[ports.CheckRequestSender](a, s)
 	provide[ports.Deliverability](a, s)
 	provide[ports.InstallDevices](a, s)
 	provide[ports.DeviceLastLogin](a, s)

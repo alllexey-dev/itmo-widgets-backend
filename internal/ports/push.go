@@ -11,7 +11,7 @@ import (
 )
 
 // Provider: push (internal/feature/push). Push owns the FCM sender integration (firebase messaging behind its own
-// interface inside the feature); other features reach it only through PushSender.
+// interface inside the feature); other features reach it only through PushSender and CheckRequestSender.
 
 // PushSender sends an FCM data message to every registered device of a user: Android gets the data message, iOS the
 // alert with the same data. Each device's outcome is counted per type; a token FCM reports UNREGISTERED is removed.
@@ -141,4 +141,11 @@ type PushAdmin interface {
 type PushAccountDeletion interface {
 	// DeleteAccount deletes the account's devices.
 	DeleteAccount(ctx context.Context, userID uuid.UUID) error
+}
+
+// CheckRequestSender asks the owner's devices to recheck one or more sources. This is the only
+// background-only iOS path. No tx: FCM is external I/O. The caller must authorise every kind for
+// the connection, rate-limit and coalesce signals before calling, and supply its owner's id.
+type CheckRequestSender interface {
+	SendCheckRequest(ctx context.Context, userID uuid.UUID, kinds []wire.CheckKind) error
 }

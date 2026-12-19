@@ -328,7 +328,15 @@ func TestScopeTexts(t *testing.T) {
 		if identityText(ctx) != want {
 			t.Errorf("%q", header)
 		}
-		// English has no scope texts of its own: the scopes stay Russian.
+		for _, sc := range scopeOrder {
+			if isWatch(sc) {
+				info := scopeInfo(ctx, sc)
+				if info.Title == "" || info.Description == "" || (info == scopeInfo(ru, sc)) != (want == russianIdentity) {
+					t.Fatalf("%q %s: missing translation or wrong fallback", header, sc)
+				}
+			}
+		}
+		// Earlier scopes still use the Russian fallback.
 		if scopeInfo(ctx, wire.ConnectionScopeLinksRead) != scopeInfo(ru, wire.ConnectionScopeLinksRead) {
 			t.Errorf("%q scopes", header)
 		}

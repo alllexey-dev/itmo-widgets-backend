@@ -37,3 +37,12 @@ func TestPushLocKeysModerationTitle(t *testing.T) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
+
+func TestCheckKindsAreExactWireNames(t *testing.T) {
+	for _, raw := range []string{`{}`, `{"kinds":null}`, `{"kinds":["QR"]}`, `{"kinds":["qr","unrecognised"]}`, `{"kinds":[1]}`, `{"kinds":[null]}`} {
+		var req wire.CheckRequestPayload
+		if err := jsonx.Unmarshal([]byte(raw), &req); err == nil {
+			t.Fatalf("accepted %s", raw)
+		}
+	}
+}

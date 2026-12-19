@@ -25,8 +25,9 @@ import (
 // and credentials notifies no listener.
 var standIns = map[reflect.Type]any{
 	// push: nothing is sent and no device can be reached.
-	key[ports.PushSender]():     noPush{},
-	key[ports.Deliverability](): noPush{},
+	key[ports.PushSender]():         noPush{},
+	key[ports.CheckRequestSender](): noPush{},
+	key[ports.Deliverability]():     noPush{},
 	// clients: no session or sign-out is recorded.
 	key[ports.ItmoSessionRecorder](): noClients{},
 	key[ports.PushSignOutClearer]():  noClients{},
@@ -56,6 +57,8 @@ var standIns = map[reflect.Type]any{
 func key[T any]() reflect.Type { return reflect.TypeFor[T]() }
 
 type noPush struct{}
+
+func (noPush) SendCheckRequest(context.Context, uuid.UUID, []wire.CheckKind) error { return nil }
 
 func (noPush) SendData(context.Context, uuid.UUID, wire.FcmPayload, time.Time, wire.PushAlert, map[string]string) error {
 	return nil
@@ -164,6 +167,7 @@ func (noSharedLinks) IsShared(context.Context, string) (bool, error) { return fa
 // Each stand-in implements its port.
 var (
 	_ ports.PushSender          = noPush{}
+	_ ports.CheckRequestSender  = noPush{}
 	_ ports.Deliverability      = noPush{}
 	_ ports.ItmoSessionRecorder = noClients{}
 	_ ports.PushSignOutClearer  = noClients{}

@@ -1,10 +1,26 @@
 [
   {
+    "id": "CHECK_REQUEST_PAYLOAD",
+    "kind": "fcm",
+    "method": null,
+    "path": null,
+    "file": "fcm/CHECK_REQUEST_PAYLOAD.json",
+    "minCore": "1.8.0"
+  },
+  {
     "id": "CancelDeliveryRequest",
     "kind": "request",
     "method": null,
     "path": null,
     "file": "requests/CancelDeliveryRequest.json",
+    "minCore": "1.8.0"
+  },
+  {
+    "id": "ClientSignalsRequest",
+    "kind": "request",
+    "method": null,
+    "path": null,
+    "file": "requests/ClientSignalsRequest.json",
     "minCore": "1.8.0"
   },
   {
@@ -728,6 +744,22 @@
     "minCore": "1.8.0"
   },
   {
+    "id": "clientSheets",
+    "kind": "http",
+    "method": "GET",
+    "path": "/api/client/sheets",
+    "file": "http/client/clientSheets.json",
+    "minCore": "1.8.0"
+  },
+  {
+    "id": "clientSignals",
+    "kind": "http",
+    "method": "POST",
+    "path": "/api/client/signals",
+    "file": "http/client/clientSignals.json",
+    "minCore": "1.8.0"
+  },
+  {
     "id": "client_session",
     "kind": "error",
     "method": null,
@@ -1061,6 +1093,14 @@
     "method": "POST",
     "path": "/api/users/me/pair/{code}/open",
     "file": "http/connections/openPairingProtocol2.json",
+    "minCore": "1.8.0"
+  },
+  {
+    "id": "openPairingWatch",
+    "kind": "http",
+    "method": "POST",
+    "path": "/api/users/me/pair/{code}/open",
+    "file": "http/connections/openPairingWatch.json",
     "minCore": "1.8.0"
   },
   {

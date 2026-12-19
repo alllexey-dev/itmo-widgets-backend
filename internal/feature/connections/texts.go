@@ -10,7 +10,7 @@ import (
 )
 
 // Scope titles and descriptions in the caller's language (docs/contracts/connections.md#scope-texts): Russian, and
-// English where messages/scopes_en.properties has a text (identity only); any other language gets Russian.
+// English for identity and watch scopes; any other language gets Russian.
 
 type scopeText struct{ title, description string }
 
@@ -22,6 +22,17 @@ var russianScopes = map[wire.ConnectionScope]scopeText{
 	wire.ConnectionScopeLinksRead:     {"Ссылки предметов", "Читает ссылки и чаты предметов"},
 	wire.ConnectionScopeSportQueue:    {"Очереди на физкультуру", "Может вставать в очереди и выходить из них"},
 	wire.ConnectionScopeUser:          {"Всё, что видно в приложении", "Кроме входа в ИТМО"},
+	wire.ConnectionScopeWatchSchedule: {"Изменения расписания", "Замечает новые пары, переносы, отмены и смену аудитории"},
+	wire.ConnectionScopeWatchMarks:    {"Оценки и баллы", "Этот агент проверяет зачётку и выбранные ячейки. Если выключить проверку, настройки таблиц всё равно синхронизируются с сервером."},
+	wire.ConnectionScopeWatchBars:     {"Оценки в БАРС", "Читает баллы через отдельный вход в ITMO.ID"},
+	wire.ConnectionScopeWatchQR:       {"Код пропуска", "Просит телефон обновить пропуск, когда меняется QR-код"},
+}
+
+var englishScopes = map[wire.ConnectionScope]scopeText{
+	wire.ConnectionScopeWatchSchedule: {"Schedule changes", "Checks for new, moved or cancelled classes and room changes"},
+	wire.ConnectionScopeWatchMarks:    {"Grades and scores", "This agent checks your grades and selected cells. Shared sheet settings still sync with the server if you turn this off."},
+	wire.ConnectionScopeWatchBars:     {"BARS grades", "Reads your scores through a separate ITMO.ID sign-in"},
+	wire.ConnectionScopeWatchQR:       {"Pass code", "Asks your phone to refresh the pass when its QR code changes"},
 }
 
 var (
@@ -72,6 +83,9 @@ func preferredLanguage(header string) string {
 
 func scopeInfo(ctx context.Context, s wire.ConnectionScope) wire.ScopeInfo {
 	t := russianScopes[s]
+	if en, ok := englishScopes[s]; ok && languageOf(ctx) == "en" {
+		t = en
+	}
 	return wire.ScopeInfo{ID: s, Title: t.title, Description: t.description}
 }
 

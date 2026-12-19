@@ -80,10 +80,15 @@ func itmoStatusOf(text string) (wire.ItmoStatus, bool) {
 
 // Scopes, in their declaration order: the stored form lists them in this order, comma-separated.
 
+// Both connection and challenge scope columns are varchar(100).
+const maxStoredScopes = 100
+
 var scopeOrder = []wire.ConnectionScope{
 	wire.ConnectionScopeSport, wire.ConnectionScopeFriendsRead, wire.ConnectionScopeScheduleWrite,
 	wire.ConnectionScopeReviewsRead, wire.ConnectionScopeLinksRead, wire.ConnectionScopeSportQueue,
 	wire.ConnectionScopeUser,
+	wire.ConnectionScopeWatchSchedule, wire.ConnectionScopeWatchMarks, wire.ConnectionScopeWatchBars,
+	wire.ConnectionScopeWatchQR,
 }
 
 func scopeIndex(s wire.ConnectionScope) int { return slices.Index(scopeOrder, s) }
@@ -217,6 +222,19 @@ func clientGrant(c *ports.ConnectionClient, id string) *ports.ClientGrant {
 // policyViolation is the rule every registry write and every pairing checks: the ITMO.ID session cookie only for a
 // client on the user's own machine, and the web never gets an ITMO grant. Empty when grantIDs keep it.
 func policyViolation(c *ports.ConnectionClient, grantIDs []string) string {
+	for _, id := range grantIDs {
+		scope, ok := grantScope(id)
+		dep, watch := watchDependency(scope)
+		if !ok || !watch {
+			continue
+		}
+		if !watchAgent(c) {
+			return "Only the self-hosted ITMO.Widgets agent can watch"
+		}
+		if dep != "" && !slices.Contains(grantIDs, dep) {
+			return "A watch grant needs its corresponding ITMO grant"
+		}
+	}
 	switch {
 	case slices.Contains(grantIDs, grantItmoSSO) && c.Deployment != wire.ClientDeploymentSelfHosted:
 		return "itmo:sso is only for self_hosted clients"

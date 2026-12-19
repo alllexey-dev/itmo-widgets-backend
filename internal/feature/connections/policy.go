@@ -40,6 +40,9 @@ var routes = []route{
 	{method: "POST", path: whole(agentDeliveryPath + "/register"), clients: []wire.ClientType{wire.ClientTypeAgent}},
 	{method: "POST", path: whole(agentDeliveryPath + "/decision"), clients: []wire.ClientType{wire.ClientTypeAgent}},
 	{method: "PUT", path: whole("/api/client/status"), clients: itmoClients},
+	{method: "GET", path: whole("/api/client/sheets"), clients: []wire.ClientType{wire.ClientTypeAgent}, scope: wire.ConnectionScopeWatchMarks},
+	// The body determines which watch grants the agent needs. The service checks every one.
+	{method: "POST", path: whole("/api/client/signals"), clients: []wire.ClientType{wire.ClientTypeAgent}},
 	{method: "GET", path: whole("/api/client/events"), clients: []wire.ClientType{wire.ClientTypeAgent}, events: true},
 	{method: "GET", path: whole("/api/app/.+")},
 	{method: "GET", path: whole("/api/sport/(auto|free)-sign/entry/my"), scope: wire.ConnectionScopeSport},
