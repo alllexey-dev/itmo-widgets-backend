@@ -151,6 +151,18 @@ the account. An ITMO.ID access token of a connected client's own session is
 refused ([`client_session`](connections.md#the-client_session-rule)). The IP
 addresses, labels and times of ITMO.ID sessions stay on the phone.
 
+### Flow names and shared sheets
+
+The [ISU cache](../ops/isu-verification.md) holds a member's number, name
+when available and a normalized key until the roster is replaced or purged.
+[Matching](subject-links.md#sheet-matching) requires the caller to belong
+to the flow according to a roster no older than one day. The server reads a
+public spreadsheet without the user's credentials. It does not store the
+export or add names from it to the cache. A private save never starts a match.
+The author's preview and the verdict kept with a shared revision for
+moderation contain only aggregate evidence, not the rosters or individual
+grades. Counts for small samples are suppressed.
+
 ## Authentication
 
 - A request is authenticated by an ITMO.ID access token (`Authorization:
