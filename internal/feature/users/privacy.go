@@ -53,8 +53,7 @@ func canView(viewer, owner ports.User, audience wire.SharingVisibility, friends 
 	}
 }
 
-// canViewBirthday: the birthday audience has no ALL and starts unchosen, so only the owner, or a friend after the
-// owner chose FRIENDS, sees it.
+// Only the owner and, for FRIENDS, accepted friends see the birthday. A legacy NULL stays private.
 func canViewBirthday(viewer, owner ports.User, friends *friendship) (bool, error) {
 	if viewer.ID == owner.ID {
 		return true, nil

@@ -45,6 +45,10 @@ func TestConcurrentFirstRegistrationsResolveOneCompleteIdentity(t *testing.T) {
 	if users != 1 || settings != 1 || orphans != 0 {
 		t.Fatalf("%d %d %d", users, settings, orphans)
 	}
+	settingsOfWinner, err := f.s.PrivacySettings(context.Background(), ids[0])
+	if err != nil || settingsOfWinner.BirthdayVisibility == nil || *settingsOfWinner.BirthdayVisibility != wire.SharingVisibilityFriends {
+		t.Fatalf("new account: %+v, %v", settingsOfWinner, err)
+	}
 	// Registered is not enrolled.
 	if _, ok, err := f.s.EnrolledIDByISU(context.Background(), 961201); ok || err != nil {
 		t.Fatal(ok, err)

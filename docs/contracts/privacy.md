@@ -36,14 +36,15 @@ claim that is not a calendar day, or a token without it, clears the value.
 29 February is kept as `02-29`.
 
 - `UserData.birthday` is that `MM-DD` string for the owner always, and for an
-  accepted friend when the owner chose `FRIENDS`. In every other case it is
+  accepted friend when the audience is `FRIENDS`. In every other case it is
   `null`: hidden, not chosen yet and not uploaded are not told apart, and no
   capability says which.
 - `UserPrivacySettings.birthdayVisibility` is `FRIENDS`, `NOBODY` or `null`.
-  `null` is the state of every account until its owner chooses: nothing is
-  shared, and a client may ask the owner once. There is no `ALL` and no
-  default that shares: an account never shows a birthday its owner did not
-  agree to show.
+  New accounts start at `FRIENDS`, regardless of client version. Only the
+  transaction that inserts the user sets this default. Existing accounts
+  keep their audience on sign-in, re-enrollment and settings repair. In
+  particular, `null` stays hidden and a client may ask the owner once.
+  There is no `ALL` option and no database backfill.
 - On `PUT /api/users/me/privacy` the field is optional. Absent or `null` keeps
   the stored value, so an app that does not know the field never changes it;
   `FRIENDS` and `NOBODY` store the choice; `ALL` is 400
