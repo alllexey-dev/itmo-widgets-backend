@@ -25,8 +25,9 @@ import (
 // and credentials notifies no listener.
 var standIns = map[reflect.Type]any{
 	// push: nothing is sent and no device can be reached.
-	key[ports.PushSender]():     noPush{},
-	key[ports.Deliverability](): noPush{},
+	key[ports.PushSender]():         noPush{},
+	key[ports.CheckRequestSender](): noPush{},
+	key[ports.Deliverability]():     noPush{},
 	// clients: no session or sign-out is recorded.
 	key[ports.ItmoSessionRecorder](): noClients{},
 	key[ports.PushSignOutClearer]():  noClients{},
@@ -35,11 +36,12 @@ var standIns = map[reflect.Type]any{
 	key[ports.MyItmoAuthFailures](): noMyItmo{},
 	key[ports.CredentialRotation](): noMyItmo{},
 	// connections: no agent is live, no event is written, no connection token or client session is known.
-	key[ports.AgentSportReports](): nil,
-	key[ports.AgentEvents]():       noAgents{},
-	key[ports.AgentReachability](): noAgents{},
-	key[auth.ConnectionResolver](): nil,
-	key[auth.ClientSessions]():     nil,
+	key[ports.SheetAgentPresence](): nil,
+	key[ports.AgentEvents]():        noAgents{},
+	key[ports.AgentReachability]():  noAgents{},
+	key[auth.ConnectionResolver]():  nil,
+	key[auth.ClientSessions]():      nil,
+	key[ports.AgentSportReports]():  nil,
 	// social: friendship notices are delivered to nobody.
 	key[ports.FriendshipNotifier](): noFriendshipNotices{},
 	// isu_verification: its job is not registered, so nothing is kicked or fetched and nobody is a known flow member;
@@ -56,6 +58,8 @@ var standIns = map[reflect.Type]any{
 func key[T any]() reflect.Type { return reflect.TypeFor[T]() }
 
 type noPush struct{}
+
+func (noPush) SendCheckRequest(context.Context, uuid.UUID, []wire.CheckKind) error { return nil }
 
 func (noPush) SendData(context.Context, uuid.UUID, wire.FcmPayload, time.Time, wire.PushAlert, map[string]string) error {
 	return nil
@@ -137,6 +141,10 @@ func (noIsu) Kick(context.Context) error { return nil }
 // noFlowMembers answers that nobody is a member of a flow: a FLOW link is shown to nobody but its owner.
 type noFlowMembers struct{}
 
+func (noFlowMembers) MatchMembers(context.Context, uuid.UUID, []int64) (map[int64][]ports.FlowMember, error) {
+	return nil, nil
+}
+
 func (noFlowMembers) IsMember(context.Context, uuid.UUID, int64) (bool, error) { return false, nil }
 
 type noQueuePasses struct{}
@@ -161,6 +169,7 @@ func (noSharedLinks) IsShared(context.Context, string) (bool, error) { return fa
 // Each stand-in implements its port.
 var (
 	_ ports.PushSender          = noPush{}
+	_ ports.CheckRequestSender  = noPush{}
 	_ ports.Deliverability      = noPush{}
 	_ ports.ItmoSessionRecorder = noClients{}
 	_ ports.PushSignOutClearer  = noClients{}

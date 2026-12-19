@@ -186,9 +186,10 @@ func (s *store) insertIgnore(ctx context.Context, id uuid.UUID, isu int, now tim
 	return tag.RowsAffected(), err
 }
 
-// insertSettingsIgnore creates the settings row with the column defaults unless one exists.
-func (s *store) insertSettingsIgnore(ctx context.Context, id uuid.UUID) (int64, error) {
-	tag, err := s.db.Q(ctx).Exec(ctx, `INSERT INTO user_settings (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING`, id)
+// insertSettingsIgnore never overwrites a choice, including an unchosen (NULL) audience.
+func (s *store) insertSettingsIgnore(ctx context.Context, id uuid.UUID, newAccount bool) (int64, error) {
+	tag, err := s.db.Q(ctx).Exec(ctx, `INSERT INTO user_settings (user_id, birthday_visibility)
+		VALUES ($1, CASE WHEN $2 THEN 'FRIENDS' END) ON CONFLICT (user_id) DO NOTHING`, id, newAccount)
 	return tag.RowsAffected(), err
 }
 

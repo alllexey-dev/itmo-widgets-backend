@@ -67,7 +67,8 @@ func (s *Service) resolve(ctx context.Context, isu int) (uuid.UUID, error) {
 	if err != nil || ok {
 		return id, err
 	}
-	if _, err := s.store.insertIgnore(ctx, uuid.New(), isu, s.clock.Now()); err != nil {
+	inserted, err := s.store.insertIgnore(ctx, uuid.New(), isu, s.clock.Now())
+	if err != nil {
 		return uuid.Nil, err
 	}
 	// A competing registration may own this ISU: take the id that won before creating the settings.
@@ -78,7 +79,9 @@ func (s *Service) resolve(ctx context.Context, isu int) (uuid.UUID, error) {
 	if !ok {
 		return uuid.Nil, fmt.Errorf("users: the registration of an ISU did not resolve an identity")
 	}
-	if _, err := s.store.insertSettingsIgnore(ctx, id); err != nil {
+	// Only the transaction that created the account sets the initial birthday audience. Repairing
+	// a pre-existing account with missing settings must not make its birthday visible.
+	if _, err := s.store.insertSettingsIgnore(ctx, id, inserted == 1); err != nil {
 		return uuid.Nil, err
 	}
 	return id, nil

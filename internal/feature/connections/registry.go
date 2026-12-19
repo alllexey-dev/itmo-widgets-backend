@@ -172,6 +172,11 @@ func (r *registry) save(ctx context.Context, client ports.ConnectionClient) (por
 				return err
 			}
 		}
+		if client.ID == deliveryClient {
+			if err := r.store.cancelDisallowedDeliveries(ctx); err != nil {
+				return err
+			}
+		}
 		db.AfterCommit(ctx, func() {
 			if err := r.reload(context.WithoutCancel(ctx)); err != nil {
 				r.log.Error("connection client registry reload failed", "error", apierr.Describe(err))
@@ -245,6 +250,13 @@ func validateClient(c *ports.ConnectionClient) error {
 	ids := make([]string, 0, len(c.Grants))
 	for _, g := range c.Grants {
 		ids = append(ids, g.ID)
+		if mustBeOptional(c, g.ID) && g.Required {
+			return apierr.InvalidRequestDataf("Watch grants and the agent's SSO must be optional")
+		}
+		if g.RequestedByDefault && (g.ID == widgetsGrant(wire.ConnectionScopeWatchBars) ||
+			(watchAgent(c) && g.ID == grantItmoSSO)) {
+			return apierr.InvalidRequestDataf("SSO and BARS require an explicit choice")
+		}
 	}
 	if len(distinct(ids)) != len(ids) {
 		return apierr.InvalidRequestDataf("Each grant at most once")

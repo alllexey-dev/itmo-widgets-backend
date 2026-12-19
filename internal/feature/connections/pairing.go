@@ -221,6 +221,22 @@ func (p *pairing) renew(ctx context.Context, connectionID uuid.UUID, req wire.Re
 		if c == nil || c.RevokedAt != nil {
 			return connectionNotFound()
 		}
+		if c.registryID() == deliveryClient {
+			// A new QR and deferred delivery exclude one another. Lock the owner and registry before the
+			// connection: the INSERT below also needs the registry FK, while suspension locks it first.
+			if found, err := p.locker.LockByID(ctx, c.UserID); err != nil {
+				return err
+			} else if !found {
+				return connectionNotFound()
+			}
+			if _, err := p.store.deliveryPolicy(ctx); err != nil {
+				return err
+			}
+			c, err = p.service.live(ctx, c.UserID, connectionID)
+			if err != nil {
+				return err
+			}
+		}
 		if !p.renewLimiter.Allow(connectionID.String()) {
 			return apierr.TooManyRequestsf("Too many renewals, try again later")
 		}
@@ -263,6 +279,9 @@ func (p *pairing) renew(ctx context.Context, connectionID uuid.UUID, req wire.Re
 		}
 		out, err = p.save(ctx, wire.PairKindRenew, client, commitment, c.Name, c.Version, c.Platform, c.scopeSet(), requested,
 			protocol, clientIP, &c.ID, p.clock.Now())
+		if err == nil && c.DeliveryPairingID != nil {
+			return p.store.cancelDelivery(ctx, c.ID)
+		}
 		return err
 	})
 	return out, err
@@ -290,6 +309,9 @@ func (p *pairing) open(ctx context.Context, userID uuid.UUID, code string, proto
 			return pairingNotFound()
 		}
 		knowsGrants := protocol != nil && *protocol >= protocol2
+		if err := ch.requireWatchPhone(ctx); err != nil {
+			return err
+		}
 		if ch.Protocol == protocol2 && !knowsGrants {
 			return apierr.UpdateRequiredf("Update the app to connect this client")
 		}
@@ -316,6 +338,9 @@ func (p *pairing) open(ctx context.Context, userID uuid.UUID, code string, proto
 		}
 		requestedScopes := []wire.ScopeInfo{}
 		for _, s := range sortScopes(opened.scopeSet()) {
+			if isWatch(s) && !knowsWatch(ctx) {
+				continue
+			}
 			requestedScopes = append(requestedScopes, scopeInfo(ctx, s))
 		}
 		out = wire.PairingPreview{
@@ -367,6 +392,9 @@ func (p *pairing) approve(ctx context.Context, userID, challengeID uuid.UUID, re
 		if err != nil {
 			return err
 		}
+		if err := ch.requireWatchPhone(ctx); err != nil {
+			return err
+		}
 		var d decision
 		if ch.Protocol == protocol2 {
 			d, err = grantedDecision(ch, requested, req)
@@ -415,6 +443,13 @@ func (p *pairing) approve(ctx context.Context, userID, challengeID uuid.UUID, re
 		if err != nil {
 			return err
 		}
+		agentID, _ := legacyClientID(wire.ClientTypeAgent)
+		agentSSO := ch.Client == wire.ClientTypeAgent && client.ID == agentID && slices.Contains(d.itmoGrants, grantItmoSSO)
+		if agentSSO || slices.ContainsFunc(d.scopes, isWatch) {
+			if err := p.service.lockWatchRegistry(ctx, agentSSO); err != nil {
+				return err
+			}
+		}
 		if v := policyViolation(client, d.itmoGrants); v != "" {
 			return apierr.InvalidRequestDataf("%s", v)
 		}
@@ -427,6 +462,11 @@ func (p *pairing) approve(ctx context.Context, userID, challengeID uuid.UUID, re
 		var connectionID uuid.UUID
 		switch ch.Kind {
 		case wire.PairKindConnect:
+			if sid != nil {
+				if err := p.service.reserveSession(ctx, *sid, now, nil, true); err != nil {
+					return err
+				}
+			}
 			scopes := d.scopes
 			if d.keepScopes {
 				scopes = ch.scopeSet()
@@ -436,6 +476,9 @@ func (p *pairing) approve(ctx context.Context, userID, challengeID uuid.UUID, re
 				ID: uuid.New(), UserID: userID, Client: ch.Client, Name: ch.Name, Version: ch.Version, Platform: ch.Platform,
 				Scopes: formatScopes(scopes), CreatedAt: now, ApprovedAt: now, ItmoSid: sid, ItmoExpiresAt: expires,
 				ItmoStatus: wire.ItmoStatusNone, ClientID: &registryID, ItmoGrants: nonNil(d.itmoGrants), Identity: d.identity,
+			}
+			if err := p.service.requireWatch(ctx, c, scopes, false); err != nil {
+				return err
 			}
 			if err := p.store.insertConnection(ctx, c); err != nil {
 				return err
@@ -449,9 +492,31 @@ func (p *pairing) approve(ctx context.Context, userID, challengeID uuid.UUID, re
 			if err != nil {
 				return err
 			}
-			if c == nil {
+			if c == nil || c.UserID != userID || c.RevokedAt != nil {
 				return pairingNotFound()
 			}
+			if c.DeliveryPairingID != nil {
+				slot, err := p.store.deliveryForUpdate(ctx, c.ID)
+				if err != nil {
+					return err
+				}
+				// QR approval has no deferred ACK. Do not lose either session on that path.
+				if c.ItmoSid != nil {
+					return ErrDeliveryCloseRequired
+				}
+				if slot.sid != nil && slot.sidExpiresAt.After(now) {
+					return ErrDeliveryCleanup
+				}
+			}
+			if sid != nil {
+				if err := p.service.reserveSession(ctx, *sid, now, nil, c.DeliveryPairingID == nil); err != nil {
+					return err
+				}
+			}
+			if c.registryID() == deliveryClient {
+				now = nextApproval(c.ApprovedAt, now)
+			}
+			c.DeliveryPairingID = nil
 			c.ApprovedAt = now
 			if d.identity {
 				c.Identity = true
@@ -606,7 +671,7 @@ func (p *pairing) claimed(ctx context.Context, ch *challenge, now time.Time) (cl
 	if c == nil || c.RevokedAt != nil || !now.Before(ch.ExpiresAt.Add(claimGrace)) {
 		return claim{}, pairingNotFound()
 	}
-	if n, err := p.store.markClaimed(ctx, ch.ID); err != nil {
+	if n, err := p.store.markClaimed(ctx, ch.ID, now); err != nil {
 		return claim{}, err
 	} else if n != 1 {
 		return claim{}, pairingNotFound()
@@ -639,7 +704,7 @@ func (p *pairing) claimed(ctx context.Context, ch *challenge, now time.Time) (cl
 			}
 		}
 	}
-	info, err := p.service.info(ctx, c)
+	info, err := p.service.info(ctx, c, true)
 	if err != nil {
 		return claim{}, err
 	}
@@ -687,6 +752,9 @@ func (p *pairing) save(ctx context.Context, kind wire.PairKind, client *ports.Co
 		KeyCommitment: commitment, Name: name, Version: version, Platform: platform, Scopes: formatScopes(scopes),
 		Status: statusPending, ClientIP: takeRunes(clientIP, maxClientIPLength), CreatedAt: now, ExpiresAt: now.Add(codeTTL),
 		ConnectionID: connectionID, ClientID: &clientID, RequestedGrants: []byte(formatRequested(requested)), Protocol: protocol,
+	}
+	if utf16Len(ch.Scopes) > maxStoredScopes {
+		return wire.CreatedChallenge{}, apierr.InvalidRequestDataf("Too many scopes")
 	}
 	if err := p.store.insertChallenge(ctx, ch); err != nil {
 		return wire.CreatedChallenge{}, err
@@ -808,6 +876,9 @@ func requestGrants(client *ports.ConnectionClient, items []wire.GrantRequest, re
 			continue
 		}
 		required := g.Required || (ok && it.Required != nil && *it.Required)
+		if required && mustBeOptional(client, g.ID) {
+			return nil, apierr.InvalidRequestDataf("Watch grants and the agent's SSO must be optional")
+		}
 		out = append(out, requestedGrant{ID: g.ID, Required: required})
 	}
 	return out, nil
@@ -857,11 +928,14 @@ func chosenScopes(client *ports.ConnectionClient, scopes *[]wire.ConnectionScope
 	}
 	if len(chosen) == 0 {
 		for _, g := range client.Grants {
-			if s, ok := grantScope(g.ID); ok && g.RequestedByDefault {
+			if s, ok := grantScope(g.ID); ok && !isWatch(s) && g.RequestedByDefault {
 				chosen = append(chosen, s)
 			}
 		}
 		chosen = distinct(chosen)
+	}
+	if slices.ContainsFunc(chosen, isWatch) {
+		return nil, apierr.InvalidRequestDataf("Watch scopes require explicit protocol-2 grants")
 	}
 	if !containsAll(clientScopes(client), chosen) {
 		return nil, apierr.InvalidRequestDataf("scopes must be within %s's allowed scopes", client.Kind)
