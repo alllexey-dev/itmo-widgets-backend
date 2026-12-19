@@ -72,10 +72,20 @@ No route accepts query parameters. Every HTTP 200 returns the full
   lists nor `*` are accepted. Every accepted PUT or DELETE consumes that
   revision, even if the value was already the same or absent.
 - The owner lock serializes edits and account deletion. Membership is
-  locked for each operation. A GET reads one snapshot. Concurrent writers, even on different keys, cannot
-  both advance the same revision. On a conflict or a lost response, GET
-  again and adopt the server snapshot. Do not retry the old operation with
-  a fresh tag. Discard old pending edits on a generation change.
+  locked for each operation. Concurrent writers cannot both advance the
+  same revision, even if they edit different keys. After a conflict or a
+  lost response, GET again. Never blindly repeat a write with a fresh tag.
+  Discard pending edits on a generation change.
+- On the same key, use the accepted server choice. For example, if two
+  phones select different columns for physics at revision 4, only one
+  write succeeds. The other phone gets 409 and reads the winner.
+- A rejected explicit edit to a different key may be replanned once.
+  The phone must have both complete snapshots from the same generation,
+  exactly one revision apart. The edited key must be unchanged and a
+  different key must have changed. For example, if only physics changed
+  between revisions 4 and 5, a rejected save for maths can use version 5
+  after a fresh check. Do not infer this from a lost response, a no-op
+  or a gap of several revisions. Never restart an initial import this way.
 - GET passes unknown connection versions through. Clients must not turn
   unreadable entries into deletes. This server accepts only format 2 and
   refuses all individual edits if any stored entry uses another version.
