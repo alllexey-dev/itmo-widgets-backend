@@ -3,6 +3,7 @@ package queue
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -46,6 +47,7 @@ type api interface {
 	setSkipped(ctx context.Context, userID uuid.UUID, subscriptionID int64, start time.Time, skipped bool) (wire.MySportSection, error)
 	stopSection(ctx context.Context, userID uuid.UUID, subscriptionID int64) error
 
+	rejectAgentAttempt(ctx context.Context, agent *auth.Connection, req wire.SportRejectedAttemptRequest) error
 	report(ctx context.Context, userID uuid.UUID, req wire.SportAttemptReportRequest, rep reporter) (bool, error)
 }
 
@@ -234,6 +236,23 @@ func routes(r *httpx.Router, a api) {
 			return err
 		}
 		return httpx.OK(w, "Section stopped")
+	}))
+
+	// A refusal is explicit and bound to an attempt. A plain cancel never implies one.
+	r.Handle("POST /api/client/sport/attempts/rejected", withUser(func(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+		agent := p.Connection
+		if agent == nil || agent.Client != string(wire.ClientTypeAgent) || agent.UserID != p.UserID ||
+			!slices.Contains(agent.Scopes, string(wire.ConnectionScopeSport)) {
+			return apierr.Denied()
+		}
+		var req wire.SportRejectedAttemptRequest
+		if err := httpx.ReadJSON(r, &req); err != nil {
+			return err
+		}
+		if err := a.rejectAgentAttempt(r.Context(), agent, req); err != nil {
+			return err
+		}
+		return httpx.OK(w, httpx.Unit)
 	}))
 
 	// Attempt reports: stored once per attempt and install, a repeat answers the same; unknown and foreign attempts

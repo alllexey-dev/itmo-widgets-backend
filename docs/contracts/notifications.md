@@ -30,6 +30,7 @@ Two string keys, three on a sport queue push:
 | `SPORT_AUTO_SIGN_LESSONS_PAYLOAD` | `sportLessons: List<SportLessonDto>` | an auto-queue attempt is reserved for a matched real lesson |
 | `FRIENDSHIP_EVENT_PAYLOAD` | `event`, `user`, `occurredAt` | a friend request was received or accepted |
 | `SPORT_AGENT_BOOKED_PAYLOAD` | `sportLessons: List<SportLessonDto>` (one), `agentName` | the user's self-hosted agent reported a booking ([connected clients](connections.md#agent-booked-push)) |
+| `SPORT_AGENT_REJECTED_PAYLOAD` | `sportLessons: List<SportLessonDto>` (one catalog lesson only) | the agent reported a [refused attempt](sport-automation.md#agent-refusals) and that entry was cancelled |
 | `DEVICE_CONNECTED_PAYLOAD` | `connectionId`, `client`, `name`, `connectedAt` | a new connection was claimed ([connected clients](connections.md#after-a-new-connection)) |
 | `MODERATION_NOTICE_PAYLOAD` | `ModerationNotice` | a moderation decision on the user's link or review became final ([moderation notices](#moderation-notices)) |
 
@@ -59,6 +60,7 @@ measured from the injected `Clock`, clamped to zero and to FCM's 28-day maximum:
 | `SPORT_FREE_SIGN_LESSONS_PAYLOAD` | the entry's eligibility deadline: one hour before start, or lesson end for force entries |
 | `FRIENDSHIP_EVENT_PAYLOAD` | 12 hours after `occurredAt` |
 | `SPORT_AGENT_BOOKED_PAYLOAD` | end of the booked lesson |
+| `SPORT_AGENT_REJECTED_PAYLOAD` | lesson end |
 | `DEVICE_CONNECTED_PAYLOAD` | 12 hours after `connectedAt` |
 | `MODERATION_NOTICE_PAYLOAD` | 3 days after the notice became due |
 
@@ -100,6 +102,7 @@ renders the Russian text from its own `Localizable`:
 | `FRIENDSHIP_EVENT_PAYLOAD`, `REQUEST_RECEIVED` | `notification_channel_friends` | `notification_friend_request` | actor's name, the ISU when blank |
 | `FRIENDSHIP_EVENT_PAYLOAD`, `REQUEST_ACCEPTED` | `notification_channel_friends` | `notification_friend_accepted` | the same |
 | `SPORT_AGENT_BOOKED_PAYLOAD` | `notification_sport_success` | `notification_sport_lesson` | section name, lesson start as `dd.MM HH:mm` in Europe/Moscow |
+| `SPORT_AGENT_REJECTED_PAYLOAD` | `notification_sport_failure` | `notification_sport_lesson` | section name, lesson start as `dd.MM HH:mm` in Europe/Moscow |
 | `DEVICE_CONNECTED_PAYLOAD`, an agent or MCP server | `notification_device_connected_title` | `notification_device_connected_agent` | the connection's name |
 | `DEVICE_CONNECTED_PAYLOAD`, the web | `notification_device_connected_title` | `notification_device_connected_web` | none |
 | `MODERATION_NOTICE_PAYLOAD`, a link | `notification_moderation_link_<outcome>` | `notification_moderation_link_body`, `_body_note` for a rejection with a note | the link's title (its host when blank), the subject, the note |
@@ -125,7 +128,10 @@ the built `Message`.
   still current before sending; see [sport automation](sport-automation.md).
   When the owner's [self-hosted agent](connections.md#who-books-a-sport-place) was live
   for `sport` at the reservation, the attempt goes to its event log instead and
-  the devices get no sport push. The push carries the attempt's key in `attempt`.
+  the devices get no attempt push. Only a device attempt carries the top-level
+  `attempt` key. The agent result pushes never instruct the receiving device
+  to book. Android 2.3.x ignores the new refusal type; iOS 2.3.x can show
+  the localised alert but does not map that type to the sport channel.
 - Friendships also go to the event log of an agent live for `friends:read`,
   next to the push.
 - Friendships: the social module returns notices; the users module's profile

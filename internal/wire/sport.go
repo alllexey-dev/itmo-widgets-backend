@@ -46,6 +46,7 @@ const (
 	SportFreeSignLessonsPayloadType = "SPORT_FREE_SIGN_LESSONS_PAYLOAD"
 	SportAutoSignLessonsPayloadType = "SPORT_AUTO_SIGN_LESSONS_PAYLOAD"
 	SportAgentBookedPayloadType     = "SPORT_AGENT_BOOKED_PAYLOAD"
+	SportAgentRejectedPayloadType   = "SPORT_AGENT_REJECTED_PAYLOAD"
 )
 
 // SportFreeSignLessonsPayload is the push of a free-sign attempt: the lessons the device should book now.
@@ -69,3 +70,10 @@ type SportAgentBookedPayload struct {
 }
 
 func (SportAgentBookedPayload) FcmType() string { return SportAgentBookedPayloadType }
+
+// SportAgentRejectedPayload contains only the catalog lesson. No agent-supplied reason or text.
+type SportAgentRejectedPayload struct {
+	SportLessons []SportLessonDto `json:"sportLessons"`
+}
+
+func (SportAgentRejectedPayload) FcmType() string { return SportAgentRejectedPayloadType }

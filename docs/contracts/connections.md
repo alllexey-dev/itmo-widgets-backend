@@ -448,6 +448,7 @@ Released apps log and drop the unknown type.
 | `GET /api/client/me` | any | - | `ClientMe {isu, name, pictureUrl, groups, roles, connection: ConnectionInfo}` |
 | `GET /api/client/events?after=&wait=&itmo=` | `agent` | - | `ClientEventsPage`, see [events](#events) |
 | `PUT /api/client/status` | `agent`, `mcp` | `ClientStatusRequest {itmo: "ok"\|"closed"\|"none", version?}` | `{}` |
+| `POST /api/client/sport/attempts/rejected` | self-hosted `itmo-widgets-agent` with `sport` | `SportRejectedAttemptRequest {attempt, lessonId}` | `{}`; [agent refusals](sport-automation.md#agent-refusals) |
 | `POST /api/client/pair/renew` | any | `RenewChallengeRequest {keyCommitment, grants?, clientAssertion?}` | `CreatedChallenge` |
 | `DELETE /api/client/self` | any | - | `{}`; clears the `iw_client` cookie |
 
@@ -576,8 +577,10 @@ executor gets each attempt:
   attempts go back to the phone. An MCP server holding `sport:queue` never
   takes attempts.
 
-The agent books through My ITMO and reports with
-`POST /api/sport/{auto,free}-sign/lesson/{lessonId}/{mark-satisfied,cancel}`. A
+The agent reports a booking with
+`POST /api/sport/{auto,free}-sign/lesson/{lessonId}/mark-satisfied`. A
+[refusal](sport-automation.md#agent-refusals) names one agent attempt;
+older agents only cancel by lesson, which never sends a refusal notification. A
 friendship event goes to the devices as before and, when an agent is live for
 `friends:read`, also to the event log.
 
@@ -589,6 +592,14 @@ notified entry, Backend pushes to the owner's devices after commit:
 | Type | Payload | Android expires | iOS alert |
 |---|---|---|---|
 | `SPORT_AGENT_BOOKED_PAYLOAD` | `sportLessons: List<SportLessonDto>` (the lesson), `agentName: string` (the connection's name) | lesson end | `title-loc-key` `notification_sport_success`, `loc-key` `notification_sport_lesson` (section, start), collapse `sport-booked-<lessonId>`, thread `sport`, `active` |
+
+### Agent rejection push
+
+Only a committed cancellation from the dedicated refusal route sends
+`SPORT_AGENT_REJECTED_PAYLOAD` to the owner's devices. It contains the
+catalog lesson only, not a reason, agent name or attempt key. The iOS alert
+uses collapse `sport-rejected-<lessonId>`, thread `sport`, interruption
+`active` and the [existing sport failure texts](notifications.md).
 
 ## Settings
 

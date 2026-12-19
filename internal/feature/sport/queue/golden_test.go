@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/auth"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/testkit/apitest"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/testkit/contract"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/wire"
@@ -136,6 +137,11 @@ func (f *fakeAPI) setSkipped(_ context.Context, u uuid.UUID, id int64, start tim
 
 func (f *fakeAPI) stopSection(_ context.Context, u uuid.UUID, id int64) error {
 	f.call("stopSection", u, " ", id)
+	return f.err
+}
+
+func (f *fakeAPI) rejectAgentAttempt(_ context.Context, agent *auth.Connection, req wire.SportRejectedAttemptRequest) error {
+	f.call("rejectAgentAttempt", agent.UserID, " ", req.Attempt, " ", req.LessonID)
 	return f.err
 }
 
