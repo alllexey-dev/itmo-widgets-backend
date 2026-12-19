@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Private [sheet connection sync](docs/contracts/sheet-connections.md) for
+  the owner's app, off by default. Existing and new connections require an
+  explicit opt-in and a row confirmed by the owner's ISU. Offline edits
+  use a generation and tombstones. Opt-out and account deletion erase
+  both. Migration V46, independent of AI sheet rules (ITMO.Widgets#791).
+
 - Backend runs as the Go program (`cmd/backend`, `internal/`) instead of the
   Kotlin/Spring Boot application ([decision 0046](docs/decisions/0046-go-rewrite.md)).
   Clients: nothing changes; the routes, JSON, status and error codes, FCM

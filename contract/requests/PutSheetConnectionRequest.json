@@ -1,0 +1,20 @@
+{
+  "generation": "00000000-0000-4000-8000-000000000791",
+  "updatedAt": 1700000000000,
+  "connection": {
+    "format": 2,
+    "sheetId": "synthetic_sheet_id_42",
+    "tabGid": 0,
+    "keyColumn": 1,
+    "choice": "AUTO",
+    "formula": {
+      "kind": "direct",
+      "node": {
+        "op": "cell",
+        "gid": 0,
+        "headerHash": "1111111111111111111111111111111111111111111111111111111111111111",
+        "column": 3
+      }
+    }
+  }
+}

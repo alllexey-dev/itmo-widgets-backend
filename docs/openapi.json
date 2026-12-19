@@ -2750,6 +2750,172 @@
         ]
       }
     },
+    "/api/sheets/connections": {
+      "get": {
+        "operationId": "sheetConnection_sheetConnections",
+        "description": "App ITMO.ID bearer only. See docs/contracts/sheet-connections.md.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseSheetConnections"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "sheets"
+        ]
+      }
+    },
+    "/api/sheets/connections/sync": {
+      "put": {
+        "operationId": "sheetConnection_setSheetSync",
+        "description": "App ITMO.ID bearer only. See docs/contracts/sheet-connections.md.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SheetSyncRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseSheetConnections"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "sheets"
+        ]
+      }
+    },
+    "/api/sheets/connections/{subjectId}/{periodKey}": {
+      "put": {
+        "operationId": "sheetConnection_putSheetConnection",
+        "description": "App ITMO.ID bearer only. See docs/contracts/sheet-connections.md.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "subjectId",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          },
+          {
+            "in": "path",
+            "name": "periodKey",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{3}-[12]$"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PutSheetConnectionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseSheetConnectionEntry"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "sheets"
+        ]
+      },
+      "delete": {
+        "operationId": "sheetConnection_deleteSheetConnection",
+        "description": "App ITMO.ID bearer only. See docs/contracts/sheet-connections.md.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "subjectId",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          },
+          {
+            "in": "path",
+            "name": "periodKey",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{3}-[12]$"
+            }
+          },
+          {
+            "in": "query",
+            "name": "generation",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "not": {
+                "const": "00000000-0000-0000-0000-000000000000"
+              }
+            }
+          },
+          {
+            "in": "query",
+            "name": "updatedAt",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseSheetConnectionEntry"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "sheets"
+        ]
+      }
+    },
     "/api/sport/attempts/report": {
       "post": {
         "operationId": "sportAttempt_reportSportAttempt",
@@ -9202,6 +9368,74 @@
           "success"
         ]
       },
+      "ApiResponseSheetConnectionEntry": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SheetConnectionEntry"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ErrorDetails"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "error",
+          "success"
+        ]
+      },
+      "ApiResponseSheetConnections": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SheetConnections"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ErrorDetails"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "error",
+          "success"
+        ]
+      },
       "ApiResponseSheetRuleResponse": {
         "type": "object",
         "properties": {
@@ -11723,6 +11957,32 @@
           "periodKey"
         ]
       },
+      "PutSheetConnectionRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "generation": {
+            "type": "string",
+            "format": "uuid",
+            "not": {
+              "const": "00000000-0000-0000-0000-000000000000"
+            }
+          },
+          "updatedAt": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "connection": {
+            "$ref": "#/components/schemas/SheetConnection"
+          }
+        },
+        "required": [
+          "generation",
+          "updatedAt",
+          "connection"
+        ]
+      },
       "RegisterDeviceRequest": {
         "type": "object",
         "properties": {
@@ -11976,6 +12236,413 @@
           "value"
         ]
       },
+      "SheetConnection": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "format": {
+            "type": "integer",
+            "const": 2
+          },
+          "sheetId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{20,128}$"
+          },
+          "linkId": {
+            "oneOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "not": {
+                  "const": "00000000-0000-0000-0000-000000000000"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tabGid": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 999999999999
+          },
+          "keyColumn": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 18277
+          },
+          "choice": {
+            "type": "string",
+            "enum": [
+              "AUTO",
+              "AUTO_CHECK",
+              "MANUAL",
+              "AI"
+            ]
+          },
+          "formula": {
+            "$ref": "#/components/schemas/SheetConnectionFormula"
+          },
+          "official": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SheetConnectionFormula"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "format",
+          "sheetId",
+          "tabGid",
+          "keyColumn",
+          "choice",
+          "formula"
+        ],
+        "description": "Own ISU only. Both formulas together: 256 nodes, depth 12, 50 tabs including tabGid. Each formula must reference a cell."
+      },
+      "SheetConnectionCell": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "op": {
+            "type": "string",
+            "enum": [
+              "cell"
+            ]
+          },
+          "gid": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 999999999999
+          },
+          "headerHash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "column": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 18277
+          },
+          "value": {
+            "type": "null"
+          },
+          "digits": {
+            "type": "null"
+          },
+          "args": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "op",
+          "gid",
+          "headerHash",
+          "column"
+        ]
+      },
+      "SheetConnectionEntry": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "subjectId": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "periodKey": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{3}-[12]$"
+          },
+          "updatedAt": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "connection": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SheetConnection"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "subjectId",
+          "periodKey",
+          "updatedAt",
+          "connection"
+        ]
+      },
+      "SheetConnectionFormula": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "direct"
+                ]
+              },
+              "node": {
+                "$ref": "#/components/schemas/SheetConnectionCell"
+              },
+              "blanks": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "kind",
+              "node"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "computed"
+                ]
+              },
+              "node": {
+                "$ref": "#/components/schemas/SheetConnectionNode"
+              },
+              "blanks": {
+                "type": "string",
+                "enum": [
+                  "PRESERVE",
+                  "IGNORE_BLANK_INPUTS"
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "node",
+              "blanks"
+            ]
+          }
+        ]
+      },
+      "SheetConnectionNode": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/SheetConnectionCell"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "op": {
+                "type": "string",
+                "enum": [
+                  "number"
+                ]
+              },
+              "value": {
+                "type": "number",
+                "minimum": -1000000,
+                "maximum": 1000000
+              },
+              "gid": {
+                "type": "null"
+              },
+              "headerHash": {
+                "type": "null"
+              },
+              "column": {
+                "type": "null"
+              },
+              "digits": {
+                "type": "null"
+              },
+              "args": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "op",
+              "value"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "op": {
+                "type": "string",
+                "enum": [
+                  "sum",
+                  "min",
+                  "max",
+                  "multiply"
+                ]
+              },
+              "args": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/SheetConnectionNode"
+                },
+                "minItems": 1,
+                "maxItems": 64
+              },
+              "gid": {
+                "type": "null"
+              },
+              "headerHash": {
+                "type": "null"
+              },
+              "column": {
+                "type": "null"
+              },
+              "value": {
+                "type": "null"
+              },
+              "digits": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "op",
+              "args"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "op": {
+                "type": "string",
+                "enum": [
+                  "subtract",
+                  "divide"
+                ]
+              },
+              "args": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/SheetConnectionNode"
+                },
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "gid": {
+                "type": "null"
+              },
+              "headerHash": {
+                "type": "null"
+              },
+              "column": {
+                "type": "null"
+              },
+              "value": {
+                "type": "null"
+              },
+              "digits": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "op",
+              "args"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "op": {
+                "type": "string",
+                "enum": [
+                  "round"
+                ]
+              },
+              "digits": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0,
+                "maximum": 6
+              },
+              "args": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/SheetConnectionNode"
+                },
+                "minItems": 1,
+                "maxItems": 1
+              },
+              "gid": {
+                "type": "null"
+              },
+              "headerHash": {
+                "type": "null"
+              },
+              "column": {
+                "type": "null"
+              },
+              "value": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "op",
+              "digits",
+              "args"
+            ]
+          }
+        ]
+      },
+      "SheetConnections": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "generation": {
+            "oneOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "not": {
+                  "const": "00000000-0000-0000-0000-000000000000"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SheetConnectionEntry"
+            },
+            "minItems": 0,
+            "maxItems": 128
+          }
+        },
+        "required": [
+          "enabled",
+          "generation",
+          "entries"
+        ]
+      },
       "SheetRuleResponse": {
         "type": "object",
         "properties": {
@@ -12018,6 +12685,33 @@
           "rule",
           "status"
         ]
+      },
+      "SheetSyncRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "generation": {
+            "oneOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "not": {
+                  "const": "00000000-0000-0000-0000-000000000000"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "description": "Only an explicit opt-in may omit generation or send null. Turning off requires the current generation."
       },
       "SportAttemptReportRequest": {
         "type": "object",

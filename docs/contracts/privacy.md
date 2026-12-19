@@ -163,6 +163,19 @@ The author's preview and the verdict kept with a shared revision for
 moderation contain only aggregate evidence, not the rosters or individual
 grades. Counts for small samples are suppressed.
 
+### Private sheet connection sync
+
+[Sheet connection sync](sheet-connections.md) is a separate opt-in, off by
+default. Only after explicit consent may the app sync existing or new
+connections for a row confirmed by the owner's ISU. Only that account's app
+bearer can access them. A name-based or ambiguous row stays local.
+Backend stores the subject, period, sheet and optional link IDs, tab and
+column references, header digests, formula choices and edit metadata.
+These are private: a sheet ID can identify the sheet and a digest can be
+recognizable. No workbook, row key, occurrence, names, raw headers, labels,
+AI summary, read value or baseline is part of the sync contract. Turning
+sync off or deleting the account erases all rows including tombstones.
+
 ## Authentication
 
 - A request is authenticated by an ITMO.ID access token (`Authorization:

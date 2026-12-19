@@ -21,6 +21,7 @@ func wireSheets(a *App) module.Module {
 		Lease:   a.lease,
 		Trigger: a.sched.Trigger,
 		Links:   provided[ports.SharedLinks](a),
+		Locker:  provided[ports.UserLocker](a),
 	})
 	provide[ports.SheetRuleStatistics](a, m.Statistics())
 	return m

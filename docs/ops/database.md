@@ -104,8 +104,12 @@ names, no user data.
 `isu_flow_members` and a nullable aggregate `sheet_match` to
 `subject_link_revisions`. No backfill: member names appear on the next
 [ISU refresh](isu-verification.md#flow-link-readers); old revisions keep
-no match. The previous binary can run on V45. Use the V45 deletion script
-even after rollback so a retained revision loses both fields that list flows.
+no match. The previous binary can run on V45.
+
+`V46__sheet_connections.sql` adds [opt-in sheet sync](../contracts/sheet-connections.md).
+No account is opted in by the migration. Removing the account cascades to its
+generation and all entries, including tombstones. Both tables are additive;
+use the V46 [deletion script](account-deletion.sql) even after image rollback.
 
 Only tables were renamed in V34: columns, constraints, indexes and sequences
 keep their names, so `fk_user_active_weeks_user` belongs to

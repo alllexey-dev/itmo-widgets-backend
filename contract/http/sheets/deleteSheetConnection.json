@@ -1,0 +1,10 @@
+{
+  "success": true,
+  "data": {
+    "subjectId": 42,
+    "periodKey": "2026-1",
+    "updatedAt": 1700000000001,
+    "connection": null
+  },
+  "error": null
+}

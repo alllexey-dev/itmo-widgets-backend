@@ -10,7 +10,7 @@
 -- are withdrawn, reports on them are removed. Moderation history and the admin audit point at the placeholder
 -- instead of the account.
 --
--- Covers the schema of V1–V45. A later migration that references users needs a
+-- Covers the schema of V1–V46. A later migration that references users needs a
 -- matching change here and in AccountDeletionRunbookTest. V44 (job_leader and the lease columns of the three job
 -- state tables) holds instance names, no account data: nothing here touches it. Running it again for the same
 -- ISU changes nothing; an account recreated after the deletion is deleted into a new placeholder.
@@ -300,6 +300,12 @@ BEGIN
     DELETE FROM user_study_groups WHERE user_id = v_user;
     GET DIAGNOSTICS v_rows = ROW_COUNT;
     INSERT INTO account_deletion_report (table_name, action, affected) VALUES ('user_study_groups', 'deleted', v_rows);
+    DELETE FROM sheet_connections WHERE user_id = v_user;
+    GET DIAGNOSTICS v_rows = ROW_COUNT;
+    INSERT INTO account_deletion_report (table_name, action, affected) VALUES ('sheet_connections', 'deleted', v_rows);
+    DELETE FROM sheet_connection_sync WHERE user_id = v_user;
+    GET DIAGNOSTICS v_rows = ROW_COUNT;
+    INSERT INTO account_deletion_report (table_name, action, affected) VALUES ('sheet_connection_sync', 'deleted', v_rows);
     DELETE FROM user_settings WHERE user_id = v_user;
     GET DIAGNOSTICS v_rows = ROW_COUNT;
     INSERT INTO account_deletion_report (table_name, action, affected) VALUES ('user_settings', 'deleted', v_rows);

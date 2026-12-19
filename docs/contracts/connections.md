@@ -168,8 +168,8 @@ to send a choice back.
 Phone-only routes take the app's ITMO.ID bearer alone: `/api/users/me/pair/**`,
 `PUT /api/users/me/consent`, `PUT /api/users/me/id-token`, `/api/device/**`,
 `POST /api/users/me/connections/{id}/itmo-ended`,
-`POST /api/users/me/connections/{id}/itmo-closed`, `POST /api/sport/attempts/report`
-and widening scopes. Any other
+`POST /api/users/me/connections/{id}/itmo-closed`, `POST /api/sport/attempts/report`,
+`/api/sheets/connections` and its subpaths, and widening scopes. Any other
 connection request is 403 `access_denied` before a handler runs
 (`internal/feature/connections/policy.go`).
 
