@@ -2,6 +2,7 @@ package links
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 
@@ -24,6 +25,17 @@ type matchFlow struct {
 	Members []ports.FlowMember
 }
 
+// A preview has no revision or chosen flow. For queued work these fields come only from the saved revision.
+type matchTask struct {
+	OwnerID       uuid.UUID
+	SubjectID     int64
+	PeriodKey     string
+	NormalizedURL string
+	RevisionID    uuid.UUID
+	Status        wire.LinkRevisionStatus
+	FlowID        *int64
+}
+
 // match previews the audiences of a shared submission. There is deliberately no flow id in the
 // request: only flows of this caller, subject and period can be proposed, and ISU must corroborate them.
 func (s *service) match(ctx context.Context, viewerID uuid.UUID, req wire.LinkMatchRequest) ([]wire.LinkMatchOption, error) {
@@ -37,7 +49,8 @@ func (s *service) match(ctx context.Context, viewerID uuid.UUID, req wire.LinkMa
 	if err := s.restrictions.Require(ctx, viewerID, wire.RestrictionCapabilitySubmitResources); err != nil {
 		return nil, err
 	}
-	return s.matchAudiences(ctx, viewerID, req.SubjectID, req.PeriodKey, GoogleSheetID(resource.NormalizedURL), false)
+	return s.matchAudiences(ctx, matchTask{OwnerID: viewerID, SubjectID: req.SubjectID,
+		PeriodKey: req.PeriodKey, NormalizedURL: resource.NormalizedURL})
 }
 
 // needsMatch covers explicit spreadsheets in any category and the scores category, where Drive
@@ -47,40 +60,21 @@ func (c content) needsMatch() bool {
 		(strings.HasPrefix(c.URL, sheetsPrefix) && GoogleSheetID(c.NormalizedURL) != ""))
 }
 
-// revisionMatch runs before the write transaction, without holding user or moderation locks.
-// The save itself rechecks ownership, restrictions and audience under the locks. Never accept
-// counts from the caller or reuse a preview for another revision of a mutable workbook.
-func (s *service) revisionMatch(ctx context.Context, viewerID, id uuid.UUID, req wire.SaveSubjectLinkRequest, c content) ([]wire.LinkMatchOption, error) {
-	if !c.needsMatch() {
-		return nil, nil
-	}
-	existing, err := s.st.findLink(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	if err := s.validateSave(ctx, viewerID, existing, req, c); err != nil {
-		return nil, err
-	}
-	if existing != nil && contentOf(*existing).equal(c) {
-		// Usually no revision is inserted. If a concurrent edit wins before the lock, fail closed.
-		return unknownMatch(nil, "UNAVAILABLE"), nil
-	}
-	return s.matchAudiences(ctx, viewerID, req.SubjectID, req.PeriodKey, GoogleSheetID(c.NormalizedURL), true)
-}
+var errMatchBusy = errors.New("no sheet match slot")
 
 // Both paths share the same per-account limit and server-wide concurrency budget. Failure to
 // assess a sheet must not prevent a legitimate save or let it bypass a moderator.
-func (s *service) matchAudiences(ctx context.Context, viewerID uuid.UUID, subjectID int64,
-	periodKey, sheetID string, saving bool) ([]wire.LinkMatchOption, error) {
-	if _, err := s.user(ctx, viewerID); err != nil {
+func (s *service) matchAudiences(ctx context.Context, t matchTask) ([]wire.LinkMatchOption, error) {
+	queued := t.RevisionID != uuid.Nil
+	if _, err := s.user(ctx, t.OwnerID); err != nil {
 		return nil, err
 	}
-	options, err := s.audiences(ctx, viewerID, subjectID, periodKey)
+	options, err := s.audiences(ctx, t.OwnerID, t.SubjectID, t.PeriodKey)
 	if err != nil {
 		return nil, err
 	}
 	if len(options) == 0 || len(options) > maxFlowOptions {
-		if saving {
+		if queued {
 			return unknownMatch(nil, "NO_AUDIENCE"), nil
 		}
 		if len(options) == 0 {
@@ -94,48 +88,64 @@ func (s *service) matchAudiences(ctx context.Context, viewerID uuid.UUID, subjec
 		ids[i] = o.FlowID
 		flows[i] = matchFlow{ID: o.FlowID, Depth: o.Depth}
 	}
-	if !s.matchLimit.Allow(viewerID.String()) {
-		if !saving {
-			return nil, apierr.TooManyRequestsf("Too many link previews")
-		}
-		return unknownMatch(flows, "RATE_LIMITED"), nil
+	if !queued && !s.matchLimit.Allow(t.OwnerID.String()) {
+		return nil, apierr.TooManyRequestsf("Too many link previews")
 	}
 	select {
 	case s.matchSlots <- struct{}{}:
 		defer func() { <-s.matchSlots }()
 	default:
+		if queued {
+			return nil, errMatchBusy
+		}
 		return unknownMatch(flows, "UNAVAILABLE"), nil
 	}
-	rosters, err := s.readers.MatchMembers(ctx, viewerID, ids)
+	// A saturated worker leaves the revision queued without spending its author's limit on every tick.
+	if queued && !s.matchLimit.Allow(t.OwnerID.String()) {
+		return unknownMatch(flows, "RATE_LIMITED"), nil
+	}
+	rosters, err := s.readers.MatchMembers(ctx, t.OwnerID, ids)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
+		}
+		// A cache read failure is not a verdict. Leave a queued revision
+		// for the next run. An absent ISU roster is a successful, partial read.
+		if queued {
+			return nil, err
 		}
 		return unknownMatch(flows, "UNAVAILABLE"), nil
 	}
 	for i, id := range ids {
 		flows[i].Members = rosters[id]
 	}
+	sheetID := GoogleSheetID(t.NormalizedURL)
 	if sheetID == "" {
 		return unknownMatch(flows, "NOT_GOOGLE"), nil
 	}
 	if !slices.ContainsFunc(flows, func(f matchFlow) bool { return len(f.Members) >= minMatchPeople }) {
 		return unknownMatch(flows, "NO_AUDIENCE"), nil
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	// ISU may have taken several seconds. Do not start a download for a withdrawn submission.
+	if queued {
+		if current, err := s.st.matchCurrent(ctx, t); err != nil || !current {
+			return nil, err
+		}
+	}
 	return s.fetchMatch(ctx, sheetID, flows), ctx.Err()
 }
 
 // An ISU membership check remains mandatory. Only a positive match for the actual chosen
 // flow can proceed to that check; a strong match to a different flow is not sufficient.
-func (c content) allowISUCheck(matches []wire.LinkMatchOption) bool {
-	if c.Visibility != wire.LinkVisibilityFlow {
+func matchesFlow(matches []wire.LinkMatchOption, flowID *int64) bool {
+	if flowID == nil {
 		return false
 	}
-	if !c.needsMatch() {
-		return true
-	}
 	for _, o := range matches {
-		if o.FlowID != nil && *o.FlowID == *c.FlowID {
+		if o.FlowID != nil && *o.FlowID == *flowID {
 			return o.Level == "STRONG" || o.Level == "PARTIAL"
 		}
 	}

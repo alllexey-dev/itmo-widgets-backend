@@ -336,18 +336,22 @@ general membership lookup. A client must not preview a private draft.
 
 The downloader reads only a public Google sheet. It constructs the
 `htmlview` and per-tab CSV export URLs from the parsed sheet id and
-numeric tab ids, without cookies or credentials. Five seconds for the
-workbook, at most 16 tabs, 4 MiB of responses, 250,000 cells
-and 4,096 columns. Only
+numeric tab ids, without cookies or credentials. Up to five distinct CSV
+tabs download concurrently after the tab list. A single five-second
+deadline covers the whole workbook. Limits: 16 tabs, 4 MiB accepted in
+total, 250,000 cells and 4,096 columns per row. Each in-flight response
+has its own 4 MiB read cap before it counts against the workbook. Only
 HTTPS redirects to the same Google Docs path or to a Google Sheets
-export shard are followed (at most five hops per request). Partial
-downloads are discarded. Unknown reasons include `NOT_GOOGLE`, `PRIVATE`,
+export shard are followed (at most five hops per request). A failed
+download or parse cancels outstanding requests and discards all partial
+counts. Unknown reasons include `NOT_GOOGLE`, `PRIVATE`,
 `NOT_TABLE`, `TOO_LARGE`, `TIMEOUT`, `UNAVAILABLE`, `NO_PEOPLE`, `NO_NAMES`,
 `NO_AUDIENCE`, `TOO_FEW_PEOPLE` and `RATE_LIMITED`.
 
 An ISU column takes precedence over names across the whole workbook.
 Numbers are six digits without a leading zero, in a column with an ISU
-header or two distinct known numbers. Otherwise recognise names in
+header (including `Таб. номер`, `Табельный номер` and `№ таб.`) or two
+distinct known numbers. Otherwise recognise names in
 one cell or in adjacent surname, first name and optional patronymic
 columns. Require a name header, two distinct known people, or five
 different capitalised names with at least two using initials or a
@@ -362,15 +366,24 @@ Only positive matches are suggested. At equal level prefer a flow over
 ALL, then more matches, then a smaller audience, then smaller depth and
 lower flow id. A tie between identical flows marks the winning row.
 
-A new shared revision of a `SCORES` link (including a Drive file) or an
-explicit Google Sheets link in any category repeats the match outside
-the write transaction. The caller cannot supply a verdict. The server
-stores only the aggregates on the revision, not the workbook or parsed
-people. `SubjectLinkRevision.match` exposes them to moderation; it is null
-on old revisions and ordinary links. The normal link response has no
-match field. An unavailable check does not block saving. With premoderation
-on, only `STRONG` or `PARTIAL` for the **chosen** flow permits the normal
-ISU check, which still checks author membership and the 50-person cap.
+For each new shared revision of a `SCORES` link (including a Drive file) or
+an explicit Google Sheets link in any category, `PUT /api/links/{id}` queues
+an independent match. It returns without waiting for ISU rosters or Google.
+Repeating an unchanged save creates no new check. The caller cannot supply
+a verdict and the server never reuses a preview of a mutable workbook.
+
+The leader job `links.match` starts after commit and also checks the queue
+every 30 seconds, including after a restart. If all slots are busy, a later
+run picks up the work without charging another check. Each read runs outside
+a transaction. Changes to the link, account deletion and moderator decisions
+take precedence over an in-flight result. The server stores only aggregates,
+not the workbook or parsed people. Moderators see them in
+`SubjectLinkRevision.match`, null while queued, on old revisions and on
+ordinary links. The normal link response has no match field.
+
+With premoderation on, only `STRONG` or `PARTIAL` for the **chosen** flow
+permits the normal ISU check, which still checks author membership and the
+50-person cap.
 Other sheet cases await a moderator. The suggestion never changes the
 submitted audience. Turning premoderation off still publishes at once.
 
@@ -418,7 +431,9 @@ revisions), `moderation_decisions.flow_id` (a moderator's `APPROVE` with a
 snapshot only) and `prior_flow_id` in the snapshot, filled for the snapshots
 taken before it from their revision. `V45__link_sheet_match.sql` adds
 `subject_link_revisions.sheet_match`, cleared together with the flow
-options on account deletion.
+options on account deletion. An empty array on a current shared revision
+queues the check; a completed check always has at least the ALL row.
+SQL NULL is not work, so old revisions are never backfilled.
 
 ## Tests
 
@@ -427,6 +442,8 @@ flows, flow options, approving for another flow and narrowing a public link to
 a flow with their undo, premoderation,
 edits under review, hiding, duplicates, previous periods, restrictions, limits,
 votes, pins, deletion and author-wide hiding on PostgreSQL;
+`match_test.go` and `matchqueue_test.go` cover preview, a blocked download
+during PUT, leader failover, edits and decisions during matching;
 `security_test.go` pins anonymous denial and the exact JSON
 keys; `urlpolicy_test.go` the URL syntax; `store_test.go` the queries and
 cascades. In `internal/feature/moderation`, `service_test.go`,

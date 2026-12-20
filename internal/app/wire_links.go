@@ -39,6 +39,7 @@ func wireLinks(a *App) module.Module {
 		Restrictions: lateLinkRestrictions{a},
 		Policies:     lateLinkModeration{a},
 		Fence:        a.lease.Fence,
+		Trigger:      a.sched.Trigger,
 	})
 	provide[ports.FlowLinkIsuQueue](a, m.IsuQueue())
 	provide[ports.SharedLinks](a, m.Shared())

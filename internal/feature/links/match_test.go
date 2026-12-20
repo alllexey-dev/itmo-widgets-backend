@@ -22,6 +22,26 @@ func matchSheet() wire.LinkMatchRequest {
 	return wire.LinkMatchRequest{SubjectID: testSubject, PeriodKey: testPeriod, URL: matchURL}
 }
 
+func runMatchJob(t *testing.T, w *world) {
+	t.Helper()
+	if err := w.m.Jobs()[0].Run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func matchVerdict(t *testing.T, w *world, r *revision) []wire.LinkMatchOption {
+	t.Helper()
+	target, err := w.m.Target().Describe(w.ctx(), r.ID, w.moderator)
+	if err != nil {
+		t.Fatal(err)
+	}
+	match := target.(wire.SubjectLinkTarget).Revision.Match
+	if match == nil {
+		return nil
+	}
+	return *match
+}
+
 // Give the caller a verified group and return a synthetic export with exactly its members.
 func (w *world) matchRoster(author *ports.User, id int64) string {
 	w.practice(author, id)
@@ -118,6 +138,11 @@ func TestMatchPreviewAndRevisionAreIndependentAndOnlyAggregatesReachModeration(t
 	saved := w.save(author, wire.LinkVisibilityFlow, opts)
 	opts.id = saved.ID
 	w.save(author, wire.LinkVisibilityFlow, opts) // unchanged: no new revision and no new check
+	if calls != 1 || matchVerdict(t, w, w.pending(saved.ID)) != nil || len(due(t, w)) != 0 {
+		t.Fatal("save downloaded the sheet, exposed the queue marker or trusted the preview")
+	}
+	runMatchJob(t, w)
+	runMatchJob(t, w)
 	if len(due(t, w)) != 0 || w.kicks != 0 || calls != 2 {
 		t.Fatalf("mismatch reached ISU or extra downloads: %d", calls)
 	}
@@ -146,6 +171,7 @@ func TestMatchPreviewAndRevisionAreIndependentAndOnlyAggregatesReachModeration(t
 	}
 	opts.flowID = ptr(int64(7002))
 	w.save(author, wire.LinkVisibilityFlow, opts)
+	runMatchJob(t, w)
 	checks := due(t, w)
 	if len(checks) != 1 || checks[0].FlowID != 7002 || w.kicks != 1 || checks[0].RevisionID == rev.ID {
 		t.Fatal("matching revision not queued")
@@ -176,9 +202,12 @@ func TestMatchDoesNotFetchPrivateInvalidOrForeignSubmissions(t *testing.T) {
 	_, err = w.trySave(author, wire.LinkVisibilityFlow, opts)
 	wantCode(t, err, 400, "audience_unavailable")
 	opts.flowID = ptr(int64(7001))
+	queued := w.save(author, wire.LinkVisibilityFlow, opts)
 	w.restrict(author, wire.RestrictionCapabilityAll)
 	_, err = w.trySave(author, wire.LinkVisibilityFlow, opts)
 	wantCode(t, err, 403, "")
+	runMatchJob(t, w) // unexpected workbook reads fail the test
+	assertSheetUnknown(t, matchVerdict(t, w, w.pending(queued.ID))[0], "UNAVAILABLE")
 }
 
 func TestMatchLimitIsSharedWithSavesWithoutBlockingManualReview(t *testing.T) {
@@ -198,7 +227,9 @@ func TestMatchLimitIsSharedWithSavesWithoutBlockingManualReview(t *testing.T) {
 	_, err := w.m.s.match(w.ctx(), author.ID, matchSheet())
 	wantCode(t, err, 429, "")
 	saved := w.save(author, wire.LinkVisibilityFlow, saveOpts{url: matchURL, flowID: ptr(int64(7001))})
-	if len(due(t, w)) != 0 || w.kicks != 0 || calls != matchesPerHour || w.pending(saved.ID).Match == nil {
+	runMatchJob(t, w)
+	assertSheetUnknown(t, matchVerdict(t, w, w.pending(saved.ID))[1], "RATE_LIMITED")
+	if len(due(t, w)) != 0 || w.kicks != 0 || calls != matchesPerHour {
 		t.Fatal("rate limit changed the save or triggered ISU")
 	}
 	w.clock.Advance(time.Hour)
@@ -213,15 +244,19 @@ func TestUnknownSheetNeedsAModeratorOnlyWithPremoderation(t *testing.T) {
 	w.matchRoster(author, 7001)
 	opts := saveOpts{url: "https://example.org/file", category: wire.LinkCategoryScores, flowID: ptr(int64(7001))}
 	pending := w.save(author, wire.LinkVisibilityFlow, opts)
-	if len(due(t, w)) != 0 || w.kicks != 0 || w.pending(pending.ID).Match == nil {
+	runMatchJob(t, w)
+	assertSheetUnknown(t, matchVerdict(t, w, w.pending(pending.ID))[1], "NOT_GOOGLE")
+	if len(due(t, w)) != 0 || w.kicks != 0 {
 		t.Fatal("unknown scores sheet queued")
 	}
 	w.premoderation(false)
 	opts.url = "https://example.org/other"
 	approved := w.save(author, wire.LinkVisibilityFlow, opts)
-	if approved.Status != wire.SubjectLinkStatusPublished || w.latestApproved(approved.ID).Match == nil {
+	if approved.Status != wire.SubjectLinkStatusPublished {
 		t.Fatal("premoderation setting ignored")
 	}
+	runMatchJob(t, w)
+	assertSheetUnknown(t, matchVerdict(t, w, w.latestApproved(approved.ID))[1], "NOT_GOOGLE")
 }
 
 func TestMatchRechecksSubmitPermissionAfterTheDownload(t *testing.T) {
@@ -232,11 +267,11 @@ func TestMatchRechecksSubmitPermissionAfterTheDownload(t *testing.T) {
 		w.restrict(author, wire.RestrictionCapabilitySubmitResources)
 		return sheetOptions(t, flows, csv)
 	}
-	id := uuid.New()
-	_, err := w.trySave(author, wire.LinkVisibilityFlow, saveOpts{id: id, url: matchURL, flowID: ptr(int64(7001))})
-	wantCode(t, err, 403, "")
-	if w.latest(id) != nil || w.kicks != 0 {
-		t.Fatal("the restriction arrived before the submission")
+	saved := w.save(author, wire.LinkVisibilityFlow, saveOpts{url: matchURL, flowID: ptr(int64(7001))})
+	runMatchJob(t, w)
+	assertSheetUnknown(t, matchVerdict(t, w, w.pending(saved.ID))[0], "UNAVAILABLE")
+	if len(due(t, w)) != 0 || w.kicks != 0 {
+		t.Fatal("the restriction arrived before the match was recorded")
 	}
 }
 

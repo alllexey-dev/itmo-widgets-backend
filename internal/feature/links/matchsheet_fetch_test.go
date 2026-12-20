@@ -5,8 +5,11 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/outbound"
@@ -27,11 +30,13 @@ func sheetClient(t *testing.T, run sheetRoundTrip) *outbound.Client {
 		Transport: sheetRoundTrip(func(req *http.Request) (*http.Response, error) {
 			if req.Method != http.MethodGet || req.URL.Scheme != "https" || req.URL.User != nil ||
 				req.Header.Get("Authorization") != "" || req.Header.Get("Cookie") != "" || req.Header.Get("Referer") != "" {
-				t.Fatal("request was not an anonymous HTTPS GET")
+				t.Error("request was not an anonymous HTTPS GET")
+				return nil, errors.New("invalid request")
 			}
 			deadline, ok := req.Context().Deadline()
 			if !ok || time.Until(deadline) > sheetMatchTimeout {
-				t.Fatal("request had no bounded deadline")
+				t.Error("request had no bounded deadline")
+				return nil, errors.New("missing deadline")
 			}
 			resp, err := run(req)
 			if resp != nil {
@@ -60,19 +65,19 @@ func tabHTML(gid string) string {
 func TestSheetMatchFetchesOnlyTheListedGIDsAndCombinesTheCSVs(t *testing.T) {
 	const shard = "doc-10-88-sheets.googleusercontent.com"
 	const path = "/spreadsheets/d/" + sampleSheetID
-	n := 0
+	var n atomic.Int32
 	var deadline time.Time
 	c := sheetClient(t, func(req *http.Request) (*http.Response, error) {
-		n++
+		n.Add(1)
 		actual, _ := req.Context().Deadline()
-		if n == 1 {
+		if req.URL.Host == "docs.google.com" && req.URL.RequestURI() == path+"/htmlview" {
 			deadline = actual
-		} else if !actual.Equal(deadline) {
-			t.Fatal("each hop must share the workbook deadline")
+			return sheetResponse(200, "text/html", tabHTML("0")+tabHTML("0")+tabHTML("524215")), nil
+		}
+		if !actual.Equal(deadline) {
+			t.Error("each hop must share the workbook deadline")
 		}
 		switch {
-		case req.URL.Host == "docs.google.com" && req.URL.RequestURI() == path+"/htmlview":
-			return sheetResponse(200, "text/html", tabHTML("0")+tabHTML("0")+tabHTML("524215")), nil
 		case req.URL.Host == "docs.google.com" && req.URL.RequestURI() == path+"/export?format=csv&gid=0":
 			return sheetRedirect("https://" + shard + "/export/abc"), nil
 		case req.URL.Host == shard && req.URL.RequestURI() == "/export/abc":
@@ -80,21 +85,117 @@ func TestSheetMatchFetchesOnlyTheListedGIDsAndCombinesTheCSVs(t *testing.T) {
 		case req.URL.Host == "docs.google.com" && req.URL.RequestURI() == path+"/export?format=csv&gid=524215":
 			return sheetResponse(200, "text/csv", "310003\n310004\n310005\n"), nil
 		default:
-			t.Fatal("unexpected target")
-			return nil, nil
+			t.Error("unexpected target")
+			return nil, errors.New("unexpected target")
 		}
 	})
 	results := fetchSheetMatchWith(t.Context(), c, sampleSheetID, []matchFlow{sheetFlow(1, 1, 310001, 5)})
-	if n != 4 {
-		t.Fatalf("%d requests, want 4", n)
+	if n.Load() != 4 {
+		t.Fatalf("%d requests, want 4", n.Load())
 	}
 	assertSheetResult(t, results[1], "STRONG", 5, 5, 5, true)
 }
 
+func TestSheetMatchFetchesFiveCSVsAtATime(t *testing.T) {
+	for _, count := range []int{5, 6} {
+		t.Run(strconv.Itoa(count), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var page strings.Builder
+				for i := range count {
+					page.WriteString(tabHTML(strconv.Itoa(310001 + i)))
+				}
+				c := sheetClient(t, func(req *http.Request) (*http.Response, error) {
+					gid := req.URL.Query().Get("gid")
+					if gid == "" {
+						return sheetResponse(200, "text/html", page.String()), nil
+					}
+					// The virtual clock advances only when every download is blocked.
+					select {
+					case <-time.After(time.Second):
+						return sheetResponse(200, "text/csv", "ИСУ\n"+gid+"\n"), nil
+					case <-req.Context().Done():
+						return nil, req.Context().Err()
+					}
+				})
+				start := time.Now()
+				results := fetchSheetMatchWith(t.Context(), c, sampleSheetID, []matchFlow{sheetFlow(1, 1, 310001, count)})
+				want := time.Duration((count+4)/5) * time.Second
+				if got := time.Since(start); got != want {
+					t.Errorf("downloads took %v, want %v", got, want)
+				}
+				assertSheetResult(t, results[1], "STRONG", count, count, count, true)
+			})
+		})
+	}
+}
+
+func TestSheetMatchCancelsOtherDownloadsOnFailure(t *testing.T) {
+	for _, tc := range []struct {
+		reason string
+		resp   *http.Response
+	}{
+		{"PRIVATE", sheetResponse(403, "", "")},
+		{"NOT_TABLE", sheetResponse(200, "text/csv", "\"not closed")},
+	} {
+		t.Run(tc.reason, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var canceled atomic.Int32
+				c := sheetClient(t, func(req *http.Request) (*http.Response, error) {
+					switch req.URL.Query().Get("gid") {
+					case "":
+						page := tabHTML("1") + tabHTML("2") + tabHTML("3") + tabHTML("4") + tabHTML("5") + tabHTML("6") + tabHTML("7")
+						return sheetResponse(200, "text/html", page), nil
+					case "1":
+						return sheetResponse(200, "text/csv", "310001\n310002\n310003\n310004\n310005\n"), nil
+					case "2":
+						// Fail only after tab 1 was counted and tab 6 started.
+						time.Sleep(time.Second)
+						return tc.resp, nil
+					case "7":
+						t.Error("queued export started after a failed tab")
+						return nil, errors.New("unexpected tab")
+					default:
+						<-req.Context().Done()
+						if errors.Is(req.Context().Err(), context.Canceled) {
+							canceled.Add(1)
+						}
+						return nil, req.Context().Err()
+					}
+				})
+				for _, option := range fetchSheetMatchWith(t.Context(), c, sampleSheetID, []matchFlow{sheetFlow(1, 1, 310001, 5)}) {
+					assertSheetUnknown(t, option, tc.reason)
+				}
+				if got := canceled.Load(); got != 4 {
+					t.Errorf("%d sibling exports canceled before return, want 4", got)
+				}
+			})
+		})
+	}
+}
+
+func TestSheetMatchSharesByteAndCellLimitsAcrossCSVs(t *testing.T) {
+	for _, tc := range []struct{ name, csv string }{
+		{"bytes including htmlview", strings.Repeat("x", sheetMaxBytes/2)},
+		{"cells", strings.Repeat(strings.Repeat(",", 50)+"\n", 2500)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := sheetClient(t, func(req *http.Request) (*http.Response, error) {
+				if strings.HasSuffix(req.URL.Path, "/htmlview") {
+					return sheetResponse(200, "text/html", tabHTML("1")+tabHTML("2")), nil
+				}
+				return sheetResponse(200, "text/csv", tc.csv), nil
+			})
+			for _, option := range fetchSheetMatchWith(t.Context(), c, sampleSheetID, []matchFlow{sheetFlow(1, 1, 310001, 5)}) {
+				assertSheetUnknown(t, option, "TOO_LARGE")
+			}
+		})
+	}
+}
+
 func TestSheetMatchRejectsAnUnparsedIDBeforeAnyRequest(t *testing.T) {
 	c := sheetClient(t, func(*http.Request) (*http.Response, error) {
-		t.Fatal("unparsed ID was fetched")
-		return nil, nil
+		t.Error("unparsed ID was fetched")
+		return nil, errors.New("unexpected download")
 	})
 	flows := []matchFlow{sheetFlow(1, 1, 310001, 5)}
 	for _, id := range []string{"", "https://example.invalid/", "/../abc", "id?gid=3", "id#gid=3", "a%2fb", strings.Repeat("x", 129)} {
@@ -119,17 +220,15 @@ func TestSheetMatchRejectsRedirectsOutsideSheetHostsAndPaths(t *testing.T) {
 		"//127.0.0.1/x",
 		"file:///tmp/x",
 	} {
-		n := 0
-		c := sheetClient(t, func(*http.Request) (*http.Response, error) {
-			n++
-			switch n {
-			case 1:
+		c := sheetClient(t, func(req *http.Request) (*http.Response, error) {
+			switch req.URL.RequestURI() {
+			case "/spreadsheets/d/" + sampleSheetID + "/htmlview":
 				return sheetResponse(200, "text/html", tabHTML("0")), nil
-			case 2:
+			case "/spreadsheets/d/" + sampleSheetID + "/export?format=csv&gid=0":
 				return sheetRedirect(target), nil
 			default:
-				t.Fatal("unauthorized redirect was followed")
-				return nil, nil
+				t.Error("unauthorized redirect was followed")
+				return nil, errors.New("unexpected redirect")
 			}
 		})
 		for _, option := range fetchSheetMatchWith(t.Context(), c, sampleSheetID, []matchFlow{sheetFlow(1, 1, 310001, 5)}) {
@@ -160,16 +259,17 @@ func TestSheetMatchFailuresDiscardEarlierTabs(t *testing.T) {
 		{"cells", "TOO_LARGE", sheetResponse(200, "text/csv", strings.Repeat(",", sheetMaxCells+1)), nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			n := 0
-			c := sheetClient(t, func(*http.Request) (*http.Response, error) {
-				n++
-				switch n {
-				case 1:
+			c := sheetClient(t, func(req *http.Request) (*http.Response, error) {
+				switch req.URL.Query().Get("gid") {
+				case "":
 					return sheetResponse(200, "text/html", tabHTML("1")+tabHTML("2")), nil
-				case 2:
+				case "1":
 					return sheetResponse(200, "text/csv", "310001\n310002\n310003\n310004\n310005\n"), nil
-				default:
+				case "2":
 					return tc.response, tc.err
+				default:
+					t.Error("unexpected tab")
+					return nil, errors.New("unexpected tab")
 				}
 			})
 			for _, option := range fetchSheetMatchWith(t.Context(), c, sampleSheetID, []matchFlow{sheetFlow(1, 1, 310001, 5)}) {
@@ -185,7 +285,8 @@ func TestSheetMatchBoundsTabsAndRedirects(t *testing.T) {
 	c := sheetClient(t, func(*http.Request) (*http.Response, error) {
 		calls++
 		if calls > sheetMaxRedirects+1 {
-			t.Fatal("redirect loop")
+			t.Error("redirect loop")
+			return nil, errors.New("redirect loop")
 		}
 		return sheetRedirect("?again=1"), nil
 	})
@@ -203,7 +304,8 @@ func TestSheetMatchBoundsTabsAndRedirects(t *testing.T) {
 func TestSheetMatchNeverFetchesAPartiallyParsedTabList(t *testing.T) {
 	c := sheetClient(t, func(req *http.Request) (*http.Response, error) {
 		if !strings.HasSuffix(req.URL.Path, "/htmlview") {
-			t.Fatal("fetched a partial roster")
+			t.Error("fetched a partial roster")
+			return nil, errors.New("unexpected download")
 		}
 		return sheetResponse(200, "text/html", tabHTML("1")+tabHTML("malformed&gid=2")), nil
 	})
@@ -213,8 +315,8 @@ func TestSheetMatchNeverFetchesAPartiallyParsedTabList(t *testing.T) {
 
 func TestSheetMatchDeadlineAndMissingRostersSkipNetwork(t *testing.T) {
 	c := sheetClient(t, func(*http.Request) (*http.Response, error) {
-		t.Fatal("unexpected download")
-		return nil, nil
+		t.Error("unexpected download")
+		return nil, errors.New("unexpected download")
 	})
 	flows := []matchFlow{sheetFlow(1, 1, 310001, 5)}
 	ctx, cancel := context.WithCancel(t.Context())

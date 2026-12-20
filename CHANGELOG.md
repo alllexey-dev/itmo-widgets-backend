@@ -56,7 +56,11 @@
   `RegisterDeliveryRequest`, `DeliveryDecisionRequest`, `CancelDeliveryRequest`
   and `DeliveryClosedRequest`.
 - Subject links: `POST /api/links/match` previews a public spreadsheet
-  against the author's verified flows. Moderators see the counts on
+  against the author's verified flows. It loads up to five tabs in parallel
+  and recognizes the personnel number column in ISU exports.
+  Saving a shared sheet no longer waits
+  for Google: the `links.match` job checks the revision independently after
+  commit and recovers pending checks on restart. Moderators see the counts on
   shared revisions; a poor or unknown fit is left for manual review.
   V45 adds the aggregate and the names of members to the expiring ISU
   cache ([contract](docs/contracts/subject-links.md#sheet-matching)).

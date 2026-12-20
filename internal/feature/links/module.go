@@ -42,8 +42,10 @@ type Deps struct {
 	Restrictions ports.Restrictions
 	Policies     ports.ModerationPolicies
 
-	// Fence proves the leader lease in the tx of an ISU approval (leader.Lease.Fence); nil skips it.
+	// Fence proves the leader lease in the tx of a sheet match or an ISU approval; nil skips it.
 	Fence func(ctx context.Context) error
+	// Trigger kicks the match job after commit; nil leaves queued revisions to the tick.
+	Trigger func(name string) (bool, error)
 }
 
 // Users is the part of ports.UserReader links reads.
@@ -64,7 +66,6 @@ type Privacy interface {
 // Module is the links feature.
 type Module struct {
 	s *service
-	q isuQueue
 }
 
 // New builds the module.
@@ -77,12 +78,12 @@ func New(deps Deps) *Module {
 		db: deps.DB, st: &store{db: deps.DB}, clock: deps.Clock, log: log.With("module", Name),
 		users: deps.Users, locker: deps.Locker, privacy: deps.Privacy, flows: deps.Flows, readers: deps.Readers,
 		kick: deps.Kick, cases: deps.Cases, reports: deps.Reports, restrictions: deps.Restrictions,
-		policies:   deps.Policies,
+		policies: deps.Policies, fence: deps.Fence, trigger: deps.Trigger,
 		matchLimit: ratelimit.NewWindow(matchesPerHour, time.Hour, deps.Clock),
 		matchSlots: make(chan struct{}, maxConcurrentMatches),
 		fetchMatch: fetchSheetMatch,
 	}
-	return &Module{s: s, q: isuQueue{s: s, fence: deps.Fence}}
+	return &Module{s: s}
 }
 
 // Name is the switch name: FEATURE_LINKS_ENABLED.
@@ -91,14 +92,16 @@ func (m *Module) Name() string { return Name }
 // Routes registers the subject link routes.
 func (m *Module) Routes(r *httpx.Router) { routes(r, m.s) }
 
-// Jobs are none: the ISU verification job runs the ISU check queue.
-func (m *Module) Jobs() []sched.Job { return nil }
+// Jobs checks shared sheets. The separate ISU verification job still runs the ISU check queue.
+func (m *Module) Jobs() []sched.Job {
+	return []sched.Job{{Name: matchJob, Every: 30 * time.Second, Run: m.s.runMatches}}
+}
 
 // Target is the SUBJECT_RESOURCE moderation target.
 func (m *Module) Target() ports.ModerationTarget { return target{m.s} }
 
 // IsuQueue is the ISU check queue of pending FLOW revisions.
-func (m *Module) IsuQueue() ports.FlowLinkIsuQueue { return m.q }
+func (m *Module) IsuQueue() ports.FlowLinkIsuQueue { return isuQueue{s: m.s} }
 
 // Shared tells sheets which links are shared.
 func (m *Module) Shared() ports.SharedLinks { return shared{m.s} }

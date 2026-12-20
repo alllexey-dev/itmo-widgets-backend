@@ -292,7 +292,7 @@ func revisionWire(r revision) (wire.SubjectLinkRevision, error) {
 		return wire.SubjectLinkRevision{}, err
 	}
 	var match *[]wire.LinkMatchOption
-	if r.Match != nil {
+	if r.Match != nil && string(r.Match) != queuedMatch {
 		if err := jsonx.Unmarshal(r.Match, &match); err != nil {
 			return wire.SubjectLinkRevision{}, err
 		}
