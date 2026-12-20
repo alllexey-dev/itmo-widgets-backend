@@ -242,11 +242,10 @@ application never registered, whose devices were all removed as unregistered, or
 whose only device is an iPhone with alerts off, cannot exhaust the limit without
 ever receiving a message.
 The final reservation sets `GAVE_UP_NOTIFYING`; that final intent may still be
-sent, but no further attempt is scheduled. Five consecutive pushes without a
-report also stop the entry after the fifth has had two minutes to answer.
-A report from any installation breaks this streak, as does a reservation for
-an agent. Missing reservation history does not prove a streak. The check runs
-before a retry and once a minute even if the lesson stays full.
+sent, but no further attempt is scheduled. A missing report never ends an
+entry early. The phone may be offline or running a version that cannot
+report. Each such reservation still counts toward the entry's ceiling, and
+the normal 15-minute interval applies before the next eligible attempt.
 
 ### Retry intervals
 

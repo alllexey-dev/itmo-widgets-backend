@@ -8,7 +8,7 @@ import (
 )
 
 // The jobs of the queues (docs/go-rewrite/jobs-and-integrations.md): J4 and J5 expire entries, J7 deletes old
-// attempts. Unanswered pushes also retire when no new place opens. Every expiry rechecks its entry under
+// attempts. Every expiry rechecks its entry under
 // the owner lock, so a failing entry is logged and the rest go on, as Kotlin's safely did.
 
 // maxRetentionBatches bounds one retention run.
@@ -19,7 +19,6 @@ func (s *service) jobs() []sched.Job {
 		{Name: "sport.free-expiry", Cron: "0 0 * * * *", Run: s.expireFreeEntries},
 		{Name: "sport.auto-expiry", Cron: "0 0 * * * *", Run: s.expireAutoEntries},
 		{Name: "sport.attempt-retention", Cron: "0 25 4 * * *", Run: s.cleanupAttempts},
-		{Name: "sport.unanswered", Every: time.Minute, InitialDelay: time.Minute, Run: s.stopUnanswered},
 	}
 }
 

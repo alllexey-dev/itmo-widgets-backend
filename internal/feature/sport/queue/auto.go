@@ -25,7 +25,7 @@ const (
 	maxAutoSignLimit = 100
 	// limitWindow is the rolling window of the limit.
 	limitWindow = 30 * 24 * time.Hour
-	// New reservations have a hard ceiling in addition to the unanswered-push limit.
+	// Each entry keeps the ceiling it had when it was created.
 	// Existing entries retain the limit they were created with.
 	defaultMaxAttempts = 50
 )
