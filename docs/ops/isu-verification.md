@@ -92,6 +92,8 @@ With link premoderation on, a new pending `FLOW` revision of a
 [subject link](../contracts/subject-links.md) is due for the ISU check at once
 (`subject_link_revisions.isu_check_due_at`), except that a sheet subject to
 matching needs a positive verdict for that exact flow before it is queued.
+The leader's [`links.match` job](../contracts/subject-links.md#sheet-matching)
+records the verdict and the due time together, then kicks ISU verification.
 `NONE` and `UNKNOWN` stay with a moderator. The check reads the members of the
 revision's flow F on today's date (cached 1 day, shared with reviews). When the
 author R is among them and F has at most 50 members (`ISU.FlowLinkMaxMembers`,

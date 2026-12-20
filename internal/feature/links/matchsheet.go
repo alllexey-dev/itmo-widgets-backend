@@ -123,8 +123,11 @@ func (c *sheetColumn) add(row []string, i int) {
 		c.numbers[id] = true
 		return
 	}
-	switch strings.ToLower(cell) {
-	case "ису", "№ ису", "номер ису", "ису №", "isu", "isu id", "isu number", "student id":
+	// ISU exports also use personnel numbers. Recognize the heading even on a tab
+	// with no students from the viewer's flows, or the workbook will look too narrow.
+	switch strings.Join(strings.Fields(strings.ToLower(cell)), " ") {
+	case "ису", "№ ису", "номер ису", "ису №", "isu", "isu id", "isu number", "student id",
+		"табельный номер", "таб. номер", "таб.номер", "таб номер", "№ таб.", "таб. №", "№ таб", "таб №":
 		c.idHeader = true
 		return
 	case "фио", "ф.и.о.", "ф. и. о.", "фио студента", "фамилия имя отчество", "фамилия имя", "студент", "full name", "name":
@@ -201,8 +204,9 @@ func (p *sheetPeople) addTab(ctx context.Context, data []byte, rosters sheetRost
 	if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
 		return "NOT_TABLE"
 	}
-	// Bound a single pathological record before encoding/csv can allocate one string per comma.
-	if bytes.Count(data, []byte(",")) > *remaining {
+	// Bound allocations for a pathological record, independently of tab order.
+	// A quoted comma is not a cell. Charge only parsed fields to the shared budget.
+	if bytes.Count(data, []byte(",")) > sheetMaxCells {
 		return "TOO_LARGE"
 	}
 	reader := csv.NewReader(bytes.NewReader(data))

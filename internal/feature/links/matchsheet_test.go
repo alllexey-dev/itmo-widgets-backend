@@ -76,6 +76,33 @@ func TestSheetMatchNumbersAcrossTabsAndIdenticalFlows(t *testing.T) {
 	}
 }
 
+func TestSheetMatchQuotedCommasDoNotConsumeAnotherTabsCells(t *testing.T) {
+	ctx := t.Context()
+	rosters := makeSheetRosters([]matchFlow{sheetFlow(1, 1, 310001, 5)})
+	for _, tabs := range [][]string{{"310001", `"a,b,c"`}, {`"a,b,c"`, "310001"}} {
+		p := sheetPeople{numbers: make(map[int]bool), names: make(map[string]bool)}
+		left := 2
+		for _, tab := range tabs {
+			if reason := p.addTab(ctx, []byte(tab), rosters, &left); reason != "" {
+				t.Fatalf("two one-cell tabs, got %s", reason)
+			}
+		}
+		if left != 0 || p.addTab(ctx, []byte("extra"), rosters, &left) != "TOO_LARGE" {
+			t.Fatal("cell limit is not shared across tabs")
+		}
+	}
+}
+
+func TestSheetMatchCountsPersonnelNumbersOnTabsOutsideTheChosenFlow(t *testing.T) {
+	// Ignoring the second tab would turn a partial match into a strong one.
+	for _, header := range []string{"Таб. номер", "ТАБ\nНОМЕР", "Табельный номер", "№ таб.", "Таб. №"} {
+		got := sheetOptions(t, []matchFlow{sheetFlow(1, 1, 310001, 5)},
+			"ИСУ\n310001\n310002\n310003\n310004\n310005\n",
+			"№,\""+header+"\",Код\n1,320001,111111\n2,320002,111112\n3,320003,111113\n4,320004,111114\n5,320005,111115\n")
+		assertSheetResult(t, got[1], "PARTIAL", 5, 10, 5, true)
+	}
+}
+
 func TestSheetMatchThresholds(t *testing.T) {
 	for _, tc := range []struct {
 		size, rows, hits int

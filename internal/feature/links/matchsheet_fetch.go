@@ -8,6 +8,8 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/outbound"
@@ -19,6 +21,7 @@ const (
 	sheetMaxBytes     = 4 << 20 // htmlview and all CSVs together
 	sheetMaxCells     = 250_000
 	sheetMaxTabs      = 16
+	sheetParallelTabs = 5
 	sheetMaxRedirects = 5
 )
 
@@ -49,7 +52,8 @@ func fetchSheetMatchWith(ctx context.Context, client *outbound.Client, sheetID s
 	if !sheetIDPattern.MatchString(sheetID) {
 		return rosters.options(sheetPeople{}, "NOT_GOOGLE")
 	}
-	remaining := sheetMaxBytes
+	var remaining atomic.Int64
+	remaining.Store(sheetMaxBytes)
 	base := "/spreadsheets/d/" + sheetID + "/"
 	page, reason := fetchSheetPart(ctx, client, base+"htmlview", "", &remaining)
 	if reason != "" {
@@ -66,23 +70,57 @@ func fetchSheetMatchWith(ctx context.Context, client *outbound.Client, sheetID s
 		return rosters.options(sheetPeople{}, "NOT_TABLE")
 	}
 
-	people := sheetPeople{numbers: make(map[int]bool), names: make(map[string]bool)}
-	cells := sheetMaxCells
+	// Queue only IDs. Each worker holds at most one CSV until it is parsed.
+	gids := make(chan string, len(tabs))
 	seen := make(map[string]bool)
 	for _, tab := range tabs {
 		gid := string(tab[1])
-		if seen[gid] {
-			continue
+		if !seen[gid] {
+			seen[gid] = true
+			gids <- gid
 		}
-		seen[gid] = true
-		data, reason := fetchSheetPart(ctx, client, base+"export", "format=csv&gid="+gid, &remaining)
-		if reason == "" {
-			reason = people.addTab(ctx, data, rosters, &cells)
-		}
-		// A partial workbook could fit the wrong flow. Discard its counts too.
+	}
+	close(gids)
+
+	// Only downloads overlap. Keep one cell budget and one set of people.
+	var parse sync.Mutex
+	people := sheetPeople{numbers: make(map[int]bool), names: make(map[string]bool)}
+	cells := sheetMaxCells
+	accept := func(data []byte, failure string) bool {
+		parse.Lock()
+		defer parse.Unlock()
 		if reason != "" {
-			return rosters.options(sheetPeople{}, reason)
+			return false
 		}
+		if failure == "" {
+			failure = people.addTab(ctx, data, rosters, &cells)
+		}
+		if failure != "" {
+			reason = failure
+			cancel()
+			return false
+		}
+		return true
+	}
+
+	var workers sync.WaitGroup
+	for range min(sheetParallelTabs, len(gids)) {
+		workers.Go(func() {
+			for gid := range gids {
+				data, failure := fetchSheetPart(ctx, client, base+"export", "format=csv&gid="+gid, &remaining)
+				if !accept(data, failure) {
+					return
+				}
+			}
+		})
+	}
+	workers.Wait()
+	// A partial workbook could fit the wrong flow. Discard its counts too.
+	if reason != "" {
+		return rosters.options(sheetPeople{}, reason)
+	}
+	if ctx.Err() != nil {
+		return rosters.options(sheetPeople{}, "TIMEOUT")
 	}
 	return rosters.options(people, "")
 }
@@ -96,7 +134,7 @@ func sheetPageReason(data []byte) string {
 
 // Each hop is an independent GET. Never forward cookies, authorization or a referrer.
 // The caller sees only fixed reason codes, never an upstream URL, error or response.
-func fetchSheetPart(ctx context.Context, client *outbound.Client, path, query string, remaining *int) ([]byte, string) {
+func fetchSheetPart(ctx context.Context, client *outbound.Client, path, query string, remaining *atomic.Int64) ([]byte, string) {
 	target := &url.URL{Scheme: "https", Host: "docs.google.com", Path: path, RawQuery: query}
 	for hop := 0; hop <= sheetMaxRedirects; hop++ {
 		if ctx.Err() != nil {
@@ -114,10 +152,9 @@ func fetchSheetPart(ctx context.Context, client *outbound.Client, path, query st
 		}
 		switch resp.Status {
 		case http.StatusOK:
-			if resp.BodyState == outbound.BodyTooLarge || len(resp.Body) > *remaining {
+			if resp.BodyState == outbound.BodyTooLarge || remaining.Add(-int64(len(resp.Body))) < 0 {
 				return nil, "TOO_LARGE"
 			}
-			*remaining -= len(resp.Body)
 			if query != "" {
 				media, _, _ := strings.Cut(resp.Header.Get("Content-Type"), ";")
 				switch strings.ToLower(strings.TrimSpace(media)) {

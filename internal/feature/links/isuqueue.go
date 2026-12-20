@@ -11,11 +11,7 @@ import (
 
 // isuQueue is the ISU check queue of pending FLOW revisions; the ISU verification job runs it. Every call commits on
 // its own. ISU only ever approves: every other outcome leaves the revision to moderators.
-type isuQueue struct {
-	s *service
-	// fence, when set, proves the leader lease in the tx that records an ISU approval.
-	fence func(ctx context.Context) error
-}
+type isuQueue struct{ s *service }
 
 var _ ports.FlowLinkIsuQueue = isuQueue{}
 
@@ -47,12 +43,7 @@ func (q isuQueue) Due(ctx context.Context, now time.Time, limit int) ([]ports.Fl
 func (q isuQueue) Approve(ctx context.Context, check ports.FlowLinkCheck, flowSize int) (bool, error) {
 	var approved bool
 	err := q.s.db.InNewTx(ctx, func(ctx context.Context) error {
-		if q.fence != nil {
-			if err := q.fence(ctx); err != nil {
-				return err
-			}
-		}
-		if err := q.s.cases.Lock(ctx, targetType); err != nil {
+		if err := q.s.lockVerification(ctx); err != nil {
 			return err
 		}
 		r, err := q.s.st.findRevision(ctx, check.RevisionID)

@@ -299,12 +299,50 @@ func (s *store) insertRevision(ctx context.Context, r revision) error {
 	return err
 }
 
-// updateRevision writes the outcome and audience of a revision, the columns a decision changes.
+// updateRevision writes the outcome and audience. A decision or withdrawal cancels work still
+// queued (even on a later revert), but never removes an already recorded verdict.
 func (s *store) updateRevision(ctx context.Context, r revision) error {
 	_, err := s.db.Q(ctx).Exec(ctx, `UPDATE subject_link_revisions SET visibility = $2, flow_id = $3, status = $4,
-		decided_at = $5, note = $6, isu_check_due_at = $7 WHERE id = $1`,
+		decided_at = $5, note = $6, isu_check_due_at = $7, sheet_match = NULLIF(sheet_match, '[]'::jsonb) WHERE id = $1`,
 		r.ID, r.Visibility, r.FlowID, r.Status, r.DecidedAt, r.Note, r.IsuCheckDueAt)
 	return err
+}
+
+// Only new shared sheets get the empty array. NULL is never work (ordinary links, historical
+// revisions, cancelled work or account deletion). A verdict always includes at least ALL.
+const queuedMatch = "[]"
+
+// APPROVED is for a submission made with premoderation off. An older approved version may still
+// be visible, but should no longer trigger a download after an edit.
+const matchCandidate = `r.sheet_match = '[]'::jsonb AND r.status IN ('PENDING', 'APPROVED')
+	AND l.visibility <> 'PRIVATE' AND l.hidden_at IS NULL
+	AND r.number = (SELECT MAX(x.number) FROM subject_link_revisions x WHERE x.link_id = r.link_id)`
+
+func (s *store) nextMatch(ctx context.Context) (*matchTask, error) {
+	var t matchTask
+	err := s.db.Q(ctx).QueryRow(ctx, `SELECT r.id, r.status, r.normalized_url, r.flow_id, l.owner_id, l.subject_id, l.period_key
+		FROM subject_link_revisions r JOIN subject_links l ON l.id = r.link_id
+		WHERE `+matchCandidate+` ORDER BY r.submitted_at, r.id LIMIT 1`).
+		Scan(&t.RevisionID, &t.Status, &t.NormalizedURL, &t.FlowID, &t.OwnerID, &t.SubjectID, &t.PeriodKey)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	return &t, err
+}
+
+const sameMatch = `r.id = $1 AND r.status = $2 AND l.owner_id = $3 AND ` + matchCandidate
+
+func (s *store) matchCurrent(ctx context.Context, t matchTask) (bool, error) {
+	var ok bool
+	err := s.db.Q(ctx).QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM subject_link_revisions r
+		JOIN subject_links l ON l.id = r.link_id WHERE `+sameMatch+`)`, t.RevisionID, t.Status, t.OwnerID).Scan(&ok)
+	return ok, err
+}
+
+func (s *store) finishMatch(ctx context.Context, t matchTask, verdict []byte, due *time.Time) (bool, error) {
+	tag, err := s.db.Q(ctx).Exec(ctx, `UPDATE subject_link_revisions r SET sheet_match = $4, isu_check_due_at = $5
+		FROM subject_links l WHERE l.id = r.link_id AND `+sameMatch, t.RevisionID, t.Status, t.OwnerID, verdict, due)
+	return tag.RowsAffected() == 1, err
 }
 
 // The ISU check queue.
