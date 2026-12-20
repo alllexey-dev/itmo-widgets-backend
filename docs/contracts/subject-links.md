@@ -302,8 +302,11 @@ the type lock, and updates clear the cache when the transaction completes.
 
 ## Sheet matching
 
-`POST /api/links/match` previews a proposed shared link. Send `url`, `subjectId`
-and `periodKey`, never the workbook, the viewer's identity or a roster.
+`POST /api/links/match` previews the available audiences for a public
+spreadsheet. It neither publishes a link nor decides who can see it.
+Send `url` (the canonical Google Sheets URL for the workbook ID),
+`subjectId` and `periodKey`, never the pasted query or fragment, a title,
+the workbook, the viewer's identity or a roster.
 The service uses the same [URL policy](#url-policy) and period validation
 as a save. Only an enrolled author who can submit links may match. The
 web's `user` scope works; a connection with `links:read` cannot post.
@@ -332,7 +335,14 @@ its size by subtraction. Exact counts on larger sets are not anonymous
 under repeated comparisons. Previews and matching saves share a limit of
 12 checks per user per hour per process (preview returns 429 when spent);
 four checks at most may run together per process. Matching is not a
-general membership lookup. A client must not preview a private draft.
+general membership lookup.
+
+With the service connected, a client can compare an address entered by
+the author even while "Only me" is selected. Do not send an automatically
+prefilled clipboard address or reopen an existing private link for comparison
+without a user action. A change of audience does not need another comparison.
+The response is transient. Do not change visibility on a suggestion, block
+save on the result or reuse it for moderation.
 
 The downloader reads only a public Google sheet. It constructs the
 `htmlview` and per-tab CSV export URLs from the parsed sheet id and

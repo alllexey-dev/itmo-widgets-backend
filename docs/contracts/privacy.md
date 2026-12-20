@@ -160,7 +160,10 @@ when available and a normalized key until the roster is replaced or purged.
 [Matching](subject-links.md#sheet-matching) requires the caller to belong
 to the flow according to a roster no older than one day. The server reads a
 public spreadsheet without the user's credentials. It does not store the
-export or add names from it to the cache. A private save never starts a match.
+export or add names from it to the cache. While editing, an author can
+compare a public sheet before deciding to share it, including with "Only me"
+selected. The preview receives the canonical sheet URL, subject and period
+but stores neither the draft nor its result. A private save never starts a match.
 The author's preview and the verdict kept with a shared revision for
 moderation contain only aggregate evidence, not the rosters or individual
 grades. Counts for small samples are suppressed.
