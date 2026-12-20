@@ -1,7 +1,6 @@
 package queue
 
 import (
-	"errors"
 	"testing"
 	"time"
 
@@ -188,88 +187,61 @@ func TestMutedIOSDoesNotThrottleAndroid(t *testing.T) {
 	h.reserveFixture(f, false)
 }
 
-func TestFiveUnansweredPushesStopOnlyAfterTheReplyWindow(t *testing.T) {
+func TestOfflinePhoneCanBookAfterFiveUnansweredPushes(t *testing.T) {
 	eachQueueKind(t, func(t *testing.T, h *harness, kind queueKind) {
-		f := h.deliveryFixture(kind, deliveryOpt{})
+		f := h.deliveryFixture(kind, deliveryOpt{maxAttempts: 10})
 		for i := 1; i <= 5; i++ {
 			if i > 1 {
 				h.clock.Advance(15 * time.Minute)
 			}
 			h.reserveFixture(f, i == 1)
 		}
-		h.clock.Advance(2*time.Minute - time.Millisecond)
+		h.clock.Advance(15*time.Minute - time.Millisecond)
 		if must(h.reserveIn(h.ctx(), f, false)) != nil {
-			t.Fatal("reserved a sixth attempt")
+			t.Fatal("retried a silent phone before the normal interval")
 		}
 		h.assertFixture(f, "NOTIFIED", 5)
 		h.clock.Advance(time.Millisecond)
-		if must(h.reserveIn(h.ctx(), f, false)) != nil {
-			t.Fatal("reserved a sixth attempt")
+		in := h.reserveFixture(f, false)
+		if in.Attempt != 6 || h.entryAttemptRows(kind, f.c.EntryID) != 6 {
+			t.Fatal("did not resume the same entry")
 		}
-		h.assertFixture(f, "GAVE_UP_NOTIFYING", 5)
-		if h.entryAttemptRows(kind, f.c.EntryID) != 5 {
-			t.Fatal("spent another attempt")
+		must(h.s.report(h.ctx(), f.owner, attemptReport(in, wire.SportAttemptOutcomeBooked, ""), androidReporter()))
+		h.assertFixture(f, "SATISFIED", 6)
+		h.clock.Advance(15 * time.Minute)
+		if must(h.reserveIn(h.ctx(), f, false)) != nil {
+			t.Fatal("retried after the phone booked")
 		}
 	})
 }
 
-func TestAReportBreaksTheStreakButAnAgentNeedsNoReport(t *testing.T) {
-	for _, agent := range []bool{false, true} {
-		h := newHarness(t)
-		f := h.deliveryFixture(kindFree, deliveryOpt{})
-		h.agents.set(f.owner, agent)
-		for i := 1; i <= 6; i++ {
-			in := h.reserveFixture(f, i == 1)
-			if i == 2 && !agent {
-				must(h.s.report(h.ctx(), f.owner, failedReport(in), androidReporter()))
-			}
+func TestUnreportedAttemptsStillRespectTheStoredLimit(t *testing.T) {
+	eachQueueKind(t, func(t *testing.T, h *harness, kind queueKind) {
+		f := h.deliveryFixture(kind, deliveryOpt{maxAttempts: 10, start: h.now().Add(5 * time.Hour)})
+		for i := 1; i <= 10; i++ {
+			h.reserveFixture(f, i == 1)
 			h.clock.Advance(15 * time.Minute)
 		}
-		h.assertFixture(f, "NOTIFIED", 6)
-	}
+		h.assertFixture(f, "GAVE_UP_NOTIFYING", 10)
+		if must(h.reserveIn(h.ctx(), f, false)) != nil {
+			t.Fatal("exceeded the stored limit")
+		}
+	})
 }
 
-func TestUnansweredPushesLeaveBothQueuesEvenWhenNoPlaceOpens(t *testing.T) {
-	h := newHarness(t)
-	auto := h.deliveryFixture(kindAuto, deliveryOpt{})
-	free := h.deliveryFixture(kindFree, deliveryOpt{})
-	replied := h.deliveryFixture(kindFree, deliveryOpt{})
-	var last *intent
-	for i := 1; i <= 5; i++ {
-		if i > 1 {
-			h.clock.Advance(15 * time.Minute)
+func TestAgentAttemptStillWaitsTheNormalIntervalWithoutADeviceReport(t *testing.T) {
+	eachQueueKind(t, func(t *testing.T, h *harness, kind queueKind) {
+		f := h.deliveryFixture(kind, deliveryOpt{})
+		h.agents.set(f.owner, true)
+		in := h.reserveFixture(f, true)
+		must(h.s.report(h.ctx(), f.owner, attemptReport(in, wire.SportAttemptOutcomeFull, ""), androidReporter()))
+		h.clock.Advance(15*time.Minute - time.Millisecond)
+		if must(h.reserveIn(h.ctx(), f, false)) != nil {
+			t.Fatal("phone report shortened an agent retry")
 		}
-		h.reserveFixture(auto, i == 1)
-		last = h.reserveFixture(free, i == 1)
-		in := h.reserveFixture(replied, i == 1)
-		if i == 2 {
-			must(h.s.report(h.ctx(), replied.owner, failedReport(in), androidReporter()))
-		}
-	}
-	check := h.queueJob("sport.unanswered").Run
-	h.clock.Advance(2*time.Minute - time.Millisecond)
-	if err := check(h.ctx()); err != nil {
-		t.Fatal(err)
-	}
-	h.assertFixture(auto, "NOTIFIED", 5)
-	h.assertFixture(free, "NOTIFIED", 5)
-	h.clock.Advance(time.Millisecond)
-	h.lease.fenceErr = errors.New("test lease lost")
-	if err := check(h.ctx()); !errors.Is(err, errLeaseLost) {
-		t.Fatalf("the sweep should fence the change: %v", err)
-	}
-	h.assertFixture(auto, "NOTIFIED", 5)
-	h.assertFixture(free, "NOTIFIED", 5)
-	h.lease.fenceErr = nil
-	if err := check(h.ctx()); err != nil {
-		t.Fatal(err)
-	}
-	h.assertFixture(auto, "GAVE_UP_NOTIFYING", 5)
-	h.assertFixture(free, "GAVE_UP_NOTIFYING", 5)
-	h.assertFixture(replied, "NOTIFIED", 5)
-	must(h.s.report(h.ctx(), free.owner, attemptReport(last, wire.SportAttemptOutcomeBooked, ""), androidReporter()))
-	h.assertFixture(free, "SATISFIED", 5)
-	h.assertNoPush()
+		h.clock.Advance(time.Millisecond)
+		h.reserveFixture(f, false)
+	})
 }
 
 func TestFiftyReportedAttemptsIsTheAbsoluteLimitForNewEntries(t *testing.T) {

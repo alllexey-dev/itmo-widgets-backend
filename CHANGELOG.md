@@ -28,8 +28,9 @@
   on upstream errors. Serve both queues on each pass. Reserve up to the
   available places in FIFO order in the free queue. Stop on a booked report
   and [retry by outcome](docs/contracts/sport-automation.md#retry-intervals),
-  with a five-minute floor for iOS alerts. Stop after five unanswered pushes
-  in a row; new entries have an overall cap of 50 (ITMO.Widgets#792).
+  with a five-minute floor for iOS alerts. A missing report keeps the normal
+  15-minute interval without ending the entry early. New entries allow up to
+  50 attempts. Existing ones keep their stored cap (ITMO.Widgets#792).
 - An agent can [report a refused sport attempt](docs/contracts/sport-automation.md#agent-refusals)
   by its event ID. Only a committed cancellation of that entry notifies
   the owner. Plain cancellations and older agents do not trigger this alert.
