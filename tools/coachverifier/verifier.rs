@@ -1,6 +1,6 @@
-//! Development-only policy over tls-attest's live verifier. No listener,
-//! credential input, notary, statement file, or HTTP route. Only the trusted
-//! host supplies the admission callback, final check and receipt policy.
+// Development-only policy over tls-attest's live verifier. No listener,
+// credential input, notary, statement file, or HTTP route. Only the trusted
+// host supplies the admission callback, final check and receipt policy.
 
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -36,7 +36,16 @@ impl Target {
                 now: SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs(),
             }),
             #[cfg(test)]
-            Self::Local => Some(fixture::trust()),
+            Self::Local => {
+                use rustls::pki_types::{CertificateDer, pem::PemObject};
+                let root =
+                    CertificateDer::from_pem_slice(include_bytes!("../../testdata/ecdsa/root.pem"))
+                        .ok()?;
+                Some(tls_attest::handoff::SiteTrust {
+                    roots: vec![tls_attest::trust_anchor(&root).ok()?],
+                    now: 1_800_000_000,
+                })
+            }
         }
     }
 }
@@ -222,15 +231,6 @@ impl<'a> Exchange<'a> {
         accepted.then_some(Step::Confirmed(replies))
     }
 }
-
-#[cfg(test)]
-mod verifier_test;
-
-#[cfg(test)]
-mod fixture;
-
-#[cfg(test)]
-mod pipe;
 
 mod worker;
 

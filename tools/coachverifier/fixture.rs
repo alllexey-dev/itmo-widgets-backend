@@ -10,7 +10,7 @@ use rustls::{ServerConfig, ServerConnection};
 use std::io::{ErrorKind, Read, Write};
 use std::sync::Arc;
 use std::time::Duration;
-use tls_attest::handoff::{Receipt, SiteTrust};
+use tls_attest::handoff::Receipt;
 use tls_attest::http2::Request;
 use tls_attest::protocol::{ClientOutcome, ClientSession};
 use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
@@ -28,15 +28,6 @@ fn fixture_login() -> String {
         include_str!("fixture-prefix"),
         "x".repeat(HIDDEN)
     )
-}
-
-pub(super) fn trust() -> SiteTrust {
-    let root =
-        CertificateDer::from_pem_slice(include_bytes!("../../testdata/ecdsa/root.pem")).unwrap();
-    SiteTrust {
-        roots: vec![tls_attest::trust_anchor(&root).unwrap()],
-        now: 1_800_000_000,
-    }
 }
 
 #[allow(deprecated)]
@@ -117,7 +108,13 @@ fn phone(path: &str) -> (ClientSession, Vec<u8>) {
         path,
         headers: &[("authorization", &login)],
     };
-    ClientSession::start(&request, HIDDEN, Receipt::Ping, trust()).unwrap()
+    ClientSession::start(
+        &request,
+        HIDDEN,
+        Receipt::Ping,
+        Target::Local.trust().unwrap(),
+    )
+    .unwrap()
 }
 
 async fn drive(policy: &mut Policy, path: &str, calendar: Option<Bytes>) -> bool {
