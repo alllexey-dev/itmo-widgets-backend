@@ -1,0 +1,2 @@
+{"alg":"RS256","kid":"fake-realm-key","typ":"JWT"}
+{"auth_time":1700000000,"azp":"student-personal-cabinet","exp":4102444800,"iat":1700000000,"iss":"https://id.itmo.example/auth/realms/itmo","isu":300001,"sid":"first","typ":"Bearer"}
