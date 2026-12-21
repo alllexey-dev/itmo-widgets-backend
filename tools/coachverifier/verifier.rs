@@ -1,6 +1,6 @@
-//! Development-only policy over tls-attest's live verifier. No listener,
-//! credential input, notary, statement file, or HTTP route. Only the trusted
-//! host supplies the admission callback, final check and receipt policy.
+// Development-only policy over tls-attest's live verifier. No listener,
+// credential input, notary, statement file, or HTTP route. Only the trusted
+// host supplies the admission callback, final check and receipt policy.
 
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -36,7 +36,16 @@ impl Target {
                 now: SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs(),
             }),
             #[cfg(test)]
-            Self::Local => Some(fixture::trust()),
+            Self::Local => {
+                use rustls::pki_types::{CertificateDer, pem::PemObject};
+                let root =
+                    CertificateDer::from_pem_slice(include_bytes!("../../testdata/ecdsa/root.pem"))
+                        .ok()?;
+                Some(tls_attest::handoff::SiteTrust {
+                    roots: vec![tls_attest::trust_anchor(&root).ok()?],
+                    now: 1_800_000_000,
+                })
+            }
         }
     }
 }
@@ -223,11 +232,23 @@ impl<'a> Exchange<'a> {
     }
 }
 
-#[cfg(test)]
-mod verifier_test;
+mod worker;
 
-#[cfg(test)]
-mod fixture;
-
-#[cfg(test)]
-mod pipe;
+// The standalone test executable has its own fixture trust, not a runtime
+// switch or a CLI option in the regular worker.
+fn main() -> std::process::ExitCode {
+    std::panic::set_hook(Box::new(|_| {}));
+    let receipt = match std::env::args().nth(1).as_deref() {
+        Some("key-update") => Receipt::KeyUpdate,
+        Some("ping") => Receipt::Ping,
+        _ => return std::process::ExitCode::FAILURE,
+    };
+    #[cfg(not(test))]
+    let target = Target::Itmo;
+    #[cfg(test)]
+    let target = Target::Local;
+    match worker::run(target, receipt) {
+        Some(()) => std::process::ExitCode::SUCCESS,
+        None => std::process::ExitCode::FAILURE,
+    }
+}
