@@ -2,11 +2,10 @@
 
 Backend is the Go program under `cmd/` and `internal/` ([architecture](architecture.md)).
 
-The [coach booking pilot](../tools/internal/coachbooking/booking.go) is a
-development rule, not a route or a verifier. Its input already assumes the
-calendar response and the caller's ownership were independently verified.
-Run its synthetic cases with `go test -race ./tools/internal/coachbooking`.
-It does not replace the [production review rule](decisions/0037-sport-teacher-reviews.md).
+The [coach booking pilot](../tools/coachverifier/README.md) tests the Go
+policy and the Rust verifier with a shared synthetic calendar. Neither is
+linked into Backend. There is no HTTP route, live bridge or change to the
+[production review rule](decisions/0037-sport-teacher-reviews.md).
 
 ## Prerequisites
 

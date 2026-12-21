@@ -34,6 +34,10 @@ type VerifiedCalendar struct {
 	Status   int
 }
 
+func calendarPath(day string) string {
+	return "/api/sport/personal/calendar?date_start=" + day + "&date_end=" + day
+}
+
 // MyItmoApi: spec/services/sport.md, SportApi.getPersonalSportCalendar,
 // SportSchedule and SportLesson. Raw scalars prevent Jackson-style coercion
 // of strings, fractional identifiers or a missing error_code into evidence.
@@ -64,8 +68,7 @@ func Matches(c clock.Clock, claim Claim, verified VerifiedCalendar, body []byte)
 	if err != nil || day.Year < 1 || !day.Before(clock.Today(c)) {
 		return false
 	}
-	const endpoint = "https://my.itmo.ru/api/sport/personal/calendar"
-	want := endpoint + "?date_start=" + claim.Day + "&date_end=" + claim.Day
+	want := "https://" + calendarHost + calendarPath(claim.Day)
 	if verified.Method != "GET" || verified.URL != want || verified.Status != 200 {
 		return false
 	}
