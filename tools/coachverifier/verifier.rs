@@ -231,3 +231,24 @@ mod fixture;
 
 #[cfg(test)]
 mod pipe;
+
+mod worker;
+
+// The standalone test executable has its own fixture trust, not a runtime
+// switch or a CLI option in the regular worker.
+fn main() -> std::process::ExitCode {
+    std::panic::set_hook(Box::new(|_| {}));
+    let receipt = match std::env::args().nth(1).as_deref() {
+        Some("key-update") => Receipt::KeyUpdate,
+        Some("ping") => Receipt::Ping,
+        _ => return std::process::ExitCode::FAILURE,
+    };
+    #[cfg(not(test))]
+    let target = Target::Itmo;
+    #[cfg(test)]
+    let target = Target::Local;
+    match worker::run(target, receipt) {
+        Some(()) => std::process::ExitCode::SUCCESS,
+        None => std::process::ExitCode::FAILURE,
+    }
+}

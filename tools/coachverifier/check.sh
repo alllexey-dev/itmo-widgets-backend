@@ -21,12 +21,12 @@ git -C "$attest" archive "$rev" | tar -xf - -C "$work"
     cd tools/internal/coachbooking
     # Only this test binary uses the example.com fixture instead of host.go.
     go test -mod=readonly -p 1 -c -o "$work/coach.test" \
-        booking.go policy.go booking_test.go policy_test.go pipe_test.go
+        booking.go policy.go stream.go worker.go booking_test.go policy_test.go stream_test.go pipe_test.go
 )
 tests="$work/tests/coach_booking"
 mkdir -p "$tests"
 cp tools/coachverifier/verifier.rs "$tests/main.rs"
-cp tools/coachverifier/{verifier_test,fixture,pipe}.rs "$tests/"
+cp tools/coachverifier/{verifier_test,fixture,pipe,worker}.rs "$tests/"
 cp tools/internal/coachbooking/testdata/calendar.json "$tests/"
 # Compile the Rust client's fixed, unsigned synthetic example independently
 # of the fresh key, signature and credential in the Go child.
@@ -35,4 +35,27 @@ while IFS= read -r field; do
     printf .
 done <tools/coachverifier/principal.ndjson >"$tests/fixture-prefix"
 cd "$work"
+mkdir -p src/bin/coach-verifier
+cp "$tests"/{main,worker}.rs src/bin/coach-verifier/
+cp -R "$tests" tests/coach_worker
+cat >>Cargo.toml <<'EOF'
+
+[[test]]
+name = "coach_worker"
+path = "tests/coach_worker/main.rs"
+harness = false
+EOF
+copy_binary() {
+    local name=$1 dest=$2 path
+    path=$(python3 -c 'import json, sys
+for obj in map(json.loads, sys.stdin):
+    if obj.get("executable") and obj.get("target", {}).get("name") == sys.argv[1]:
+        print(obj["executable"])' "$name")
+    test -x "$path"
+    cp "$path" "$work/$dest"
+}
+cargo build --locked --offline --jobs 1 --bin coach-verifier --message-format=json |
+    copy_binary coach-verifier coach-verifier
+cargo test --locked --offline --jobs 1 --test coach_worker --no-run --message-format=json |
+    copy_binary coach_worker coach-verifier-fixture
 cargo test --locked --offline --jobs 1 --test coach_booking -- --test-threads=1

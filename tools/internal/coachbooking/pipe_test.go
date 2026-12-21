@@ -1,12 +1,14 @@
 //go:build ignore
 
-// Built only as the test child of the Rust fixture. No HTTP handler, address
-// option, service or public proof-decoding API is involved.
+// Built only as the test child of the Rust fixture.
 package coachbooking
 
 import (
+	"bytes"
 	"encoding/binary"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"testing"
 
@@ -27,27 +29,6 @@ func fixtureClaims(isu int, sid string) jwt.MapClaims {
 	c["iat"] = int64(1700000000)
 	c["exp"] = int64(4102444800)
 	return c
-}
-
-func readProposal(in io.Reader) (proposal, bool) {
-	var q proposal
-	for _, dest := range []*string{&q.method, &q.authority, &q.path} {
-		var size uint16
-		if binary.Read(in, binary.BigEndian, &size) != nil || size == 0 || size > 256 {
-			return proposal{}, false
-		}
-		b := make([]byte, size)
-		if _, err := io.ReadFull(in, b); err != nil {
-			return proposal{}, false
-		}
-		*dest = string(b)
-	}
-	var hidden uint16
-	if _, err := io.ReadFull(in, q.login.prefix[:]); err != nil || binary.Read(in, binary.BigEndian, &hidden) != nil {
-		return proposal{}, false
-	}
-	q.login.hidden = int(hidden)
-	return q, true
 }
 
 func decision(ok bool) bool {
@@ -85,7 +66,7 @@ func fromVerifier(admit func(proposal) check) bool {
 	return apply(completed{request, int(status), raw})
 }
 
-func TestOfflinePolicy(t *testing.T) {
+func synthetic(t *testing.T) (int, string, int64) {
 	owner, sid, coach := 300001, "first", int64(200002)
 	mode := os.Getenv("COACH_FIXTURE_CASE")
 	switch mode {
@@ -95,10 +76,16 @@ func TestOfflinePolicy(t *testing.T) {
 		sid = "second"
 	case "other-coach":
 		coach = 200003
-	case "owner", "session-replaced":
+	case "owner", "session-replaced", "interrupted", "other-receipt", "regular-worker":
 	default:
 		t.Fatal("unknown synthetic identity")
 	}
+	return owner, sid, coach
+}
+
+func TestOfflinePolicy(t *testing.T) {
+	owner, sid, coach := synthetic(t)
+	mode := os.Getenv("COACH_FIXTURE_CASE")
 	p, r, credential := authenticatedPilot(t, owner, sid, fixtureClaims)
 	p.exchange = func(admit func(proposal) check) bool {
 		return fromVerifier(func(q proposal) check {
@@ -111,5 +98,55 @@ func TestOfflinePolicy(t *testing.T) {
 	}
 	if !decision(p.Confirm(r, coach, day)) {
 		t.Fatal("fixture channel closed")
+	}
+}
+
+func TestOfflineStream(t *testing.T) {
+	owner, sid, coach := synthetic(t)
+	p, r, _ := authenticatedPilot(t, owner, sid, fixtureClaims)
+	mode := os.Getenv("COACH_FIXTURE_CASE")
+	receipt := "ping"
+	if mode == "other-receipt" {
+		receipt = "key-update"
+	}
+	probe := NewDevStream(p, receipt)
+	if mode != "regular-worker" {
+		probe.binary += "-fixture"
+	}
+	if _, err := os.Stat(probe.binary); err != nil {
+		t.Fatal("worker missing")
+	}
+	handler := testHandler(probe, p, io.Discard)
+	server := httptest.NewUnstartedServer(handler)
+	server.EnableHTTP2 = true
+	server.StartTLS()
+	defer server.Close()
+
+	body, sink := io.Pipe()
+	defer body.Close()
+	go func() {
+		_, _ = io.Copy(sink, os.Stdin)
+		_ = sink.Close()
+	}()
+	header := binary.BigEndian.AppendUint64([]byte(day), uint64(coach))
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, server.URL+probePath,
+		io.MultiReader(bytes.NewReader(header), body))
+	if err != nil {
+		t.Fatal("request setup")
+	}
+	req.Host = "dev.widgets.alllexey.dev"
+	req.Header.Set("Authorization", r.Header.Get("Authorization"))
+	req.Header.Set("Content-Type", probeType)
+	resp, err := server.Client().Do(req)
+	if err != nil {
+		t.Fatal("test connection failed")
+	}
+	defer resp.Body.Close()
+	if resp.ProtoMajor != 2 || resp.StatusCode != 200 || resp.Header.Get("Cache-Control") != "no-store" ||
+		resp.Header.Get("Content-Type") != probeType {
+		t.Fatal("unexpected response headers")
+	}
+	if _, err := io.Copy(os.Stdout, resp.Body); err != nil {
+		t.Fatal("test stream failed")
 	}
 }

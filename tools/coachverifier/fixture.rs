@@ -109,7 +109,7 @@ async fn reply(tls: &mut ServerConnection, h2: &mut DuplexStream, mut input: &[u
     out
 }
 
-async fn drive(policy: &mut Policy, path: &str, calendar: Option<Bytes>) -> bool {
+fn phone(path: &str) -> (ClientSession, Vec<u8>) {
     let login = fixture_login();
     let request = Request {
         method: "GET",
@@ -117,11 +117,14 @@ async fn drive(policy: &mut Policy, path: &str, calendar: Option<Bytes>) -> bool
         path,
         headers: &[("authorization", &login)],
     };
-    let (mut client, hello) =
-        ClientSession::start(&request, HIDDEN, Receipt::Ping, trust()).unwrap();
+    ClientSession::start(&request, HIDDEN, Receipt::Ping, trust()).unwrap()
+}
+
+async fn drive(policy: &mut Policy, path: &str, calendar: Option<Bytes>) -> bool {
+    let (client, hello) = phone(path);
     // The local certificate cannot serve as evidence for the real host.
     assert!(Exchange::open(&hello, Some(Receipt::Ping), |_| panic!("wrong authority")).is_none());
-    let Some((mut verifier, mut replies)) = Exchange::begin(
+    let Some((mut verifier, replies)) = Exchange::begin(
         &hello,
         Some(Receipt::Ping),
         Target::Local,
@@ -129,6 +132,15 @@ async fn drive(policy: &mut Policy, path: &str, calendar: Option<Bytes>) -> bool
     ) else {
         return false;
     };
+    finish(client, replies, calendar, |frame| verifier.receive(frame)).await
+}
+
+async fn finish(
+    mut client: ClientSession,
+    mut replies: Vec<Vec<u8>>,
+    calendar: Option<Bytes>,
+    mut send: impl FnMut(&[u8]) -> Option<Step>,
+) -> bool {
     let mut tls = server();
     let (mut pipe, other) = tokio::io::duplex(1 << 20);
     let task = tokio::spawn(respond(other, calendar));
@@ -143,10 +155,10 @@ async fn drive(policy: &mut Policy, path: &str, calendar: Option<Bytes>) -> bool
         let answer = reply(&mut tls, &mut pipe, &to_site).await;
         to_verifier.extend(client.from_site(&answer).unwrap().to_verifier);
         for bytes in to_verifier {
-            match verifier.receive(&bytes) {
+            match send(&bytes) {
                 Some(Step::Continue(messages)) => replies.extend(messages),
                 Some(Step::Confirmed(messages)) => {
-                    assert!(verifier.receive(&bytes).is_none());
+                    assert!(send(&bytes).is_none());
                     for message in messages {
                         client.from_verifier(&message).unwrap();
                     }
@@ -163,6 +175,100 @@ async fn drive(policy: &mut Policy, path: &str, calendar: Option<Bytes>) -> bool
         }
     }
     panic!("fixture did not finish")
+}
+
+// The Go child sends a real request over a loopback HTTP/2 connection.
+// Only framed messages cross this test channel, not the credential.
+async fn streamed(case: &str, path: &str, calendar: Option<Bytes>) -> bool {
+    use std::process::{Command, Stdio};
+
+    let mut child = Command::new(concat!(env!("CARGO_MANIFEST_DIR"), "/coach.test"))
+        .args(["-test.run=^TestOfflineStream$", "-test.timeout=15s"])
+        .env_clear()
+        .env("GOMAXPROCS", "1")
+        .env("COACH_FIXTURE_CASE", case)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let (client, hello) = phone(path);
+    let mut tx = child.stdin.take().unwrap();
+    let mut rx = child.stdout.take().unwrap();
+    let mut done = false;
+    let mut send = |frame: &[u8]| {
+        if done {
+            return None;
+        }
+        tx.write_all(&(frame.len() as u32).to_be_bytes()).unwrap();
+        tx.write_all(frame).unwrap();
+        let mut code = [0];
+        rx.read_exact(&mut code).unwrap();
+        done = code != [1];
+        if code == [0] {
+            return None;
+        }
+        assert!(code == [1] || code == [2]);
+        let mut count = [0; 2];
+        rx.read_exact(&mut count).unwrap();
+        let mut messages = vec![];
+        for _ in 0..u16::from_be_bytes(count) {
+            let mut size = [0; 4];
+            rx.read_exact(&mut size).unwrap();
+            let n = u32::from_be_bytes(size) as usize;
+            assert!((1..=super::MAX_MESSAGE).contains(&n));
+            let mut reply = vec![0; n];
+            rx.read_exact(&mut reply).unwrap();
+            messages.push(reply);
+        }
+        Some(if done {
+            Step::Confirmed(messages)
+        } else {
+            Step::Continue(messages)
+        })
+    };
+    let first = send(&hello);
+    if case == "interrupted" {
+        assert!(matches!(first, Some(Step::Continue(_))));
+        drop(tx);
+        let mut code = [9];
+        rx.read_exact(&mut code).unwrap();
+        assert_eq!(code, [0]);
+        assert!(child.wait().unwrap().success());
+        return false;
+    }
+    let ok = match first {
+        Some(Step::Continue(replies)) => finish(client, replies, calendar, send).await,
+        Some(Step::Confirmed(_)) => panic!("confirmed before sending a request"),
+        None => false,
+    };
+    drop(tx);
+    assert!(child.wait().unwrap().success());
+    ok
+}
+
+#[test]
+fn authenticated_http_stream_checks_the_same_issuer_and_calendar() {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()
+        .unwrap()
+        .block_on(async {
+            let calendar = || Some(Bytes::from_static(CALENDAR.as_bytes()));
+            assert!(streamed("owner", DAY, calendar()).await);
+            assert!(!streamed("interrupted", DAY, calendar()).await);
+            assert!(!streamed("other-receipt", DAY, calendar()).await);
+            assert!(!streamed("regular-worker", DAY, calendar()).await);
+            assert!(!streamed("other-owner", DAY, calendar()).await);
+            assert!(!streamed("same-owner-other-session", DAY, calendar()).await);
+            assert!(!streamed("other-coach", DAY, calendar()).await);
+            assert!(!streamed("owner", OTHER_DAY, calendar()).await);
+            assert!(!streamed("owner", DAY, None).await);
+            let empty = Bytes::from_static(
+                br#"{"error_code":0,"result":[{"date":"2026-10-04","lessons":[]}]}"#,
+            );
+            assert!(!streamed("owner", DAY, Some(empty)).await);
+        });
 }
 
 async fn check(case: &str, path: &str, body: Option<Bytes>, phase: Phase, want: bool) {
