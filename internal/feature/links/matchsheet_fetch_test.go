@@ -25,7 +25,7 @@ func (f sheetRoundTrip) RoundTrip(req *http.Request) (*http.Response, error) { r
 func sheetClient(t *testing.T, run sheetRoundTrip) *outbound.Client {
 	t.Helper()
 	return outbound.New(outbound.Options{
-		ConnectTimeout: sheetMatchTimeout, Timeout: sheetMatchTimeout, MaxBody: sheetMaxBytes,
+		ConnectTimeout: sheetMatchTimeout, Timeout: sheetMatchTimeout, MaxBody: sheetMaxPart,
 		Redirects: outbound.RedirectNever,
 		Transport: sheetRoundTrip(func(req *http.Request) (*http.Response, error) {
 			if req.Method != http.MethodGet || req.URL.Scheme != "https" || req.URL.User != nil ||
@@ -89,15 +89,15 @@ func TestSheetMatchFetchesOnlyTheListedGIDsAndCombinesTheCSVs(t *testing.T) {
 			return nil, errors.New("unexpected target")
 		}
 	})
-	results := fetchSheetMatchWith(t.Context(), c, sampleSheetID, []matchFlow{sheetFlow(1, 1, 310001, 5)})
+	results := fetchSheetMatchWith(t.Context(), c, sampleSheetID, []matchFlow{sheetFlow(1, 1, 310001, 5)}, nil)
 	if n.Load() != 4 {
 		t.Fatalf("%d requests, want 4", n.Load())
 	}
 	assertSheetResult(t, results[1], "STRONG", 5, 5, 5, true)
 }
 
-func TestSheetMatchFetchesFiveCSVsAtATime(t *testing.T) {
-	for _, count := range []int{5, 6} {
+func TestSheetMatchFetchesTenCSVsAtATime(t *testing.T) {
+	for _, count := range []int{sheetParallelTabs, sheetParallelTabs + 1} {
 		t.Run(strconv.Itoa(count), func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				var page strings.Builder
@@ -118,8 +118,8 @@ func TestSheetMatchFetchesFiveCSVsAtATime(t *testing.T) {
 					}
 				})
 				start := time.Now()
-				results := fetchSheetMatchWith(t.Context(), c, sampleSheetID, []matchFlow{sheetFlow(1, 1, 310001, count)})
-				want := time.Duration((count+4)/5) * time.Second
+				results := fetchSheetMatchWith(t.Context(), c, sampleSheetID, []matchFlow{sheetFlow(1, 1, 310001, count)}, nil)
+				want := time.Duration((count+sheetParallelTabs-1)/sheetParallelTabs) * time.Second
 				if got := time.Since(start); got != want {
 					t.Errorf("downloads took %v, want %v", got, want)
 				}
@@ -143,15 +143,18 @@ func TestSheetMatchCancelsOtherDownloadsOnFailure(t *testing.T) {
 				c := sheetClient(t, func(req *http.Request) (*http.Response, error) {
 					switch req.URL.Query().Get("gid") {
 					case "":
-						page := tabHTML("1") + tabHTML("2") + tabHTML("3") + tabHTML("4") + tabHTML("5") + tabHTML("6") + tabHTML("7")
-						return sheetResponse(200, "text/html", page), nil
+						var page strings.Builder
+						for i := range sheetParallelTabs + 2 {
+							page.WriteString(tabHTML(strconv.Itoa(i + 1)))
+						}
+						return sheetResponse(200, "text/html", page.String()), nil
 					case "1":
 						return sheetResponse(200, "text/csv", "310001\n310002\n310003\n310004\n310005\n"), nil
 					case "2":
-						// Fail only after tab 1 was counted and tab 6 started.
+						// Fail only after tab 1 was counted and the next queued tab started.
 						time.Sleep(time.Second)
 						return tc.resp, nil
-					case "7":
+					case strconv.Itoa(sheetParallelTabs + 2):
 						t.Error("queued export started after a failed tab")
 						return nil, errors.New("unexpected tab")
 					default:
@@ -162,11 +165,11 @@ func TestSheetMatchCancelsOtherDownloadsOnFailure(t *testing.T) {
 						return nil, req.Context().Err()
 					}
 				})
-				for _, option := range fetchSheetMatchWith(t.Context(), c, sampleSheetID, []matchFlow{sheetFlow(1, 1, 310001, 5)}) {
+				for _, option := range fetchSheetMatchWith(t.Context(), c, sampleSheetID, []matchFlow{sheetFlow(1, 1, 310001, 5)}, nil) {
 					assertSheetUnknown(t, option, tc.reason)
 				}
-				if got := canceled.Load(); got != 4 {
-					t.Errorf("%d sibling exports canceled before return, want 4", got)
+				if got := canceled.Load(); got != sheetParallelTabs-1 {
+					t.Errorf("%d sibling exports canceled before return, want %d", got, sheetParallelTabs-1)
 				}
 			})
 		})
@@ -174,18 +177,23 @@ func TestSheetMatchCancelsOtherDownloadsOnFailure(t *testing.T) {
 }
 
 func TestSheetMatchSharesByteAndCellLimitsAcrossCSVs(t *testing.T) {
+	const sharedTabs = 5 // each of them is within the limit of one response
+	var tabs strings.Builder
+	for i := range sharedTabs {
+		tabs.WriteString(tabHTML(strconv.Itoa(i + 1)))
+	}
 	for _, tc := range []struct{ name, csv string }{
-		{"bytes including htmlview", strings.Repeat("x", sheetMaxBytes/2)},
-		{"cells", strings.Repeat(strings.Repeat(",", 50)+"\n", 2500)},
+		{"bytes including htmlview", strings.Repeat("x", sheetMaxBytes/sharedTabs)},
+		{"cells", strings.Repeat(strings.Repeat(",", 999)+"\n", sheetMaxCells/1000/sharedTabs+1)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := sheetClient(t, func(req *http.Request) (*http.Response, error) {
 				if strings.HasSuffix(req.URL.Path, "/htmlview") {
-					return sheetResponse(200, "text/html", tabHTML("1")+tabHTML("2")), nil
+					return sheetResponse(200, "text/html", tabs.String()), nil
 				}
 				return sheetResponse(200, "text/csv", tc.csv), nil
 			})
-			for _, option := range fetchSheetMatchWith(t.Context(), c, sampleSheetID, []matchFlow{sheetFlow(1, 1, 310001, 5)}) {
+			for _, option := range fetchSheetMatchWith(t.Context(), c, sampleSheetID, []matchFlow{sheetFlow(1, 1, 310001, 5)}, nil) {
 				assertSheetUnknown(t, option, "TOO_LARGE")
 			}
 		})
@@ -199,7 +207,7 @@ func TestSheetMatchRejectsAnUnparsedIDBeforeAnyRequest(t *testing.T) {
 	})
 	flows := []matchFlow{sheetFlow(1, 1, 310001, 5)}
 	for _, id := range []string{"", "https://example.invalid/", "/../abc", "id?gid=3", "id#gid=3", "a%2fb", strings.Repeat("x", 129)} {
-		for _, option := range fetchSheetMatchWith(t.Context(), c, id, flows) {
+		for _, option := range fetchSheetMatchWith(t.Context(), c, id, flows, nil) {
 			assertSheetUnknown(t, option, "NOT_GOOGLE")
 		}
 	}
@@ -231,7 +239,7 @@ func TestSheetMatchRejectsRedirectsOutsideSheetHostsAndPaths(t *testing.T) {
 				return nil, errors.New("unexpected redirect")
 			}
 		})
-		for _, option := range fetchSheetMatchWith(t.Context(), c, sampleSheetID, []matchFlow{sheetFlow(1, 1, 310001, 5)}) {
+		for _, option := range fetchSheetMatchWith(t.Context(), c, sampleSheetID, []matchFlow{sheetFlow(1, 1, 310001, 5)}, nil) {
 			assertSheetUnknown(t, option, "UNAVAILABLE")
 		}
 	}
@@ -254,8 +262,7 @@ func TestSheetMatchFailuresDiscardEarlierTabs(t *testing.T) {
 		{"transport", "UNAVAILABLE", nil, errors.New("private upstream error")},
 		{"bad CSV", "NOT_TABLE", sheetResponse(200, "text/csv", "\"not closed"), nil},
 		{"not a table", "NOT_TABLE", sheetResponse(200, "text/html", "<body>Other document</body>"), nil},
-		{"total bytes", "TOO_LARGE", sheetResponse(200, "text/csv", strings.Repeat("x", sheetMaxBytes)), nil},
-		{"body cap", "TOO_LARGE", sheetResponse(200, "text/csv", strings.Repeat("x", sheetMaxBytes+1)), nil},
+		{"body cap", "TOO_LARGE", sheetResponse(200, "text/csv", strings.Repeat("x", sheetMaxPart+1)), nil},
 		{"cells", "TOO_LARGE", sheetResponse(200, "text/csv", strings.Repeat(",", sheetMaxCells+1)), nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -272,7 +279,7 @@ func TestSheetMatchFailuresDiscardEarlierTabs(t *testing.T) {
 					return nil, errors.New("unexpected tab")
 				}
 			})
-			for _, option := range fetchSheetMatchWith(t.Context(), c, sampleSheetID, []matchFlow{sheetFlow(1, 1, 310001, 5)}) {
+			for _, option := range fetchSheetMatchWith(t.Context(), c, sampleSheetID, []matchFlow{sheetFlow(1, 1, 310001, 5)}, nil) {
 				assertSheetUnknown(t, option, tc.reason)
 			}
 		})
@@ -290,7 +297,7 @@ func TestSheetMatchBoundsTabsAndRedirects(t *testing.T) {
 		}
 		return sheetRedirect("?again=1"), nil
 	})
-	assertSheetUnknown(t, fetchSheetMatchWith(t.Context(), c, sampleSheetID, flows)[0], "UNAVAILABLE")
+	assertSheetUnknown(t, fetchSheetMatchWith(t.Context(), c, sampleSheetID, flows, nil)[0], "UNAVAILABLE")
 	if calls != sheetMaxRedirects+1 {
 		t.Fatalf("got %d requests", calls)
 	}
@@ -298,7 +305,7 @@ func TestSheetMatchBoundsTabsAndRedirects(t *testing.T) {
 	c = sheetClient(t, func(*http.Request) (*http.Response, error) {
 		return sheetResponse(200, "text/html", strings.Repeat(tabHTML("1"), sheetMaxTabs+1)), nil
 	})
-	assertSheetUnknown(t, fetchSheetMatchWith(t.Context(), c, sampleSheetID, flows)[0], "TOO_LARGE")
+	assertSheetUnknown(t, fetchSheetMatchWith(t.Context(), c, sampleSheetID, flows, nil)[0], "TOO_LARGE")
 }
 
 func TestSheetMatchNeverFetchesAPartiallyParsedTabList(t *testing.T) {
@@ -310,7 +317,7 @@ func TestSheetMatchNeverFetchesAPartiallyParsedTabList(t *testing.T) {
 		return sheetResponse(200, "text/html", tabHTML("1")+tabHTML("malformed&gid=2")), nil
 	})
 	flows := []matchFlow{sheetFlow(1, 1, 310001, 5)}
-	assertSheetUnknown(t, fetchSheetMatchWith(t.Context(), c, sampleSheetID, flows)[0], "NOT_TABLE")
+	assertSheetUnknown(t, fetchSheetMatchWith(t.Context(), c, sampleSheetID, flows, nil)[0], "NOT_TABLE")
 }
 
 func TestSheetMatchDeadlineAndMissingRostersSkipNetwork(t *testing.T) {
@@ -321,8 +328,8 @@ func TestSheetMatchDeadlineAndMissingRostersSkipNetwork(t *testing.T) {
 	flows := []matchFlow{sheetFlow(1, 1, 310001, 5)}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	assertSheetUnknown(t, fetchSheetMatchWith(ctx, c, sampleSheetID, flows)[0], "TIMEOUT")
-	assertSheetUnknown(t, fetchSheetMatchWith(t.Context(), c, sampleSheetID, nil)[0], "NO_AUDIENCE")
+	assertSheetUnknown(t, fetchSheetMatchWith(ctx, c, sampleSheetID, flows, nil)[0], "TIMEOUT")
+	assertSheetUnknown(t, fetchSheetMatchWith(t.Context(), c, sampleSheetID, nil, nil)[0], "NO_AUDIENCE")
 }
 
 func TestSheetMatchRejectsSignInInsteadOfTheTabList(t *testing.T) {
@@ -330,5 +337,5 @@ func TestSheetMatchRejectsSignInInsteadOfTheTabList(t *testing.T) {
 		return sheetResponse(200, "text/html", "<a href='/ServiceLogin'>Sign in</a>"), nil
 	})
 	flows := []matchFlow{sheetFlow(1, 1, 310001, 5)}
-	assertSheetUnknown(t, fetchSheetMatchWith(t.Context(), c, sampleSheetID, flows)[0], "PRIVATE")
+	assertSheetUnknown(t, fetchSheetMatchWith(t.Context(), c, sampleSheetID, flows, nil)[0], "PRIVATE")
 }

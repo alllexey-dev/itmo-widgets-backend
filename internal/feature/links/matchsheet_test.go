@@ -28,7 +28,13 @@ func sheetNames(id int64, first int, names ...string) matchFlow {
 
 func sheetOptions(t *testing.T, flows []matchFlow, tabs ...string) []wire.LinkMatchOption {
 	t.Helper()
-	r := makeSheetRosters(flows)
+	return sheetSample(t, flows, nil, tabs...)
+}
+
+// sheetSample also gives the known students of the subject, the sample behind the ALL option.
+func sheetSample(t *testing.T, flows []matchFlow, students []ports.FlowMember, tabs ...string) []wire.LinkMatchOption {
+	t.Helper()
+	r := makeSheetRosters(flows, students)
 	p := sheetPeople{numbers: make(map[int]bool), names: make(map[string]bool)}
 	left := sheetMaxCells
 	for _, tab := range tabs {
@@ -67,7 +73,7 @@ func TestSheetMatchNumbersAcrossTabsAndIdenticalFlows(t *testing.T) {
 	if len(got) != 4 || got[0].FlowID != nil || *got[1].FlowID != 12 || *got[2].FlowID != 15 || *got[3].FlowID != 17 {
 		t.Fatalf("order: %+v", got)
 	}
-	assertSheetResult(t, got[0], "STRONG", 15, 8, 8, false)
+	assertSheetUnknown(t, got[0], "NO_AUDIENCE")
 	assertSheetResult(t, got[1], "STRONG", 10, 8, 7, false)
 	assertSheetResult(t, got[2], "NONE", 5, 8, 1, false)
 	assertSheetResult(t, got[3], "STRONG", 10, 8, 7, true)
@@ -78,7 +84,7 @@ func TestSheetMatchNumbersAcrossTabsAndIdenticalFlows(t *testing.T) {
 
 func TestSheetMatchQuotedCommasDoNotConsumeAnotherTabsCells(t *testing.T) {
 	ctx := t.Context()
-	rosters := makeSheetRosters([]matchFlow{sheetFlow(1, 1, 310001, 5)})
+	rosters := makeSheetRosters([]matchFlow{sheetFlow(1, 1, 310001, 5)}, nil)
 	for _, tabs := range [][]string{{"310001", `"a,b,c"`}, {`"a,b,c"`, "310001"}} {
 		p := sheetPeople{numbers: make(map[int]bool), names: make(map[string]bool)}
 		left := 2
@@ -131,12 +137,80 @@ func TestSheetMatchThresholds(t *testing.T) {
 	}
 }
 
-func TestSheetMatchAllWinsWhenTheSheetSpansBothFlows(t *testing.T) {
-	got := sheetOptions(t, []matchFlow{sheetFlow(1, 1, 310001, 5), sheetFlow(2, 1, 310004, 5)},
-		"310001\n310002\n310003\n310004\n310005\n310006\n310007\n310008\n")
-	assertSheetResult(t, got[0], "STRONG", 8, 8, 8, true)
-	assertSheetResult(t, got[1], "PARTIAL", 5, 8, 5, false)
-	assertSheetResult(t, got[2], "PARTIAL", 5, 8, 5, false)
+func isuTab(first, size int) string {
+	var tab strings.Builder
+	tab.WriteString("ISU\n")
+	for i := range size {
+		fmt.Fprintln(&tab, first+i)
+	}
+	return tab.String()
+}
+
+func TestSheetMatchOneGroupSheetIsNotForEveryone(t *testing.T) {
+	// The author knows one group of 25. Two of its students and 38 from other groups use the app.
+	group := sheetFlow(1, 1, 310001, 25)
+	students := append(sheetFlow(0, 1, 310001, 2).Members, sheetFlow(0, 1, 320001, 38).Members...)
+	got := sheetSample(t, []matchFlow{group}, students, isuTab(310001, 25))
+	assertSheetResult(t, got[0], "NONE", 40, 25, 2, false)
+	assertSheetResult(t, got[1], "STRONG", 25, 25, 25, true)
+}
+
+func TestSheetMatchSuggestsEveryoneForASheetOfTheWholeSubject(t *testing.T) {
+	group := sheetFlow(1, 1, 310001, 25)
+	students := append(sheetFlow(0, 1, 310001, 5).Members, sheetFlow(0, 1, 320001, 15).Members...)
+	got := sheetSample(t, []matchFlow{group}, students, isuTab(310001, 25), isuTab(320001, 100))
+	assertSheetResult(t, got[0], "STRONG", 20, 125, 20, true)
+	assertSheetResult(t, got[1], "PARTIAL", 25, 125, 25, false)
+}
+
+func TestSheetMatchEveryoneThresholds(t *testing.T) {
+	for _, tc := range []struct {
+		hits int
+		want string
+	}{{10, "STRONG"}, {9, "PARTIAL"}, {4, "PARTIAL"}, {3, "NONE"}} {
+		// The author's group is not in the sheet, so ALL is the only positive option.
+		got := sheetSample(t, []matchFlow{sheetFlow(1, 1, 310001, 5)}, sheetFlow(0, 1, 320001, 20).Members,
+			isuTab(320001, tc.hits), isuTab(330001, 5))
+		assertSheetResult(t, got[0], tc.want, 20, tc.hits+5, tc.hits, tc.want != "NONE")
+	}
+}
+
+func TestSheetMatchGivesNoEstimateForEveryoneWithoutStudentsOfOtherFlows(t *testing.T) {
+	group := sheetFlow(1, 1, 310001, 25)
+	for name, students := range map[string][]ports.FlowMember{
+		"only the author's flow": group.Members,
+		"four others":            append(sheetFlow(0, 1, 310001, 25).Members, sheetFlow(0, 1, 320001, 4).Members...),
+		"nobody":                 nil,
+	} {
+		got := sheetSample(t, []matchFlow{group}, students, isuTab(310001, 25))
+		assertSheetUnknown(t, got[0], "NO_AUDIENCE")
+		if got[0].AudienceSize != nil {
+			t.Errorf("%s: the sample was given as an audience", name)
+		}
+		assertSheetResult(t, got[1], "STRONG", 25, 25, 25, true)
+	}
+	// Without a flow ISU confirmed, the sample stays closed.
+	others := sheetFlow(0, 1, 320001, 20).Members
+	for _, flow := range []matchFlow{{ID: 1}, sheetFlow(1, 1, 310001, 4)} {
+		got := sheetSample(t, []matchFlow{flow}, others, isuTab(320001, 20))
+		assertSheetUnknown(t, got[0], "NO_AUDIENCE")
+	}
+}
+
+func TestSheetMatchFindsEveryoneByNameWithoutChangingTheFlows(t *testing.T) {
+	group := sheetNames(1, 310001, "Сёмин Родион Андреевич", "Петрова Анна Ильинична", "Лебедева Анна Павловна",
+		"Соколов Вадим Олегович", "Белов Михаил Юрьевич")
+	students := sheetNames(0, 320001, "Семин Роман", "Зайцева Ева", "Кузнецова Вера", "Андреев Пётр", "Орлов Николай").Members
+	// Profiles have no patronymic, and a profile without a name cannot be found by one.
+	students = append(students, ports.FlowMember{ISU: 310002, Name: "Петрова Анна"}, ports.FlowMember{ISU: 320009})
+	tab := "ФИО\nСёмин Р.\nПетрова Анна Ильинична\nЛебедева А.\nСоколов В.О.\nБелов Михаил\nЗайцева Ева Львовна\nОрлов Н.\n"
+	got := sheetSample(t, []matchFlow{group}, students, tab)
+	// "Семин Р." is the author's groupmate for the flow and somebody of the sample for everyone.
+	assertSheetResult(t, got[0], "STRONG", 6, 7, 4, true)
+	assertSheetResult(t, got[1], "PARTIAL", 5, 7, 5, false)
+	if alone := sheetOptions(t, []matchFlow{group}, tab); *alone[1].Matched != 5 || *alone[1].SheetPeople != 7 {
+		t.Fatal("the sample changed the flow")
+	}
 }
 
 func TestSheetMatchNamesResolveAcrossTheUnion(t *testing.T) {
@@ -150,7 +224,7 @@ func TestSheetMatchNamesResolveAcrossTheUnion(t *testing.T) {
 	got := sheetOptions(t, []matchFlow{a, b}, " СЕМИН   Р.А. ,310001\nИванов И.П.,771001\nПетров Ж.,771002\n"+
 		"Лебедева Анна,771003\nСоколов Вадим,771004\n",
 		"Фамилия,Имя,Отчество\nСёмин,Родион,Андреевич\nИванов,Илья,Павлович\nПетров,Жан-Марк\nБелов,Артём\n")
-	assertSheetResult(t, got[0], "PARTIAL", 10, 7, 5, false)
+	assertSheetUnknown(t, got[0], "NO_AUDIENCE")
 	assertSheetResult(t, got[1], "PARTIAL", 5, 7, 4, true)
 	assertSheetResult(t, got[2], "NONE", 5, 7, 1, false)
 }
@@ -174,15 +248,18 @@ func TestSheetMatchUnknownNeverSuggestsOrReportsPartialCounts(t *testing.T) {
 		"TOO_FEW_PEOPLE": "ИСУ\n310001\n310002\n310003\n310004\n310004\n310004\n",
 		"NO_NAMES":       "ФИО\nИванов И.\nПетров П.\nСидоров В.\nБунин И.\nТолстой Л.\n",
 	} {
-		for _, option := range sheetOptions(t, flows, tab) {
-			assertSheetUnknown(t, option, reason)
+		got := sheetOptions(t, flows, tab)
+		assertSheetUnknown(t, got[1], reason)
+		if reason == "NO_NAMES" {
+			reason = "NO_AUDIENCE" // the missing names are the flow's, not the sample's
 		}
+		assertSheetUnknown(t, got[0], reason)
 	}
-	for _, option := range unknownMatch(flows, "NOT_GOOGLE") {
-		assertSheetUnknown(t, option, "NOT_GOOGLE")
-		if option.AudienceSize == nil || *option.AudienceSize != 6 {
-			t.Fatal("lost the known audience")
-		}
+	unread := unknownMatch(flows, "NOT_GOOGLE")
+	assertSheetUnknown(t, unread[0], "NOT_GOOGLE")
+	assertSheetUnknown(t, unread[1], "NOT_GOOGLE")
+	if unread[0].AudienceSize != nil || unread[1].AudienceSize == nil || *unread[1].AudienceSize != 6 {
+		t.Fatal("only the flow has a known audience")
 	}
 }
 
@@ -241,5 +318,4 @@ func TestSheetMatchLowerCaseNamesWithoutAHeaderAndIncompleteISUCache(t *testing.
 	got := sheetOptions(t, []matchFlow{f, incomplete}, tab)
 	assertSheetResult(t, got[1], "STRONG", 5, 5, 5, true)
 	assertSheetUnknown(t, got[2], "NO_NAMES")
-	assertSheetUnknown(t, got[0], "NO_NAMES")
 }

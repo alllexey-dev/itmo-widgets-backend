@@ -79,6 +79,51 @@ class ServiceTests(unittest.TestCase):
                 self.assertEqual(service().handle(body), dict(version=1, status="rejected", code=code))
         self.assertEqual(service().handle([1])["code"], "bad_version")
 
+    def test_complete_answers_with_the_text_and_the_model(self):
+        seen = []
+
+        def complete(config, text, system, timeout):
+            seen.append((text, system, timeout))
+            return '{"a": 1}'
+
+        svc = service(complete=complete)
+        response = svc.handle(dict(version=1, op="complete", system="Rules", input="Reviews"))
+        self.assertEqual(response, dict(version=1, status="ok", model=Config().model, text='{"a": 1}'))
+        self.assertEqual(seen, [("Reviews", "Rules", Config().complete_timeout)])
+
+    def test_complete_refuses_a_broken_or_huge_request_without_a_call(self):
+        svc = service(complete=lambda *args: self.fail("called"))
+        for extra in ({}, dict(system="s"), dict(system="s", input=" "), dict(system=None, input="x"), dict(system="s", input=1)):
+            self.assertEqual(svc.handle(dict(version=1, op="complete", **extra)),
+                             dict(version=1, status="rejected", code="bad_request"))
+        self.assertEqual(svc.handle(dict(version=1, op="complete", system="", input="x" * 512_001)),
+                         dict(version=1, status="too_large", code="input_too_large"))
+
+    def test_a_second_complete_waits_its_turn_and_logs_carry_no_text(self):
+        running, release = threading.Event(), threading.Event()
+
+        def complete(config, text, system, timeout):
+            if text == "first secret":
+                running.set()
+                release.wait(5)
+            return text + " answer"
+
+        svc = service(complete=complete)
+        answers = {}
+        ask = lambda text: answers.__setitem__(text, svc.handle(dict(version=1, op="complete", system="", input=text)))
+        with self.assertLogs("sheet_analyzer", "INFO") as logs:
+            threads = [threading.Thread(target=ask, args=(text,)) for text in ("first secret", "second secret")]
+            threads[0].start()
+            running.wait(5)
+            threads[1].start()
+            self.assertNotIn("second secret", answers)
+            release.set()
+            for thread in threads:
+                thread.join(5)
+        self.assertEqual([answers[t]["text"] for t in ("first secret", "second secret")],
+                         ["first secret answer", "second secret answer"])
+        self.assertNotIn("secret", "\n".join(logs.output))
+
     def test_input_over_the_limit_is_too_large(self):
         svc = service()
         svc.config = Config(max_input_bytes=100)
@@ -153,7 +198,7 @@ class SocketTests(unittest.TestCase):
     def test_framing_errors(self):
         self.assertEqual(self.call(b"{not json\n"), dict(version=1, status="rejected", code="bad_request"))
         self.assertEqual(self.call(b"\xff\xfe\n"), dict(version=1, status="rejected", code="bad_request"))
-        self.assertEqual(self.call(b"x" * 5000 + b"\n"), dict(version=1, status="rejected", code="request_too_large"))
+        self.assertEqual(self.call(b"x" * (server.MAX_REQUEST_BYTES + 1) + b"\n"), dict(version=1, status="rejected", code="request_too_large"))
 
     def test_silent_client_times_out_without_a_crash(self):
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:

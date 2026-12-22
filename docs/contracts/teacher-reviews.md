@@ -13,7 +13,7 @@ coaches of its sport catalog
 ([ADR 0037](../decisions/0037-sport-teacher-reviews.md)) and never trusts the
 client for it. An AI summary of the reviews comes with them
 ([AI summaries](../ops/ai-summaries.md)). The routes read only local data; they
-never call My ITMO, Reviews, ISU or Gemini on the caller's behalf.
+never call My ITMO, Reviews, ISU or the AI model on the caller's behalf.
 
 ## Review model
 

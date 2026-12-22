@@ -203,6 +203,10 @@ func (f flowMembership) IsMember(ctx context.Context, userID uuid.UUID, subjectI
 	return f.store.isMember(ctx, userID, subjectID, periodKey, flowID)
 }
 
+func (f flowMembership) StudentsOf(ctx context.Context, subjectID int64, periodKey string) ([]ports.FlowMember, error) {
+	return f.store.studentsOf(ctx, subjectID, periodKey)
+}
+
 // teacherLessons reads the academic pairs (flow type 2) of uploaded schedules: a room booking lists the person who
 // booked it as its teacher.
 type teacherLessons struct{ store store }

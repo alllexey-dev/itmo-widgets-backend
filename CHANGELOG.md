@@ -2,6 +2,39 @@
 
 ## Unreleased
 
+## 1.26.0 - 2026-12-22
+
+No migrations. Admin access and moderation need the web of the same day; the
+app is not affected. The AI summaries keep Gemini until `AI_SUMMARY_PROVIDER`
+is set.
+
+- Sheet matching estimates "everyone" from the students of the subject in
+  every uploaded schedule instead of the author's own flows, and gives no
+  estimate when it knows fewer than five students outside them
+  ([contract](docs/contracts/subject-links.md#everyone)). Workbooks up to 100
+  tabs, 32 MiB and 2,000,000 cells within 15 seconds (were 16, 4 MiB, 250,000
+  and 5); 60 checks an hour (were 12).
+- A moderation case of a link lists the other published links of the subject,
+  repeats of the same address first. Contract change: `openapi`,
+  `adminModeration_case`, `adminModeration_decide`, `adminModeration_revert`,
+  `decide`, `moderationCases`.
+- A resolved moderation case takes `HIDE` as well as `RESTORE`, so a moderator
+  can take down a published link or review that has no open case. Published
+  links next to a reviewed one name their case (`caseId`). Statistics keep the
+  first closing of such a case. Contract change: `openapi`,
+  `adminModeration_case`.
+- AI summaries have a replaceable [provider](docs/ops/ai-summaries.md#providers):
+  `AI_SUMMARY_PROVIDER=host` asks Codex through the host's `sheet-analyzer`
+  instead of Gemini, which refuses the server's egress by country. New settings
+  `AI_SUMMARY_MODEL` and `AI_SUMMARY_SOCKET`; the default stays `gemini` with
+  `GEMINI_MODEL`. The input hash no longer names the model, so a switch keeps
+  the ready summaries. Needs `sheet-analyzer` with the operation `complete`.
+- `sheet-analyzer`: the operation `complete` answers a prompt, a model CLI is a
+  replaceable module, and a CLI failure says why (`cli_limit`, `cli_auth`,
+  `cli_context`).
+- The web asks to confirm admin access on the phone every 30 days instead of 7
+  (`WEB_ADMIN_MAX_AGE`).
+
 ## 1.25.0 - 2026-12-20
 
 Migrations V45-V47 are additive. The 1.24.0 server can run on the new

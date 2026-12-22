@@ -24,7 +24,7 @@ func TestOnlyTheDatabaseIsRequired(t *testing.T) {
 		t.Fatal(err)
 	}
 	if c.HTTP.Port != 8080 || c.App.Android.Version != "2.1" || c.App.IOS.MinVersion != "2.3" ||
-		!c.Connections.AgentEnabled || c.Connections.AgentDeliveryEnabled || c.Connections.WebIdle != 30*24*time.Hour || c.Connections.AdminMaxAge != 7*24*time.Hour ||
+		!c.Connections.AgentEnabled || c.Connections.AgentDeliveryEnabled || c.Connections.WebIdle != 30*24*time.Hour || c.Connections.AdminMaxAge != 30*24*time.Hour ||
 		c.Account.RecentAuth != 10*time.Minute || c.Retention.SportUpdateLogDays != 90 || c.SportSections.QueueOrder != "ALTERNATING" ||
 		c.ReviewsSync.Enabled || c.ReviewsSync.RequestDelay != 1500*time.Millisecond || c.AISummary.ProxyPort != 3128 ||
 		c.AISummary.ThinkingBudget != nil || c.AISummary.Provider != "gemini" || c.SheetRules.Model != "claude-sonnet-5-5" ||
@@ -55,7 +55,16 @@ func TestValuesAreReadAndProblemsNameTheVariableOnly(t *testing.T) {
 }
 
 func TestAnEmptyOptionalValueIsTheDefault(t *testing.T) {
-	c, err := Load(env("GEMINI_PROXY_PORT", "", "AI_SUMMARY_ENABLED", "", "SHEET_RULES_DAILY_BUDGET", ""))
+	c, err := Load(env("GEMINI_MODEL", "gemini-x", "SHEET_ANALYZER_SOCKET", "/run/a.sock"))
+	if err != nil || c.AISummary.Provider != "gemini" || c.AISummary.Model != "gemini-x" || c.AISummary.Socket != "/run/a.sock" {
+		t.Fatalf("%+v %v", c.AISummary, err)
+	}
+	c, err = Load(env("AI_SUMMARY_PROVIDER", "Host", "GEMINI_MODEL", "gemini-x", "SHEET_ANALYZER_SOCKET", "/run/a.sock",
+		"AI_SUMMARY_SOCKET", "/run/b.sock"))
+	if err != nil || c.AISummary.Provider != "host" || c.AISummary.Model != "" || c.AISummary.Socket != "/run/b.sock" {
+		t.Fatalf("%+v %v", c.AISummary, err)
+	}
+	c, err = Load(env("GEMINI_PROXY_PORT", "", "AI_SUMMARY_ENABLED", "", "SHEET_RULES_DAILY_BUDGET", ""))
 	if err != nil {
 		t.Fatal(err)
 	}

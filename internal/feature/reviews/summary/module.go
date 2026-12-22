@@ -4,9 +4,9 @@
 //
 // Its switch is AI_SUMMARY_ENABLED, which predates FEATURE_<NAME>_ENABLED and keeps its Kotlin meaning: when it is
 // off the module stays registered, a manual start is refused with 409 and the job does nothing. The provider is
-// picked by AI_SUMMARY_PROVIDER (gemini, the only one); it is reached only through the host-local egress proxy. An
-// enabled module whose provider cannot run on this node (an unknown provider, no model id, no proxy, no budget) does
-// not fail the start: it logs that it is unavailable and behaves as switched off.
+// picked by AI_SUMMARY_PROVIDER from the providers of provider.go: gemini, through an HTTP proxy, or host, the model
+// behind the host's sheet-analyzer socket. An enabled module whose provider cannot run on this node (an unknown
+// provider, a missing setting of it, no budget) does not fail the start: it logs that it is unavailable and behaves as switched off.
 package summary
 
 import (
@@ -80,12 +80,13 @@ func New(deps Deps) *Module {
 	}
 	store := &Store{db: deps.DB, maxAttempts: cfg.MaxAttempts, budget: cfg.DailyRequestBudget, budgetZone: zone}
 	inputs := &Inputs{db: deps.DB, copies: deps.Copies, candidates: deps.Candidates, coaches: deps.Coaches,
-		model: cfg.Model, maxReviews: cfg.MaxInputReviews, maxChars: cfg.MaxInputChars}
+		maxReviews: cfg.MaxInputReviews, maxChars: cfg.MaxInputChars}
+	p := providers[cfg.Provider]
 	s := &Service{
 		db: deps.DB, store: store, inputs: inputs, credentials: deps.Credentials, audit: audit.New(deps.DB, deps.Clock),
 		clock: deps.Clock, log: log, gate: deps.Gate, holder: deps.Holder, model: cfg.Model,
 		budget: cfg.DailyRequestBudget, delay: cfg.RequestDelay, seed: cfg.APIKey, enabled: cfg.Enabled,
-		summarizer: deps.Summarizer, pause: deps.Pause,
+		summarizer: deps.Summarizer, provider: cfg.Provider, key: p.key, pause: deps.Pause,
 	}
 	if deps.inputs != nil {
 		s.inputs = deps.inputs
@@ -99,11 +100,11 @@ func New(deps Deps) *Module {
 	if cfg.Enabled {
 		s.unavailable = unavailable(cfg, zone == time.UTC && cfg.BudgetZone != "UTC")
 		if s.unavailable == "" && s.summarizer == nil {
-			g, err := NewGemini(cfg)
+			opened, err := p.open(cfg)
 			if err != nil {
 				s.unavailable = err.Error()
 			} else {
-				s.summarizer = g
+				s.summarizer = opened
 			}
 		}
 		if s.unavailable != "" {
@@ -115,15 +116,14 @@ func New(deps Deps) *Module {
 
 // unavailable says why an enabled configuration cannot run here; "" when it can.
 func unavailable(cfg config.AISummary, badZone bool) string {
-	switch {
-	case cfg.Provider != "gemini":
+	p, known := providers[cfg.Provider]
+	if !known {
 		return "AI_SUMMARY_PROVIDER names no known provider"
-	case !modelID.MatchString(cfg.Model):
-		return "GEMINI_MODEL is not a model id"
-	case cfg.ProxyHost == "":
-		return "GEMINI_PROXY_HOST is not set"
-	case cfg.ProxyPort < 1 || cfg.ProxyPort > 65535:
-		return "GEMINI_PROXY_PORT is not a port"
+	}
+	if why := p.check(cfg); why != "" {
+		return why
+	}
+	switch {
 	case cfg.DailyRequestBudget <= 0:
 		return "AI_SUMMARY_DAILY_BUDGET is not positive"
 	case badZone:

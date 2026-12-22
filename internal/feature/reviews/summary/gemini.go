@@ -15,103 +15,13 @@ import (
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/config"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/jsonx"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/outbound"
+	"github.com/alllexey-dev/itmo-widgets-backend/internal/wire"
 )
-
-// Summarizer is the AI provider: one generation call per summary. The key is the stored credential of the provider.
-type Summarizer interface {
-	Generate(ctx context.Context, apiKey string, req Request) (Response, error)
-}
-
-// Request is the prompt of one summary; review texts never appear in its String.
-type Request struct {
-	SystemInstruction string
-	UserText          string
-	ResponseSchema    json.RawMessage
-}
-
-func (Request) String() string   { return "GeminiRequest(redacted)" }
-func (Request) GoString() string { return "GeminiRequest(redacted)" }
-
-// Response is the parsed answer; the model output stays in memory and is never logged.
-type Response struct {
-	BlockReason    *string
-	Candidates     []Candidate
-	PromptTokens   *int
-	OutputTokens   *int
-	ThoughtsTokens *int
-}
-
-func (r Response) String() string {
-	return fmt.Sprintf("GeminiResponse(blockReason=%s, candidates=%d, promptTokens=%s, outputTokens=%s, thoughtsTokens=%s)",
-		str(r.BlockReason), len(r.Candidates), num(r.PromptTokens), num(r.OutputTokens), num(r.ThoughtsTokens))
-}
-
-func (r Response) GoString() string { return r.String() }
-
-// Candidate is one answer; Text joins its parts without the thought ones.
-type Candidate struct {
-	FinishReason *string
-	Text         string
-}
-
-func (c Candidate) String() string {
-	return "GeminiCandidate(finishReason=" + str(c.FinishReason) + ", redacted)"
-}
-
-func (c Candidate) GoString() string { return c.String() }
-
-func str(s *string) string {
-	if s == nil {
-		return "null"
-	}
-	return *s
-}
-
-func num(n *int) string {
-	if n == nil {
-		return "null"
-	}
-	return strconv.Itoa(*n)
-}
-
-// FailureCategory is a bounded operational category, never a provider message or payload.
-type FailureCategory string
-
-const (
-	FailNetwork     FailureCategory = "NETWORK"
-	FailHTTP        FailureCategory = "HTTP"
-	FailRateLimited FailureCategory = "RATE_LIMITED"
-	FailAuth        FailureCategory = "AUTH"
-	FailLocation    FailureCategory = "LOCATION"
-	FailMapping     FailureCategory = "MAPPING"
-)
-
-// Failure is a failed provider call. Reason is the key error reason that made it AUTH, such as API_KEY_INVALID.
-type Failure struct {
-	Category FailureCategory
-	Status   int // 0 for none
-	Reason   string
-}
-
-func (f *Failure) Error() string { return "Gemini request failed" }
-
-// Summary is a short technical line such as `AUTH 400 API_KEY_INVALID`, safe for logs and last_error.
-func (f *Failure) Summary() string {
-	parts := []string{string(f.Category)}
-	if f.Status != 0 {
-		parts = append(parts, strconv.Itoa(f.Status))
-	}
-	if f.Reason != "" {
-		parts = append(parts, f.Reason)
-	}
-	return strings.Join(parts, " ")
-}
-
-// ErrInTransaction is a call of the provider inside a database transaction: a programming error.
-var ErrInTransaction = errors.New("summary: Gemini I/O requires no transaction")
 
 // GeminiUserAgent names the summaries to Gemini.
 const GeminiUserAgent = "ITMO.Widgets summaries"
+
+const geminiKey = wire.ServiceCredentialGeminiApiKey
 
 const geminiMaxBody = 1 << 20
 
@@ -129,6 +39,18 @@ type Gemini struct {
 	temperature     float64
 	maxOutputTokens int
 	thinkingBudget  *int
+}
+
+func checkGemini(cfg config.AISummary) string {
+	switch {
+	case !modelID.MatchString(cfg.Model):
+		return "AI_SUMMARY_MODEL is not a model id"
+	case cfg.ProxyHost == "":
+		return "GEMINI_PROXY_HOST is not set"
+	case cfg.ProxyPort < 1 || cfg.ProxyPort > 65535:
+		return "GEMINI_PROXY_PORT is not a port"
+	}
+	return ""
 }
 
 // NewGemini is the client of cfg; cfg must name a model and a proxy host.

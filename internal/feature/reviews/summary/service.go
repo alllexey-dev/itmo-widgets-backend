@@ -1,6 +1,7 @@
 package summary
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -26,8 +27,6 @@ const (
 	msgRunning  = "AI summaries are already running"
 )
 
-const geminiKey = wire.ServiceCredentialGeminiApiKey
-
 // inputSource is the summary input (Inputs; a fake in tests).
 type inputSource interface {
 	All(ctx context.Context) (map[int]Input, error)
@@ -51,6 +50,8 @@ type Service struct {
 	store       *Store
 	inputs      inputSource
 	summarizer  Summarizer
+	provider    string
+	key         wire.ServiceCredential // of the provider; "" for none
 	credentials ports.CredentialStore
 	audit       *audit.Writer
 	clock       clock.Clock
@@ -166,11 +167,11 @@ func (s *Service) RequestTeacher(ctx context.Context, teacherISU int) error {
 // at startup); a stored value always wins.
 func (s *Service) seedKey(ctx context.Context) {
 	s.seedOnce.Do(func() {
-		if s.seed == "" {
+		if s.seed == "" || s.key != geminiKey {
 			return
 		}
 		seed := s.seed
-		if err := s.credentials.InitializeFromBootstrap(ctx, geminiKey, &seed); err != nil {
+		if err := s.credentials.InitializeFromBootstrap(ctx, s.key, &seed); err != nil {
 			s.log.Error("AI summaries key seed failed", "error", apierr.Describe(err))
 		}
 	})
@@ -190,6 +191,11 @@ func (s *Service) start(ctx context.Context) bool {
 		s.log.Error("AI summaries lease release failed", "error", apierr.Describe(err))
 	}
 	return false
+}
+
+// Provider is who answers and the credential it needs.
+func (s *Service) Provider() ports.SummaryProvider {
+	return ports.SummaryProvider{Name: s.provider, Model: s.model, Key: s.key}
 }
 
 // State is the run state row.
@@ -308,7 +314,10 @@ func (s *Service) execute(ctx context.Context, r *run) error {
 	}); err != nil {
 		return err
 	}
-	key, err := s.credentials.Value(ctx, geminiKey)
+	if s.key == "" {
+		return s.generate(ctx, "", r)
+	}
+	key, err := s.credentials.Value(ctx, s.key)
 	if err != nil {
 		return err
 	}
@@ -387,7 +396,7 @@ func (s *Service) generate(ctx context.Context, key string, r *run) error {
 		if verdict.Valid {
 			var recorded bool
 			if err := s.store.fenced(ctx, s.holder, s.clock.Now(), func(ctx context.Context) error {
-				recorded, err = s.store.recordSuccess(ctx, row.isu, verdict, *input, s.model, s.clock.Now())
+				recorded, err = s.store.recordSuccess(ctx, row.isu, verdict, *input, cmp.Or(resp.Model, s.model), s.clock.Now())
 				return err
 			}); err != nil {
 				return err
@@ -395,8 +404,8 @@ func (s *Service) generate(ctx context.Context, key string, r *run) error {
 			if recorded {
 				r.generated++
 			}
-			if !r.keyUsed {
-				if err := s.credentials.RecordUse(ctx, geminiKey); err != nil {
+			if !r.keyUsed && s.key != "" {
+				if err := s.credentials.RecordUse(ctx, s.key); err != nil {
 					return err
 				}
 				r.keyUsed = true
@@ -426,12 +435,12 @@ func (s *Service) stop(ctx context.Context, failure *Failure, r *run) error {
 	}
 	line := failure.Summary()
 	r.errorLine = &line
-	if failure.Category == FailAuth {
-		if err := s.credentials.RecordFailure(ctx, geminiKey, wire.ServiceCredentialStatusFailed, line); err != nil {
+	if failure.Category == FailAuth && s.key != "" {
+		if err := s.credentials.RecordFailure(ctx, s.key, wire.ServiceCredentialStatusFailed, line); err != nil {
 			return err
 		}
 	}
-	s.log.Warn("Gemini " + string(r.outcome) + " " + line)
+	s.log.Warn("AI summaries provider failed", "provider", s.provider, "outcome", string(r.outcome), "reason", line)
 	return nil
 }
 

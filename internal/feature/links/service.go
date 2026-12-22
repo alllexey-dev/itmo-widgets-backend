@@ -26,7 +26,9 @@ import (
 const (
 	targetType    = wire.ModerationTargetTypeSubjectResource
 	previousLimit = 10
-	day           = 24 * time.Hour
+	// publishedLimit bounds the published links a moderator sees next to a case.
+	publishedLimit = 50
+	day            = 24 * time.Hour
 )
 
 var periodKeyPattern = regexp.MustCompile(`^[0-9]{4}-[12]$`)
@@ -56,7 +58,7 @@ type service struct {
 	trigger      func(string) (bool, error)
 	matchLimit   *ratelimit.Window
 	matchSlots   chan struct{}
-	fetchMatch   func(context.Context, string, []matchFlow) []wire.LinkMatchOption
+	fetchMatch   func(context.Context, string, []matchFlow, []ports.FlowMember) []wire.LinkMatchOption
 }
 
 // content is what a revision carries; a change of it is a new revision.

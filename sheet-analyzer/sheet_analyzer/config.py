@@ -2,6 +2,7 @@ import dataclasses
 import os
 import pathlib
 
+PROVIDERS = ("codex", "claude")
 DEFAULT_SOCKET = "/srv/data/sheet-analyzer/run/analyzer.sock"
 
 
@@ -19,17 +20,20 @@ class Config:
     model_timeout: int = 420
     max_input_bytes: int = 1_600_000  # the largest experiment input that fit the model context was 1.47 MB
     io_timeout: int = 10
+    # A `complete` runs this long at most and waits this long for the one before it; Backend waits for both.
+    complete_timeout: int = 180
+    complete_wait: int = 200
+    max_complete_bytes: int = 512_000
 
     @classmethod
     def from_env(cls, env=None):
         env = os.environ if env is None else env
         provider = env.get("SHEET_ANALYZER_PROVIDER", "codex")
-        if provider == "codex":
-            base = cls()
-        elif provider == "claude":
+        if provider not in PROVIDERS:
+            raise ValueError("SHEET_ANALYZER_PROVIDER must be " + " or ".join(PROVIDERS))
+        base = cls()
+        if provider == "claude":
             base = cls(provider=provider, model="claude-sonnet-5-5", proxy="http://127.0.0.1:3181")
-        else:
-            raise ValueError("SHEET_ANALYZER_PROVIDER must be codex or claude")
         return cls(
             socket_path=env.get("SHEET_ANALYZER_SOCKET", base.socket_path),
             provider=provider,

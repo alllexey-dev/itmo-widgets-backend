@@ -437,6 +437,10 @@ func (m *moderation) ApproveByPolicy(context.Context, wire.ModerationTargetType,
 	panic("unused")
 }
 
+func (m *moderation) DecidableCases(context.Context, wire.ModerationTargetType, []uuid.UUID) (map[uuid.UUID]uuid.UUID, error) {
+	panic("unused")
+}
+
 func (m *moderation) ApproveOpenByPolicy(context.Context, wire.ModerationTargetType, uuid.UUID, string) (bool, error) {
 	panic("unused")
 }

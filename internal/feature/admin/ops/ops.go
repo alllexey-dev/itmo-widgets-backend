@@ -24,9 +24,7 @@ import (
 
 // AISummaryConfig is what the summaries page shows of the AI summary settings (Kotlin AiSummaryConfig).
 type AISummaryConfig struct {
-	Enabled bool
-	// Model is the configured model id; blank is answered as null.
-	Model       string
+	Enabled     bool
 	DailyBudget int
 	// BudgetZone is the IANA zone whose day the budget counts; an unknown one counts UTC days.
 	BudgetZone string

@@ -102,9 +102,15 @@ func (s *service) aiSummaries(ctx context.Context, adminID uuid.UUID) (wire.Admi
 		if err != nil {
 			return err
 		}
-		key, err := s.Credentials.State(ctx, wire.ServiceCredentialGeminiApiKey)
-		if err != nil {
-			return err
+		provider := s.Summaries.Provider()
+		// A provider without a key of its own has nothing to replace or to expire.
+		keyStatus := wire.ServiceCredentialStatusOk
+		if provider.Key != "" {
+			key, err := s.Credentials.State(ctx, provider.Key)
+			if err != nil {
+				return err
+			}
+			keyStatus = key.Status
 		}
 		byStatus := map[string]int64{}
 		for _, c := range counts {
@@ -116,12 +122,12 @@ func (s *service) aiSummaries(ctx context.Context, adminID uuid.UUID) (wire.Admi
 			used = state.BudgetUsed
 		}
 		var model *string
-		if strings.TrimSpace(s.AISummary.Model) != "" {
-			model = ptr(s.AISummary.Model)
+		if strings.TrimSpace(provider.Model) != "" {
+			model = ptr(provider.Model)
 		}
 		out = wire.AdminAiSummaries{
 			Enabled: s.AISummary.Enabled, Running: state.RunningSince != nil, RunningSince: jsonx.InstantPtr(state.RunningSince),
-			Model: model, KeyStatus: key.Status, LastStartedAt: jsonx.InstantPtr(state.LastStartedAt),
+			Model: model, KeyStatus: keyStatus, LastStartedAt: jsonx.InstantPtr(state.LastStartedAt),
 			LastFinishedAt: jsonx.InstantPtr(state.LastFinishedAt), LastTrigger: state.LastTrigger,
 			LastOutcome: state.LastOutcome, LastError: state.LastError, LastGenerated: state.LastGenerated,
 			LastFailed: state.LastFailed, LastRequests: state.LastRequests,

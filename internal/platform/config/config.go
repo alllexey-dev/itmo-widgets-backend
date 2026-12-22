@@ -192,9 +192,11 @@ type ISU struct {
 // AISummary is the AI summaries of teacher reviews. APIKey only seeds an empty service_credentials row.
 type AISummary struct {
 	Enabled            bool
-	Provider           string // AI_SUMMARY_PROVIDER, default gemini
+	Provider           string // AI_SUMMARY_PROVIDER: gemini (default) or host
 	APIKey             string
-	Model              string
+	Model              string // the model Gemini is asked for; for host a label until the host names its own
+	Socket             string // of the host provider, by default the one of the sheet rules
+	HostTimeout        time.Duration
 	BaseURL            string
 	ProxyHost          string
 	ProxyPort          int
@@ -265,7 +267,7 @@ func Load(lookup func(string) (string, bool), names []string) (*Config, error) {
 			Liveness:             3 * time.Minute,
 			MaxPerClient:         5,
 			WebIdle:              r.duration("WEB_CONNECTION_IDLE", 30*24*time.Hour),
-			AdminMaxAge:          r.duration("WEB_ADMIN_MAX_AGE", 7*24*time.Hour),
+			AdminMaxAge:          r.duration("WEB_ADMIN_MAX_AGE", 30*24*time.Hour),
 			Audience:             "https://widgets.alllexey.dev",
 			IdentityPrivateKey:   r.str("CONNECTIONS_IDENTITY_KEY", ""),
 			IdentityKeyID:        r.str("CONNECTIONS_IDENTITY_KEY_ID", "identity-1"),
@@ -303,7 +305,9 @@ func Load(lookup func(string) (string, bool), names []string) (*Config, error) {
 			Enabled:            r.boolean("AI_SUMMARY_ENABLED", false),
 			Provider:           strings.ToLower(r.str("AI_SUMMARY_PROVIDER", "gemini")),
 			APIKey:             r.str("GEMINI_API_KEY", ""),
-			Model:              r.str("GEMINI_MODEL", ""),
+			Model:              r.str("AI_SUMMARY_MODEL", ""),
+			Socket:             r.str("AI_SUMMARY_SOCKET", r.str("SHEET_ANALYZER_SOCKET", "")),
+			HostTimeout:        420 * time.Second,
 			BaseURL:            "https://generativelanguage.googleapis.com",
 			ProxyHost:          r.str("GEMINI_PROXY_HOST", ""),
 			ProxyPort:          r.integer("GEMINI_PROXY_PORT", 3128),
@@ -331,6 +335,10 @@ func Load(lookup func(string) (string, bool), names []string) (*Config, error) {
 			AnalyzeTimeout:      480 * time.Second,
 		},
 		features: map[string]bool{},
+	}
+	// The variable the model had while Gemini was the only provider.
+	if c.AISummary.Model == "" && c.AISummary.Provider == "gemini" {
+		c.AISummary.Model = r.str("GEMINI_MODEL", "")
 	}
 	c.HTTP.TrustedProxies = r.prefixes("TRUSTED_PROXIES", DefaultTrustedProxies)
 	for _, pair := range names {

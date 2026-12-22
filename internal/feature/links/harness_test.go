@@ -79,7 +79,7 @@ func newWorld(t testing.TB) *world {
 		restrictions: map[uuid.UUID][]wire.RestrictionCapability{}}
 	w.policy.SetDefaults()
 	w.m = New(w.deps())
-	w.m.s.fetchMatch = func(context.Context, string, []matchFlow) []wire.LinkMatchOption {
+	w.m.s.fetchMatch = func(context.Context, string, []matchFlow, []ports.FlowMember) []wire.LinkMatchOption {
 		t.Fatal("unexpected external workbook read")
 		return nil
 	}
@@ -184,6 +184,18 @@ func (f flowsOf) FlowsOf(_ context.Context, userID uuid.UUID, subjectID int64, p
 func (f flowsOf) IsMember(ctx context.Context, userID uuid.UUID, subjectID int64, periodKey string, flowID int64) (bool, error) {
 	flows, _ := f.FlowsOf(ctx, userID, subjectID, periodKey)
 	return slices.ContainsFunc(flows, func(s ports.SubjectFlow) bool { return s.FlowID == flowID }), nil
+}
+
+func (f flowsOf) StudentsOf(_ context.Context, subjectID int64, periodKey string) ([]ports.FlowMember, error) {
+	f.w.mu.Lock()
+	defer f.w.mu.Unlock()
+	var out []ports.FlowMember
+	for key := range f.w.flows {
+		if key.subject == subjectID && key.period == periodKey {
+			out = append(out, ports.FlowMember{ISU: f.w.users[key.user].ISU})
+		}
+	}
+	return out, nil
 }
 
 type readersOf struct{ w *world }
@@ -302,6 +314,18 @@ func (w *world) Withdraw(ctx context.Context, _ wire.ModerationTargetType, targe
 		c.Status = "WITHDRAWN"
 	}
 	return nil
+}
+
+func (w *world) DecidableCases(_ context.Context, _ wire.ModerationTargetType, targetIDs []uuid.UUID) (map[uuid.UUID]uuid.UUID, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	out := map[uuid.UUID]uuid.UUID{}
+	for _, c := range w.cases {
+		if slices.Contains(targetIDs, c.TargetID) && c.Status != "WITHDRAWN" {
+			out[c.TargetID] = c.ID
+		}
+	}
+	return out, nil
 }
 
 // decide is a moderator's decision on the open case of targetID, as ModerationService.decide takes it: the approval

@@ -230,7 +230,7 @@ func TestErrorStatusesMapToBoundedCategories(t *testing.T) {
 		p.set(c.reply)
 		_, err := geminiClient(t, port, nil).Generate(context.Background(), testKey, testRequest())
 		f := failureOf(t, err)
-		if f.Summary() != c.want || f.Error() != "Gemini request failed" {
+		if f.Summary() != c.want || f.Error() != "AI provider request failed" {
 			t.Fatalf("%d: failure = %q, want %q", c.reply.status, f.Summary(), c.want)
 		}
 	}
@@ -304,7 +304,7 @@ func TestNoMessageOrTextCarriesTheKeyThePromptOrTheAnswer(t *testing.T) {
 			}
 		}
 	}
-	if fmt.Sprint(testRequest()) != "GeminiRequest(redacted)" {
+	if fmt.Sprint(testRequest()) != "SummaryRequest(redacted)" {
 		t.Fatal(fmt.Sprint(testRequest()))
 	}
 }

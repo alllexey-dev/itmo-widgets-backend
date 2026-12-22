@@ -179,6 +179,28 @@ func TestCasesCountByMoscowDayWithTheBacklogAndByReasonWithTheirDecisionTimes(t 
 	}
 }
 
+// Hiding what was approved long ago is no late decision: the case was closed when it was approved.
+func TestADecisionAppendedToAResolvedCaseLeavesItsFirstClosing(t *testing.T) {
+	f := setup(t)
+	moderator := ptr(f.user(t, wire.UserRoleModerator))
+	links := wire.ModerationTargetTypeSubjectResource
+	id := f.statsCase(t, links, wire.ModerationCaseReasonSubmission, "2032-03-01T10:00:00Z",
+		wire.ModerationCaseStatusResolved, "2032-03-03T10:00:00Z")
+	f.statsDecision(t, id, wire.ModerationActionApprove, "2032-03-01T10:10:00Z", moderator)
+	hide := f.statsDecision(t, id, wire.ModerationActionHide, "2032-03-03T10:00:00Z", moderator)
+	f.exec(t, `UPDATE moderation_decisions SET prior_revision_status = 'APPROVED', prior_edited_at = created_at,
+		prior_decided_at = created_at,		prior_case_resolved_at = $2 WHERE id = $1`, hide, at(t, "2032-03-01T10:10:00Z"))
+	s := f.stats(t, period(t, "2032-03-01", "2032-03-03"))
+	for i, resolved := range []int64{1, 0, 0} {
+		if d := s.Days[i]; d.CasesResolved != resolved || d.Backlog != 0 {
+			t.Fatalf("%d: %+v", i, d)
+		}
+	}
+	if len(s.Cases) != 1 || *s.Cases[0].MedianSecondsToDecision != 600 || *s.Cases[0].MaxSecondsToDecision != 600 {
+		t.Fatalf("%+v", s.Cases)
+	}
+}
+
 func samePtr[T comparable](a, b *T) bool {
 	if a == nil || b == nil {
 		return a == b

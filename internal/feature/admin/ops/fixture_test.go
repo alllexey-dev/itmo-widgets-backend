@@ -61,6 +61,7 @@ type world struct {
 	syncState   ports.ReviewSyncState
 	syncStarts  int
 	sumState    ports.SummaryRunState
+	provider    *ports.SummaryProvider
 	summaries   map[int]ports.TeacherSummaryRow
 	requested   []int
 	sumStarts   int
@@ -132,7 +133,7 @@ func newWorld(t *testing.T) *world {
 		Roles: us, UserAdmin: st, Push: noPush{}})
 	w.deps = Deps{
 		DB: d, Clock: w.clock, Log: log, ReviewsSyncEnabled: true,
-		AISummary: AISummaryConfig{Enabled: true, Model: "synthetic-model", DailyBudget: 100, BudgetZone: "Europe/Moscow"},
+		AISummary: AISummaryConfig{Enabled: true, DailyBudget: 100, BudgetZone: "Europe/Moscow"},
 		Roles:     us, Users: st, ModerationReads: w.mod.Reads(), Moderation: w.mod.Admin(),
 		LastSeen: fakeLastSeen{w}, Social: fakeSocial{w: w}, Push: fakePush{w: w}, Links: fakeLinks{w: w},
 		Clients: fakeClients{w: w}, Connections: fakeConnections{w: w}, AppVersions: fakeVersions{w},
@@ -545,6 +546,13 @@ func (f fakeSync) StartManual(context.Context, uuid.UUID) error {
 }
 
 type fakeSummaries struct{ w *world }
+
+func (f fakeSummaries) Provider() ports.SummaryProvider {
+	if f.w.provider != nil {
+		return *f.w.provider
+	}
+	return ports.SummaryProvider{Name: "gemini", Model: "synthetic-model", Key: wire.ServiceCredentialGeminiApiKey}
+}
 
 func (f fakeSummaries) State(context.Context) (ports.SummaryRunState, error) {
 	f.w.touch("SummaryState")

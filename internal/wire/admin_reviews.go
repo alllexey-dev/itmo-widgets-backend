@@ -40,7 +40,8 @@ type AdminAiSummaries struct {
 	Running      bool           `json:"running"`
 	RunningSince *jsonx.Instant `json:"runningSince"`
 	// Model is null when no model is configured.
-	Model          *string                 `json:"model"`
+	Model *string `json:"model"`
+	// KeyStatus is OK for a provider that needs no key.
 	KeyStatus      ServiceCredentialStatus `json:"keyStatus"`
 	LastStartedAt  *jsonx.Instant          `json:"lastStartedAt"`
 	LastFinishedAt *jsonx.Instant          `json:"lastFinishedAt"`

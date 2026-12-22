@@ -245,6 +245,18 @@ type SubjectLinkTarget struct {
 	Author           UserData            `json:"author"`
 	Reports          []ModerationReport  `json:"reports"`
 	SubmitterHistory SubmitterHistory    `json:"submitterHistory"`
+	// Published are the other links students of the subject and period see now, so a moderator can spot a repeat:
+	// links to the same address first.
+	Published []PublishedSubjectLink `json:"published"`
+}
+
+// PublishedSubjectLink is a published link next to a reviewed one. SameURL tells that both open the same address by
+// the URL policy. CaseID is the case a moderator hides the link through: the open one of its shown revision, else the
+// latest resolved one; null when it has none.
+type PublishedSubjectLink struct {
+	Link    SubjectLink `json:"link"`
+	SameURL bool        `json:"sameUrl"`
+	CaseID  *uuid.UUID  `json:"caseId"`
 }
 
 func (SubjectLinkTarget) TargetType() ModerationTargetType {

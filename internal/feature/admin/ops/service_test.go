@@ -454,14 +454,15 @@ func TestRegenerationNeedsAnEligibleShownSummaryAndEnabledSummaries(t *testing.T
 	off := newWorld(t)
 	off.user(t, adminISU, wire.UserRoleAdmin)
 	off.deps.AISummary.Enabled = false
-	off.deps.AISummary.Model = " "
+	off.provider = &ports.SummaryProvider{Name: "host", Model: " "}
 	off.summaries[975303] = ports.TeacherSummaryRow{TeacherISU: 975303, InputHash: &hash}
 	off.serve(t)
 	off.fails(t, adminISU, "POST", "/api/admin/reviews/summaries/975303/regenerate", nil, http.StatusConflict,
 		"business_rule_violation", "AI summaries are disabled")
 	var state wire.AdminAiSummaries
 	off.ok(t, adminISU, "GET", "/api/admin/reviews/summaries", nil, &state)
-	if state.Enabled || state.Model != nil {
+	// A provider that signs in on its own has no key to be missing.
+	if state.Enabled || state.Model != nil || state.KeyStatus != wire.ServiceCredentialStatusOk {
 		t.Fatalf("%+v", state)
 	}
 	off.wantAudits(t)

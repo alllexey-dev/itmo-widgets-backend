@@ -89,7 +89,7 @@ user, or a connection token ([connected clients](contracts/connections.md)).
 | Firebase key (`FIREBASE_KEY_PATH` unset or empty) | no Firebase; push messages are logged as not sent instead of delivered |
 | My ITMO technical token (`MY_ITMO_REFRESH_TOKEN` seed, empty `service_credentials` row) | the sport catalog stays idle and says so once in the log; sport queues and teacher names in the web admin have no fresh data |
 | ISU cookie (`ISU_KEYCLOAK_IDENTITY`) | teacher reviews stay unchecked against ISU; pending flow links wait for moderators |
-| Gemini (`AI_SUMMARY_ENABLED=false`, the default) | no AI summaries |
+| AI provider (`AI_SUMMARY_ENABLED=false`, the default) | no AI summaries |
 | `REVIEWS_SYNC_ENABLED=false` (the default) | no copy of reviews from the Reviews project |
 
 HTTP keeps working in every case. The seeds and how they are stored are in

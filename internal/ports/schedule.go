@@ -26,6 +26,9 @@ type SubjectFlow struct {
 type FlowMembership interface {
 	FlowsOf(ctx context.Context, userID uuid.UUID, subjectID int64, periodKey string) ([]SubjectFlow, error)
 	IsMember(ctx context.Context, userID uuid.UUID, subjectID int64, periodKey string, flowID int64) (bool, error)
+	// StudentsOf are the people whose uploaded schedule has the subject in the period, in any flow: a sample of its
+	// students, not a roster. Placeholders of deleted accounts are not among them.
+	StudentsOf(ctx context.Context, subjectID int64, periodKey string) ([]FlowMember, error)
 }
 
 // TeacherLessons answers what the uploaded schedules say about a teacher. Only academic pairs (flow type 2) count:

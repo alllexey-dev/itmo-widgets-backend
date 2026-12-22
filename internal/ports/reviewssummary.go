@@ -11,7 +11,7 @@ import (
 )
 
 // Provider: reviewssummary (internal/feature/reviews/summary; part of U9 in features.md): the AI summaries of teachers
-// (`teacher_summaries`, `teacher_summary_state`), the Summarizer provider (Gemini today) behind its own interface
+// (`teacher_summaries`, `teacher_summary_state`), the Summarizer providers (Gemini, the host's Codex) behind one interface
 // inside the feature, and the summary job (J17).
 
 // TeacherSummaries shows the stored summaries.
@@ -68,10 +68,21 @@ type SummaryRunState struct {
 	BudgetUsed     int
 }
 
+// SummaryProvider is the configured AI provider: its name, the model id or label ("" when not configured) and the
+// credential it pays with ("" for none).
+type SummaryProvider struct {
+	Name  string
+	Model string
+	Key   wire.ServiceCredential
+}
+
 // SummariesAdmin is the admin side of the AI summaries.
 //
 // Consumer: admin (AdminAiSummariesService).
 type SummariesAdmin interface {
+	// Provider is who builds the summaries.
+	Provider() SummaryProvider
+
 	// State is the run state row. Joins the caller's tx (read).
 	State(ctx context.Context) (SummaryRunState, error)
 

@@ -80,8 +80,9 @@ these before the resolving decision. `days: null` means permanent.
   as the owner's `reviewNote`. REJECT on an approved revision (a `REPORTS` or
   `VOTES` case) withdraws it, and other students fall back to the previous
   approved content of the link, if any.
-- HIDE hides the whole link from everybody but its owner; RESTORE may append to
-  a resolved case and shows it again. New edits of a hidden link stay hidden.
+- HIDE hides the whole link from everybody but its owner; RESTORE shows it
+  again. Both may append to a resolved case, so an approved link is taken down
+  through the case that approved it. New edits of a hidden link stay hidden.
 - HIDE_ALL_BY_USER hides every published link of the author and rejects their
   pending revisions; private links and other authors are unchanged.
 - DISMISS dismisses the active reports of the revision.

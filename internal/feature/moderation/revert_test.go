@@ -164,6 +164,20 @@ func TestARestoreAppendedToAResolvedCaseIsUndoneAndTheCaseStaysResolved(t *testi
 	}
 }
 
+func TestAHideAppendedToAnApprovedCaseIsUndoneAndTheCaseStaysResolved(t *testing.T) {
+	r := setupRevert(t)
+	for _, target := range []*fakeTarget{r.links, r.review} {
+		id, caseID := r.submit(t, target, r.user(t))
+		r.decide(t, r.moderator, caseID, wire.ModerationActionApprove)
+		r.later()
+		resolvedAt := r.caseRow(t, caseID).ResolvedAt
+		r.roundTrip(t, id, caseID, wire.ModerationActionHide, nil)
+		if c := r.caseRow(t, caseID); c.Status != wire.ModerationCaseStatusResolved || !c.ResolvedAt.Equal(*resolvedAt) {
+			t.Fatalf("%+v", c)
+		}
+	}
+}
+
 func TestARevertedCaseReturnsToItsPlaceInTheQueueAndKeepsBothSteps(t *testing.T) {
 	r := setupRevert(t)
 	ctx := context.Background()

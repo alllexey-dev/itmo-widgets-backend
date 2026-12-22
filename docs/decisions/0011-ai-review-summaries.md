@@ -1,4 +1,16 @@
-# 0011 AI summaries of teacher reviews through Gemini behind a proxy
+# 0011 AI summaries of teacher reviews
+
+**Amended (2026-12-22): the provider is replaceable, and Codex on the host
+answers.** Gemini began to refuse the country of the owner's egress
+(`LOCATION 400`), so no summary was built, while Codex already answers for the
+[sheet rules](0038-sheet-rules.md) on the same server. Backend asks the host's
+`sheet-analyzer` for a completion over the socket it already has. The provider is
+one setting (`AI_SUMMARY_PROVIDER`), the model and the CLI are settings of the
+host service, and the input hash no longer names the model, so a switch rebuilds
+no ready summary. Gemini, its proxy and its key stay as the other provider. The
+reviews now go to OpenAI, which the privacy policy names. The paragraphs
+**Provider**, **Network** and **Key** below describe the Gemini provider; the
+rest holds for both. How to switch: [AI summaries](../ops/ai-summaries.md#providers).
 
 **Decision (2026-09-29).** A teacher with at least three suitable reviews gets a
 short AI summary first in the reviews of the person profile: a neutral

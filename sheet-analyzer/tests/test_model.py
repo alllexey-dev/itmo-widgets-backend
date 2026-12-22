@@ -7,8 +7,8 @@ import textwrap
 import unittest
 from unittest import mock
 
-from sheet_analyzer import model
-from sheet_analyzer.config import Config
+from sheet_analyzer import codex, model, runner
+from sheet_analyzer.config import PROVIDERS, Config
 from sheet_analyzer.errors import Failure
 
 FAKE_CODEX = textwrap.dedent("""\
@@ -24,6 +24,9 @@ FAKE_CODEX = textwrap.dedent("""\
     elif raw == "error":
         print('{{"workbook_key": "k1", "routes": []}}')
         sys.exit(1)
+    elif raw == "limit":
+        print("ERROR: You've hit your usage limit. Try again later.", file=sys.stderr)
+        sys.exit(1)
     elif raw == "garbage":
         print("not json")
     elif raw == "array":
@@ -37,7 +40,7 @@ FAKE_CODEX = textwrap.dedent("""\
 
 class CommandTests(unittest.TestCase):
     def test_isolation_flags(self):
-        command = model.command(Config(codex="/home/u/bin/codex"))
+        command = codex.command(Config(codex="/home/u/bin/codex"))
         self.assertEqual(command[:2], ["/home/u/bin/codex", "exec"])
         self.assertEqual(command[-1], "-")
         for flag in ("--skip-git-repo-check", "--ephemeral", "--ignore-user-config", "--ignore-rules"):
@@ -66,19 +69,19 @@ class CommandTests(unittest.TestCase):
             SHEET_ANALYZER_CODEX="/bin/custom-codex", SHEET_ANALYZER_CODEX_HOME="/private/auth",
             SHEET_ANALYZER_MODEL="m", SHEET_ANALYZER_EFFORT="medium",
         ))
-        command = model.command(config)
+        command = codex.command(config)
         self.assertEqual(command[0], "/bin/custom-codex")
         self.assertEqual(command[command.index("--model") + 1], "m")
         self.assertIn('model_reasoning_effort="medium"', command)
-        self.assertEqual(model.environment(config, {})["CODEX_HOME"], "/private/auth")
+        self.assertEqual(codex.environment(config, {})["CODEX_HOME"], "/private/auth")
 
     def test_environment_uses_explicit_proxy_and_does_not_inherit_credentials_or_bypasses(self):
         base = dict(HOME="/home/u", CODEX_HOME="/other", CODEX_API_KEY="secret", OPENAI_API_KEY="secret",
                     SSH_AUTH_SOCK="/socket", https_proxy="other", WSS_PROXY="other", NO_PROXY="chatgpt.com")
-        env = model.environment(Config(), base)
+        env = codex.environment(Config(), base)
         for key in ("HTTP_PROXY", "HTTPS_PROXY", "WS_PROXY", "WSS_PROXY"):
             self.assertEqual(env[key], "http://127.0.0.1:3183")
-            self.assertNotIn(key, model.environment(Config(proxy=""), base))
+            self.assertNotIn(key, codex.environment(Config(proxy=""), base))
         for key in ("CODEX_API_KEY", "OPENAI_API_KEY", "SSH_AUTH_SOCK", "https_proxy", "NO_PROXY"):
             self.assertNotIn(key, env)
         self.assertNotEqual(env["CODEX_HOME"], base["CODEX_HOME"])
@@ -88,6 +91,9 @@ class CommandTests(unittest.TestCase):
         self.assertTrue(model.PROMPT.startswith("You describe how an app can READ a student's points"))
         self.assertTrue(model.PROMPT.endswith("WORKBOOK JSON follows:\n"))
 
+    def test_every_provider_of_the_configuration_has_a_runner(self):
+        self.assertEqual(set(PROVIDERS), set(model.RUNNERS))
+
 
 class RunTests(unittest.TestCase):
     def setUp(self):
@@ -96,12 +102,12 @@ class RunTests(unittest.TestCase):
         self.binary = pathlib.Path(self.dir.name) / "codex"
         self.binary.write_text(FAKE_CODEX.format(python=sys.executable))
         self.binary.chmod(0o755)
-        self.config = Config(codex=str(self.binary), codex_home=self.dir.name, model_timeout=5)
+        self.config = Config(codex=str(self.binary), codex_home=self.dir.name, model_timeout=30)
 
     def test_input_goes_on_stdin_from_an_empty_temp_cwd(self):
         with mock.patch.dict(os.environ, CODEX_HOME="/unrelated", HTTPS_PROXY="http://unrelated"):
             record = model.run(self.config, '{"workbook_key":"k1"}\nrecord')
-        self.assertEqual(record["argv"], model.command(self.config)[1:])
+        self.assertEqual(record["argv"], codex.command(self.config)[1:])
         self.assertEqual(record["stdin"], model.PROMPT + '{"workbook_key":"k1"}')
         self.assertEqual(record["cwd_files"], [])
         self.assertFalse(os.path.exists(record["cwd"]))
@@ -119,6 +125,18 @@ class RunTests(unittest.TestCase):
 
     def test_nonzero_cli_exit_even_with_valid_json(self):
         self.assertFailure("error", "cli_error")
+
+    def test_a_known_reason_becomes_a_code_without_the_text(self):
+        self.assertFailure("limit", "cli_limit")
+        for text, code in (("Not logged in", "cli_auth"), ("exceeds the context window", "cli_context"),
+                           ("stream disconnected", "cli_error"), ("", "cli_error")):
+            self.assertEqual(runner.reason(text), code)
+
+    def test_instructions_go_before_the_input_and_the_answer_stays_text(self):
+        answer = model.complete(self.config, "input\nrecord", "instructions")
+        self.assertEqual(json.loads(answer)["stdin"], "instructions\n\ninput")
+        self.assertEqual(model.complete(self.config, "input\nfenced"), '{"workbook_key": "k1", "routes": []}')
+        self.assertEqual(model.complete(self.config, "input\ngarbage"), "not json")
 
     def test_garbage_output(self):
         self.assertFailure("garbage", "bad_json")

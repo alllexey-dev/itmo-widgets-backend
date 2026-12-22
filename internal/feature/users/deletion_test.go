@@ -177,6 +177,10 @@ func (fakeCases) Withdraw(context.Context, wire.ModerationTargetType, uuid.UUID,
 	return errors.New("not used")
 }
 
+func (fakeCases) DecidableCases(context.Context, wire.ModerationTargetType, []uuid.UUID) (map[uuid.UUID]uuid.UUID, error) {
+	return nil, errors.New("not used")
+}
+
 type fakeLinksDeletion struct{ l *deletionLog }
 
 func (f fakeLinksDeletion) DeleteAccount(ctx context.Context, user, placeholder uuid.UUID, now time.Time) ([]ports.ScheduleFlowKey, error) {

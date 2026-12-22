@@ -136,6 +136,15 @@ func (l lateLinkModeration) Withdraw(ctx context.Context, targetType wire.Modera
 	return p.Withdraw(ctx, targetType, targetID, by)
 }
 
+func (l lateLinkModeration) DecidableCases(ctx context.Context, targetType wire.ModerationTargetType,
+	targetIDs []uuid.UUID) (map[uuid.UUID]uuid.UUID, error) {
+	p, err := l.cases()
+	if err != nil {
+		return nil, err
+	}
+	return p.DecidableCases(ctx, targetType, targetIDs)
+}
+
 func (l lateLinkModeration) Policy(ctx context.Context, targetType wire.ModerationTargetType) (wire.ModerationPolicy, error) {
 	p := provided[ports.ModerationPolicies](l.a)
 	if p == nil {

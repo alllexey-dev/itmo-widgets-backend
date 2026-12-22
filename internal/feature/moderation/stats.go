@@ -64,31 +64,41 @@ func (s *service) moderationStats(ctx context.Context, period stats.Period) (por
 	return out, err
 }
 
+// casesFirstClosed are the cases with closed_at, when each was closed first: a HIDE or RESTORE appended to a resolved
+// case moves its resolved_at, and that must neither reopen the days before it nor count as the time to a decision.
+const casesFirstClosed = `cases AS (
+			SELECT c.target_type, c.reason, c.status, c.opened_at, CASE WHEN c.resolved_at IS NOT NULL THEN
+				LEAST(c.resolved_at, (SELECT MIN(d.prior_case_resolved_at) FROM moderation_decisions d WHERE d.case_id = c.id))
+				END AS closed_at
+			FROM moderation_cases c
+		)`
+
 // casesPerDay is every day of the period, oldest first: cases opened on it, resolved and withdrawn on it, and the
 // backlog at its end. The backlog is the cases open before the period plus a running sum of the days' changes, so
 // the whole series is one query.
 func casesPerDay(ctx context.Context, q db.Querier, period stats.Period) ([]ports.ModerationStatsDay, error) {
 	rows, err := q.Query(ctx, `
-		WITH days AS (
+		WITH `+casesFirstClosed+`,
+		days AS (
 			SELECT CAST(d AS date) AS day
 			FROM generate_series(CAST(@from AS timestamp), CAST(@to AS timestamp), interval '1 day') d
 		),
 		opened AS (
-			SELECT CAST(opened_at AT TIME ZONE @zone AS date) AS day, COUNT(*) AS opened FROM moderation_cases
+			SELECT CAST(opened_at AT TIME ZONE @zone AS date) AS day, COUNT(*) AS opened FROM cases
 			WHERE opened_at >= @start AND opened_at < @end
 			GROUP BY 1
 		),
 		closed AS (
-			SELECT CAST(resolved_at AT TIME ZONE @zone AS date) AS day,
+			SELECT CAST(closed_at AT TIME ZONE @zone AS date) AS day,
 				COUNT(*) FILTER (WHERE status = 'RESOLVED') AS resolved,
 				COUNT(*) FILTER (WHERE status = 'WITHDRAWN') AS withdrawn
-			FROM moderation_cases
-			WHERE resolved_at >= @start AND resolved_at < @end
+			FROM cases
+			WHERE closed_at >= @start AND closed_at < @end
 			GROUP BY 1
 		),
 		open_before AS (
-			SELECT COUNT(*) AS backlog FROM moderation_cases
-			WHERE opened_at < @start AND (resolved_at IS NULL OR resolved_at >= @start)
+			SELECT COUNT(*) AS backlog FROM cases
+			WHERE opened_at < @start AND (closed_at IS NULL OR closed_at >= @start)
 		)
 		SELECT d.day, COALESCE(o.opened, 0) AS opened, COALESCE(c.resolved, 0) AS resolved,
 			COALESCE(c.withdrawn, 0) AS withdrawn,
@@ -115,13 +125,14 @@ func casesPerDay(ctx context.Context, q db.Querier, period stats.Period) ([]port
 // ones took.
 func caseStats(ctx context.Context, q db.Querier, period stats.Period) ([]ports.ModerationCaseStats, error) {
 	rows, err := q.Query(ctx, `
+		WITH `+casesFirstClosed+`
 		SELECT target_type, reason, COUNT(*) AS opened,
 			COUNT(*) FILTER (WHERE status = 'RESOLVED') AS resolved,
 			COUNT(*) FILTER (WHERE status = 'WITHDRAWN') AS withdrawn,
-			percentile_cont(0.5) WITHIN GROUP (ORDER BY CAST(EXTRACT(EPOCH FROM resolved_at - opened_at) AS double precision))
+			percentile_cont(0.5) WITHIN GROUP (ORDER BY CAST(EXTRACT(EPOCH FROM closed_at - opened_at) AS double precision))
 				FILTER (WHERE status = 'RESOLVED') AS median,
-			MAX(CAST(EXTRACT(EPOCH FROM resolved_at - opened_at) AS double precision)) FILTER (WHERE status = 'RESOLVED') AS longest
-		FROM moderation_cases
+			MAX(CAST(EXTRACT(EPOCH FROM closed_at - opened_at) AS double precision)) FILTER (WHERE status = 'RESOLVED') AS longest
+		FROM cases
 		WHERE opened_at >= @start AND opened_at < @end
 		GROUP BY target_type, reason
 		ORDER BY target_type, reason`, period.NamedArgs())
@@ -241,4 +252,9 @@ func (p casesPort) ApproveOpenByPolicy(ctx context.Context, targetType wire.Mode
 func (p casesPort) Withdraw(ctx context.Context, targetType wire.ModerationTargetType, targetID uuid.UUID,
 	by *ports.ModerationDecision) error {
 	return p.s.withdraw(ctx, targetType, targetID, by)
+}
+
+func (p casesPort) DecidableCases(ctx context.Context, targetType wire.ModerationTargetType,
+	targetIDs []uuid.UUID) (map[uuid.UUID]uuid.UUID, error) {
+	return p.s.store.decidableCases(ctx, targetType, targetIDs)
 }

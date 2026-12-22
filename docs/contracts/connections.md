@@ -236,7 +236,7 @@ in `itmo-mcp`) has an unknown `sid` and is the user as before.
 
 ### Fresh approval for admin routes
 
-`/api/admin/**` and `/api/moderation/**` take a web connection only within 7
+`/api/admin/**` and `/api/moderation/**` take a web connection only within 30
 days of its last phone approval (`approvedAt`,
 `WEB_ADMIN_MAX_AGE`), else 401 `reauth_required` before any
 handler runs. The web then creates a `RENEW` challenge
@@ -718,7 +718,7 @@ is a fixed value there.
 | - (liveness) | `3m` | an agent is live while it polled within this; more than a minute |
 | - (max per client) | `5` | live connections per user and registry entry without its own `maxPerUser` |
 | `WEB_CONNECTION_IDLE` | `30d` | a web connection unused this long ends |
-| `WEB_ADMIN_MAX_AGE` | `7d` | the approval age up to which admin and moderation routes take a web connection |
+| `WEB_ADMIN_MAX_AGE` | `30d` | the approval age up to which admin and moderation routes take a web connection |
 | - (audience) | `https://widgets.alllexey.dev` | Backend's name: `aud` of client assertions, `iss` of identity tokens |
 | `CONNECTIONS_IDENTITY_KEY` | empty | base64 of the PKCS#8 Ed25519 key identity tokens are signed with; empty: identity unavailable |
 | `CONNECTIONS_IDENTITY_KEY_ID` | `identity-1` | its `kid`; a new key gets a new one |

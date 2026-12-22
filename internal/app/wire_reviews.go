@@ -213,6 +213,15 @@ func (l lateReviewDeps) Withdraw(ctx context.Context, targetType wire.Moderation
 	return p.Withdraw(ctx, targetType, targetID, by)
 }
 
+func (l lateReviewDeps) DecidableCases(ctx context.Context, targetType wire.ModerationTargetType,
+	targetIDs []uuid.UUID) (map[uuid.UUID]uuid.UUID, error) {
+	p, err := lookupLate[ports.ModerationCases](l.a)
+	if err != nil {
+		return nil, err
+	}
+	return p.DecidableCases(ctx, targetType, targetIDs)
+}
+
 func (l lateReviewDeps) Report(ctx context.Context, reporterID uuid.UUID, targetType wire.ModerationTargetType,
 	targetID uuid.UUID, request wire.ModerationReportRequest) ([]wire.ModerationReport, error) {
 	p, err := lookupLate[ports.Reports](l.a)

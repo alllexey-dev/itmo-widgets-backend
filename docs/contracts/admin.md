@@ -5,7 +5,7 @@ Wire changes follow the [compatibility rule](compatibility.md).
 Routes under `/api/admin/**` serve the web admin. They authenticate like every
 other route: an ITMO.ID bearer token or the web's `iw_client` cookie
 ([connected clients](connections.md)); cookie mutations need
-`X-Web-Request: 1`. A web connection whose last phone approval is more than 7
+`X-Web-Request: 1`. A web connection whose last phone approval is more than 30
 days old (`approvedAt`, `WEB_ADMIN_MAX_AGE`) gets 401 `reauth_required` on these
 routes and on `/api/moderation/**`
 ([fresh approval](connections.md#fresh-approval-for-admin-routes)); a bearer
@@ -192,8 +192,8 @@ is 400 `invalid_request_data`.
   and the link's or review's `hidden_at` return to what they were, the reports a `DISMISS` dismissed are
   active again, and the case takes back its status and `resolvedAt`: a case the
   decision resolved is `OPEN` again with its original `openedAt`, so it returns
-  to its place in the queue; a case a `RESTORE` was appended to stays resolved
-  as before. The decision stays in `decisions` with `revertedAt`, and a row of
+  to its place in the queue; a case a `HIDE` or `RESTORE` was appended to stays
+  resolved as before. The decision stays in `decisions` with `revertedAt`, and a row of
   `moderation_decision_reverts` records who reverted it when: the moderation
   audit keeps both steps. The reopened case takes new decisions as usual.
 - **Refused** with 409 `business_rule_violation`, changing nothing, when the
@@ -454,13 +454,14 @@ AdminReportStats {targetType, reason: "BROKEN"|"WRONG_SUBJECT"|"SPAM"|"OTHER"|"O
   deletes the row. So a series is the votes that still stand, by the day they
   were first cast; a vote taken back is gone from its day.
 - `days[].casesOpened` by `opened_at`; `casesResolved` and `casesWithdrawn` by
-  `resolved_at` and the status, whenever the case was opened; `backlog` is the
+  the time the case was first closed (its `resolved_at` before any appended
+  `HIDE` or `RESTORE`) and the status, whenever the case was opened; `backlog` is the
   cases open at the end of the day (opened by then and not closed by then).
   The whole series is one query. Cases and decisions are never deleted, so
   these are exact for any period.
 - `cases`: per target type and reason, the cases opened in the period and how
   they ended so far; `medianSecondsToDecision` and `maxSecondsToDecision` are
-  over the `resolved` ones, `resolved_at - opened_at` in whole seconds, null
+  over the `resolved` ones, first closing minus `opened_at` in whole seconds, null
   without one.
 - `decisions`: decisions made in the period by the target type of their case,
   action and actor: `MODERATOR`, or `POLICY` for the automatic approvals of the
@@ -860,16 +861,18 @@ AdminTeacherSummary {teacherIsu: int, teacherName: string|null, status: "READY"|
 ```
 
 - `enabled` mirrors `AI_SUMMARY_ENABLED`, `model` is the configured model or
-  null, `keyStatus` the status of the `GEMINI_API_KEY` row. `lastError` is a
-  short technical line such as `RATE_LIMITED 429` or `AUTH 400 API_KEY_INVALID`,
+  null, `keyStatus` the status of the key of the
+  [provider](../ops/ai-summaries.md#providers) (`GEMINI_API_KEY`), `OK` when the
+  provider has no key. `lastError` is a short technical line such as
+  `RATE_LIMITED 429`, `AUTH 400 API_KEY_INVALID` or `HOST timeout`,
   null after a clean run. `lastGenerated`, `lastFailed` and `lastRequests` count
-  built summaries, rejected answers and Gemini requests of the latest run.
+  built summaries, rejected answers and model requests of the latest run.
 - `ready`, `pending`, `failed` and `hidden` count teachers by status:
   `HIDDEN` — an admin hid the summary; `READY` — the summary matches the current
   reviews; `FAILED` — it does not, and a model answer was rejected since the
   reviews changed; `PENDING` — it does not and waits for a request. Teachers with
   fewer than three reviews that are not hidden have no status.
-- `budgetDay` is today in America/Los_Angeles, `budgetUsed` the Gemini requests
+- `budgetDay` is today in America/Los_Angeles, `budgetUsed` the model requests
   spent on it (0 when the stored day is another one) and `dailyBudget` the
   configured `AI_SUMMARY_DAILY_BUDGET`, shared by the night run and the admin.
 - `run` starts a run in the background («Пересчитать всё», which also gives

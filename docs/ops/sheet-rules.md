@@ -38,6 +38,12 @@ first newline, parses strictly (one value, no duplicate keys) and maps:
 
 The analyzer's `code` goes to the log only.
 
+The analyzer has a third operation, `complete`: a prompt in, the text of the
+model out. It has nothing to do with sheets and serves the
+[AI summaries](ai-summaries.md#providers), which share the socket, the transport
+(`internal/platform/hostsock`) and the Codex login. An analysis and a completion
+can run at the same time, and both spend the same Codex limit.
+
 ## Storage
 
 `sheet_rules` (V28), one row per sheet id:
@@ -136,7 +142,8 @@ and in `.env`: `SHEET_RULES_ENABLED=true`,
 `SHEET_RULES_DAILY_BUDGET=<n>`. Development and production may share the one
 analyzer: it takes one sheet at a time and answers `busy` to the other.
 On alllexey.dev both environments use this socket, with the dedicated Codex
-login and loopback egress on port 3183. Switching providers affects both. The
+login and loopback egress on port 3183. Switching providers affects both, and the
+AI summaries with them. The
 Backend model label is independent of the actual model selected by the host
 analyzer.
 

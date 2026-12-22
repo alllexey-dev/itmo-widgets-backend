@@ -344,7 +344,62 @@ func TestHideAllByUserWithdrawsTheOwnersOtherCasesAndLeavesItsOwnOpen(t *testing
 	}
 }
 
-func TestAClosedCaseTakesOnlyARestoreAndAMissingTargetIsNull(t *testing.T) {
+// A published target without reports has no open case: a moderator takes it down through the one that approved it.
+func TestAResolvedCaseHidesWhatItApprovedAndTakesNothingElse(t *testing.T) {
+	f := setup(t)
+	moderator := f.user(t, wire.UserRoleModerator)
+	_, caseID := f.submit(t, f.links, f.user(t))
+	f.decide(t, moderator, caseID, wire.ModerationActionApprove)
+	for _, a := range wire.ModerationAction("").EnumValues() {
+		action := wire.ModerationAction(a)
+		if action == wire.ModerationActionHide || action == wire.ModerationActionRestore {
+			continue
+		}
+		request := wire.ModerationDecisionRequest{Action: action}
+		if action == wire.ModerationActionRestrictUser {
+			request.Restriction = &wire.RestrictionRequest{Capability: wire.RestrictionCapabilityVote, Days: ptr(7)}
+		}
+		_, err := f.s.decide(context.Background(), moderator, caseID, request)
+		wantError(t, err, apierr.BusinessRule, "Moderation case is already closed")
+	}
+	f.later()
+	out := f.decide(t, moderator, caseID, wire.ModerationActionHide)
+	if applied := f.links.appliedActions(); out.Status != wire.ModerationCaseStatusResolved || len(out.Decisions) != 2 ||
+		applied[len(applied)-1] != wire.ModerationActionHide {
+		t.Fatalf("%+v %v", out, applied)
+	}
+}
+
+func TestDecidableCasesAreTheOpenOneElseTheLatestResolved(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	moderator := f.user(t, wire.UserRoleModerator)
+	links := f.links.typ
+	approved, first := f.submit(t, f.links, f.user(t))
+	f.decide(t, moderator, first, wire.ModerationActionApprove)
+	withdrawn, _ := f.submit(t, f.links, f.user(t))
+	if err := f.d.InTx(ctx, func(ctx context.Context) error { return f.s.withdraw(ctx, links, withdrawn, nil) }); err != nil {
+		t.Fatal(err)
+	}
+	want := func(id uuid.UUID) {
+		t.Helper()
+		got, err := f.m.Cases().DecidableCases(ctx, links, []uuid.UUID{approved, withdrawn, uuid.New()})
+		if err != nil || len(got) != 1 || got[approved] != id {
+			t.Fatalf("%v %v, want %s", got, err, id)
+		}
+	}
+	want(first)
+	f.later()
+	second, err := f.s.openCase(ctx, links, approved, wire.ModerationCaseReasonReports)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want(second)
+	f.decide(t, moderator, second, wire.ModerationActionDismiss)
+	want(second)
+}
+
+func TestAClosedCaseTakesARestoreAndAMissingTargetIsNull(t *testing.T) {
 	f := setup(t)
 	moderator := f.user(t, wire.UserRoleModerator)
 	id, caseID := f.submit(t, f.links, f.user(t))
