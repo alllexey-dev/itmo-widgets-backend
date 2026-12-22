@@ -79,8 +79,8 @@ differ from it
 - [Deployment](ops/deployment.md) — the delivery pipeline, environments, where
   to look up what runs where, backups, rollback, the web container and the
   `/app/` route.
-- [Go cut-over](ops/go-cutover.md) - the runbook that switches development and
-  production from the Kotlin image to the Go one: checks before, the server's
+- [Go cut-over](ops/go-cutover.md) - the record of the switch of development and
+  production from the Kotlin image to the Go one (v1.24.0): checks before, the server's
   stack edits, what to watch, the pass over the clients, rollback, and what
   goes once no Kotlin image is a rollback target.
 

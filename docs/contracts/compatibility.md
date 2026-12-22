@@ -80,7 +80,7 @@ working. The rules below hold while it is at most `2.2`; raising it above
 
 The one deliberate exception: the alpha web login, agents and pairing were
 removed without compatibility when [connected clients](connections.md)
-replaced them (Backend `Unreleased`). Core 1.7.0 still declares
+replaced them (Backend 1.15.0). Core 1.7.0 still declares
 `webLoginPreview` and `approveWebLogin` (`/api/users/me/web-login/**`); an
 installed 2.2 app gets 404 there and shows its error. The decode suites list
 them as retired.

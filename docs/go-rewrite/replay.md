@@ -210,7 +210,8 @@ Normalizing, before comparing, never by blanket rewriting of the raw bodies
   rows; the report's note line lists them. A poll count above a row is a `db`
   difference (the backend counted fewer answers than it gave).
 
-Known differences (`replay.Accept`, today `internal/replay/scenarios/known.go`)
+Known differences (`replay.Accept`, in `known.go`, `known_<area>.go` and
+`admin_known.go` of `internal/replay/scenarios/`)
 are the ones `platform.md` lists and a scenario actually hit; each names its
 row. The report shows them apart from the new ones. A difference that should be
 accepted but is not in `platform.md` stays new until `platform.md` lists it.
@@ -264,7 +265,7 @@ over 64 KiB counted by neither).
 
 Coverage maps every request to its operation of `docs/openapi.json` and lists
 the operations no step touched, and, apart, those no step got a 2xx for on both
-sides (the auth matrix touches all 130, mostly with answers that fail).
+sides (the auth matrix touches every operation, mostly with answers that fail).
 
 ## Adding a scenario
 
@@ -305,8 +306,9 @@ func friendRequest(s *replay.S) {
   `iw_client` cookie (writes need `.WithHeader("X-Web-Request", "1")`),
   `ConnectAgent(name, scopes)` and `ConnectMCP(name, scopes)` return the
   connection token as a bearer; each pairing runs as compared steps.
-- Outside answers: a canned answer for every run goes into
-  `internal/replay/fake/hosts_<host>.go` with `fake.Handle(host, method,
+- Outside answers: a canned answer for every run goes into the service's file
+  in `internal/replay/fake/` (`myitmo_sport.go`, `isu_reviews.go`, `fcm.go`,
+  `gemini.go`, `reviews_project.go`) with `fake.Handle(host, method,
   pattern, handler)` (then `stand.sh rebuild-fake`); `X-Replay-Side` tells the
   handler which backend called. A stub for one scenario: `POST /_stand/stubs`
   on the fake's control API with `{"host","method","path","status","body",
@@ -355,13 +357,13 @@ the row count of `flyway_schema_history` after each step; the full logs are in
 
 ## What it does not cover
 
-- Only what the scenarios send. Today: the auth matrix (every operation with
-  six credentials), the generic edges, `app` and `users`, and two examples
-  (a friend request, a web cookie). Every other area is for its own scenarios.
-- No outside answers yet: My ITMO, ISU, Reviews, Gemini and FCM calls are
-  refused, so routes and jobs that need them answer their error paths. There
-  is no Firebase key, so pushes are only logged by both, and nothing compares
-  them.
+- Only what the scenarios send: every feature area has its file in
+  `internal/replay/scenarios`, but not every operation gets a 2xx (the report
+  lists those).
+- Outside answers are the canned ones of `internal/replay/fake` (My ITMO sport,
+  ISU, Reviews, Gemini, FCM) and the stubs of a scenario; any other outside
+  call is refused. Reviews sync and AI summaries run only with
+  `REPLAY_REVIEWS_SYNC=true` and `REPLAY_AI_SUMMARY=true`.
 - Background jobs run on both sides on their own schedules; a scenario that
   depends on a job's effect has to wait for it, and the database comparison may
   catch a job half way.

@@ -207,9 +207,10 @@ is 400 `invalid_request_data`.
   status, note or hiding. 404 `not_found` for an unknown case or a decision of
   another case.
 
-Moderation decisions notify nobody, so there is nothing to take back from the
-author; students who opened the list in between may have seen the outcome for
-those minutes.
+The author is told of a decision only after its revert window has passed
+([moderation notices](notifications.md#moderation-notices)); a revert deletes
+the notice first, so an undone decision is never told. Students who opened the
+list in between may have seen the outcome for those minutes.
 
 ## Users
 
