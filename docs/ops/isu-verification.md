@@ -129,8 +129,8 @@ fallback for matching. No independent roster crawl runs.
 
 Due reviews are `PENDING` rows with `verification_due_at <= now`, oldest first,
 in batches of 20. Runs execute one at a time as the job `isu.verification`
-on the active instance, outside database transactions; a start while a run is going is
-dropped, and the run rereads the queue before it ends. After the reviews a run
+on the active instance, outside database transactions; a start while a run is going
+adds one more run right after it, however many starts there were. After the reviews a run
 checks due flow link revisions (`PENDING` with `isu_check_due_at <= now`) the
 same way, in batches of 20, then the flows [link readers](#flow-link-readers)
 wait for. A run starts after a save of a review or a flow link

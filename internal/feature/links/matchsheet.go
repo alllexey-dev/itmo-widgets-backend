@@ -19,8 +19,9 @@ import (
 const minMatchPeople = 5
 
 // ALL is measured on a sample. ISU lists only the author's flows, usually one or two of dozens, so their union says
-// nothing about the rest of the subject. The sample is every student whose uploaded schedule has the subject,
-// whatever their flow. At least minMatchPeople of them must be outside the author's flows, or there is no estimate.
+// nothing about the rest of the subject. The sample is the students whose uploaded schedule has the subject and who
+// are outside the author's flows: most users come from a few flows, and with them a sheet of the author's own flow
+// would look like one of everybody. Fewer than minMatchPeople of them give no estimate.
 type sheetAudience struct {
 	flowID  *int64
 	depth   int
@@ -30,7 +31,7 @@ type sheetAudience struct {
 type sheetRosters struct {
 	flows    []sheetAudience
 	own      sheetIndex // members of the verified flows
-	students sheetIndex // the sample of the subject; empty without a verified flow
+	students sheetIndex // own and the students of other flows; empty without a verified flow
 }
 
 // sheetIndex finds a person of one group by any supported spelling of the name.
@@ -69,12 +70,15 @@ func makeSheetRosters(flows []matchFlow, students []ports.FlowMember) sheetRoste
 	if len(r.own.known) == 0 {
 		return r
 	}
-	for _, m := range students {
-		// ISU knows the patronymic, the profile usually does not.
-		if member, found := full[m.ISU]; found && member.Name != "" {
-			m = member
-		}
+	// The author's flows are in the index only to tell their people from the others: a spelling that fits both is
+	// nobody of the sample.
+	for _, m := range full {
 		r.students.add(m)
+	}
+	for _, m := range students {
+		if !r.own.has(m.ISU) {
+			r.students.add(m)
+		}
 	}
 	return r
 }
@@ -399,7 +403,7 @@ func (r sheetRosters) options(people sheetPeople, reason string) []wire.LinkMatc
 	return out
 }
 
-// everyone is the ALL option: the share of the sample found in the sheet. The size of the sample is not the size of
+// everyone is the ALL option: the share of the students of other flows found in the sheet. The size of the sample is not the size of
 // the subject, so without an estimate it is not given. The share of the sheet in the sample means nothing and has
 // no part in the level.
 func (r sheetRosters) everyone(people sheetPeople, total int, reason string) wire.LinkMatchOption {
@@ -410,20 +414,17 @@ func (r sheetRosters) everyone(people sheetPeople, total int, reason string) wir
 	}
 	byName := len(people.numbers) == 0
 	ids, _ := people.in(r.students)
-	size, outside, matched := 0, 0, 0
+	size, matched := 0, 0
 	for id, name := range r.students.known {
-		if byName && name == "" {
+		if r.own.has(id) || byName && name == "" {
 			continue
 		}
 		size++
-		if !r.own.has(id) {
-			outside++
-		}
 		if ids[id] {
 			matched++
 		}
 	}
-	if outside < minMatchPeople {
+	if size < minMatchPeople {
 		option.Reason = new("NO_AUDIENCE")
 		return option
 	}

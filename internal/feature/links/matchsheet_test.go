@@ -151,15 +151,24 @@ func TestSheetMatchOneGroupSheetIsNotForEveryone(t *testing.T) {
 	group := sheetFlow(1, 1, 310001, 25)
 	students := append(sheetFlow(0, 1, 310001, 2).Members, sheetFlow(0, 1, 320001, 38).Members...)
 	got := sheetSample(t, []matchFlow{group}, students, isuTab(310001, 25))
-	assertSheetResult(t, got[0], "NONE", 40, 25, 2, false)
+	assertSheetResult(t, got[0], "NONE", 38, 25, 0, false)
 	assertSheetResult(t, got[1], "STRONG", 25, 25, 25, true)
+}
+
+func TestSheetMatchTheAuthorsLectureFlowDoesNotStandForTheSubject(t *testing.T) {
+	// Most users of the app are from the author's lecture flow, and the sheet also lists people nobody knows.
+	lecture := sheetFlow(1, 1, 310001, 234)
+	students := append(sheetFlow(0, 1, 310001, 52).Members, sheetFlow(0, 1, 320001, 20).Members...)
+	got := sheetSample(t, []matchFlow{lecture}, students, isuTab(310001, 230), isuTab(330001, 72))
+	assertSheetResult(t, got[0], "NONE", 20, 302, 0, false)
+	assertSheetResult(t, got[1], "PARTIAL", 234, 302, 230, true)
 }
 
 func TestSheetMatchSuggestsEveryoneForASheetOfTheWholeSubject(t *testing.T) {
 	group := sheetFlow(1, 1, 310001, 25)
 	students := append(sheetFlow(0, 1, 310001, 5).Members, sheetFlow(0, 1, 320001, 15).Members...)
 	got := sheetSample(t, []matchFlow{group}, students, isuTab(310001, 25), isuTab(320001, 100))
-	assertSheetResult(t, got[0], "STRONG", 20, 125, 20, true)
+	assertSheetResult(t, got[0], "STRONG", 15, 125, 15, true)
 	assertSheetResult(t, got[1], "PARTIAL", 25, 125, 25, false)
 }
 
@@ -205,9 +214,9 @@ func TestSheetMatchFindsEveryoneByNameWithoutChangingTheFlows(t *testing.T) {
 	students = append(students, ports.FlowMember{ISU: 310002, Name: "Петрова Анна"}, ports.FlowMember{ISU: 320009})
 	tab := "ФИО\nСёмин Р.\nПетрова Анна Ильинична\nЛебедева А.\nСоколов В.О.\nБелов Михаил\nЗайцева Ева Львовна\nОрлов Н.\n"
 	got := sheetSample(t, []matchFlow{group}, students, tab)
-	// "Семин Р." is the author's groupmate for the flow and somebody of the sample for everyone.
-	assertSheetResult(t, got[0], "STRONG", 6, 7, 4, true)
-	assertSheetResult(t, got[1], "PARTIAL", 5, 7, 5, false)
+	// "Семин Р." is the author's groupmate for the flow and may be either of two people for everyone.
+	assertSheetResult(t, got[0], "PARTIAL", 5, 7, 2, false)
+	assertSheetResult(t, got[1], "PARTIAL", 5, 7, 5, true)
 	if alone := sheetOptions(t, []matchFlow{group}, tab); *alone[1].Matched != 5 || *alone[1].SheetPeople != 7 {
 		t.Fatal("the sample changed the flow")
 	}

@@ -389,14 +389,16 @@ lower flow id. A tie between identical flows marks the winning row.
 ISU lists only the author's own flows, one or two of the dozens a subject may
 have, so they say nothing about everyone. ALL is measured on a sample
 instead: the people whose uploaded schedule has the subject in the period,
-in any flow (`FlowMembership.StudentsOf`). `audienceSize` is the size of the
-sample and `matched` how many of it the sheet lists, by the same numbers or
-names; with names, people without one are left out. The rosters of the
-author's flows take no part, so the author's groups do not outweigh the rest.
+in any flow (`FlowMembership.StudentsOf`), except the members of the author's
+confirmed flows. Users of the app gather in a few flows, so with them a sheet
+of the author's lecture flow alone looked like one of the whole subject.
+`audienceSize` is the size of the sample and `matched` how many of it the
+sheet lists, by the same numbers or names; with names, people without one are
+left out, and a spelling that also fits a member of the author's flows counts
+for nobody of the sample.
 
 There is an estimate only when ISU confirmed the author in a flow of at least
-five people and at least five people of the sample are outside the author's
-confirmed flows. Otherwise the reason is `NO_AUDIENCE` and there is no size.
+five people and the sample has at least five. Otherwise the reason is `NO_AUDIENCE` and there is no size.
 At least 50% of the sample in the sheet is `STRONG`, at least 20% `PARTIAL`,
 less is `NONE`; the share of the sheet in the sample means nothing. Anyone
 can upload any schedule, so the estimate is a hint: an ALL link always waits
