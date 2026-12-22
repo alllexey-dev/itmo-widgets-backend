@@ -1,16 +1,13 @@
 package sheets
 
 import (
-	"bytes"
 	"context"
-	"errors"
 	"log/slog"
-	"net"
-	"os"
 	"regexp"
 	"time"
 
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/db"
+	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/hostsock"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/jsonx"
 )
 
@@ -33,9 +30,9 @@ const (
 	statusModelFailed  = "model_failed"
 	statusRejected     = "rejected"
 	statusInsufficient = "insufficient"
-	statusUnavailable  = "unavailable"
-	statusTimeout      = "timeout"
-	statusProtocol     = "protocol"
+	statusUnavailable  = string(hostsock.Unavailable)
+	statusTimeout      = string(hostsock.Timeout)
+	statusProtocol     = string(hostsock.Broken)
 )
 
 var analyzerFailures = []string{statusClosed, statusTooLarge, statusNotFound, statusNetwork, statusBusy, statusModelFailed,
@@ -114,61 +111,11 @@ func (a *socketAnalyzer) exchange(ctx context.Context, op Op, sheetID string, ti
 	if err != nil {
 		return Result{Failure: statusProtocol}, nil
 	}
-	line, failure := a.roundTrip(ctx, append(request, '\n'), timeout)
+	line, failure := hostsock.Ask(ctx, a.path, request, timeout, maxResponseBytes)
 	if failure != "" {
-		return Result{Failure: failure}, nil
+		return Result{Failure: string(failure)}, nil
 	}
 	return parseAnswer(op, line)
-}
-
-// roundTrip writes request and reads up to the first newline before the deadline.
-func (a *socketAnalyzer) roundTrip(ctx context.Context, request []byte, timeout time.Duration) ([]byte, string) {
-	deadline := time.Now().Add(timeout)
-	var d net.Dialer
-	dialCtx, cancel := context.WithDeadline(ctx, deadline)
-	defer cancel()
-	conn, err := d.DialContext(dialCtx, "unix", a.path)
-	if err != nil {
-		if errors.Is(err, os.ErrDeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) {
-			return nil, statusTimeout
-		}
-		return nil, statusUnavailable
-	}
-	defer conn.Close()
-	// A cancelled run closes the connection; the read then fails.
-	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
-	defer stop()
-	if err := conn.SetDeadline(deadline); err != nil {
-		return nil, statusProtocol
-	}
-	if _, err := conn.Write(request); err != nil {
-		return nil, ioFailure(err)
-	}
-	var received bytes.Buffer
-	buf := make([]byte, 8192)
-	for {
-		n, err := conn.Read(buf)
-		for _, c := range buf[:n] {
-			if c == '\n' {
-				return received.Bytes(), ""
-			}
-			if received.Len() >= maxResponseBytes {
-				return nil, statusProtocol
-			}
-			received.WriteByte(c)
-		}
-		if err != nil {
-			return nil, ioFailure(err)
-		}
-	}
-}
-
-// ioFailure: a deadline is a timeout; a connection that broke after it was made is a protocol failure.
-func ioFailure(err error) string {
-	if errors.Is(err, os.ErrDeadlineExceeded) {
-		return statusTimeout
-	}
-	return statusProtocol
 }
 
 // parseAnswer reads one answer line of protocol version 1.

@@ -90,12 +90,12 @@ type inputHarness struct {
 func newInputHarness(t *testing.T) *inputHarness {
 	h := &inputHarness{t: t, ctx: context.Background(), copies: &fakeCopies{}, candidates: &fakeCandidates{},
 		coaches: &fakeCoaches{isus: map[int64]bool{}}}
-	h.inputs = h.with(testModel, 60_000)
+	h.inputs = h.with(60_000)
 	return h
 }
 
-func (h *inputHarness) with(model string, maxChars int) *Inputs {
-	return &Inputs{db: pgtest.New(h.t), copies: h.copies, candidates: h.candidates, coaches: h.coaches, model: model,
+func (h *inputHarness) with(maxChars int) *Inputs {
+	return &Inputs{db: pgtest.New(h.t), copies: h.copies, candidates: h.candidates, coaches: h.coaches,
 		maxReviews: 60, maxChars: maxChars}
 }
 
@@ -212,7 +212,7 @@ func TestTheReviewAndCharacterLimitsKeepTheNewestReviews(t *testing.T) {
 	}
 	eq(t, "limited", ids(limited), want)
 
-	narrow := h.with(testModel, 1000)
+	narrow := h.with(1000)
 	var long []uuid.UUID
 	for i := range 4 {
 		d := jsonx.LocalDate{Year: 2026, Month: 2, Day: 1}.AddDays(i)
@@ -221,7 +221,7 @@ func TestTheReviewAndCharacterLimitsKeepTheNewestReviews(t *testing.T) {
 	eq(t, "narrow", ids(h.forTeacher(narrow, inOther)), []uuid.UUID{long[3], long[2], long[1]})
 }
 
-func TestTheHashIsStableAndFollowsTheTextAndTheModel(t *testing.T) {
+func TestTheHashIsStableAndFollowsTheText(t *testing.T) {
 	h := newInputHarness(t)
 	h.copy(inTeacher, day(2026, 1, 1), nil, nil, "")
 	h.copy(inTeacher, day(2026, 1, 2), nil, nil, "")
@@ -249,9 +249,12 @@ func TestTheHashIsStableAndFollowsTheTextAndTheModel(t *testing.T) {
 	if hidden.Count() != 3 || hidden.Hash == approved {
 		t.Fatal("the hash ignores a review that left")
 	}
-	if h.forTeacher(h.with("gemini-other-model", 60_000), inTeacher).Hash == hidden.Hash {
-		t.Fatal("the hash ignores the model")
-	}
+}
+
+// A ready summary must survive a change of the provider or the model, so the hash of an input is fixed.
+func TestTheHashOfAnInputNamesNoConfiguration(t *testing.T) {
+	review := InputReview{Kind: wire.TeacherReviewKindReviews, ID: uuid.MustParse("00000000-0000-4000-8000-000000000001"), Text: "Синтетический отзыв"}
+	eq(t, "hash", hashOf([]InputReview{review}, false), "a4fad85205c32ab252e3c5e6498c089614371b0093239edd49fdfb90989c9af1")
 }
 
 func TestACoachOfTheSportCatalogGetsTheCoachPromptAndItsOwnHash(t *testing.T) {

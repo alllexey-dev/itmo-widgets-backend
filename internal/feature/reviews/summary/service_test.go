@@ -78,7 +78,7 @@ type fakeSummarizer struct {
 
 func (f *fakeSummarizer) Generate(ctx context.Context, key string, req Request) (Response, error) {
 	if db.Active(ctx) {
-		f.t.Error("Gemini request inside a transaction")
+		f.t.Error("provider request inside a transaction")
 	}
 	teacher, _ := strconv.Atoi(teacherMark.FindStringSubmatch(req.UserText)[1])
 	f.calls = append(f.calls, teacher)
@@ -706,7 +706,7 @@ func TestLogsCarryCountersAndCodesButNoReviewTextPromptAnswerOrKey(t *testing.T)
 
 	logs := h.logs.String()
 	for _, want := range []string{
-		"AI summary rejected", "teacher=967103", `code="FORBIDDEN description"`, `"Gemini FAILED HTTP 503"`,
+		"AI summary rejected", "teacher=967103", `code="FORBIDDEN description"`, `provider=gemini outcome=FAILED reason="HTTP 503"`,
 		`"AI summaries FAILED"`, "trigger=SCHEDULE", "generated=1", "failed=1", "requests=3", "budgetUsed=3", "budget=10",
 	} {
 		if !strings.Contains(logs, want) {

@@ -1,4 +1,4 @@
-"""Protocol operations: fingerprint and analyze. Logs carry only statuses, codes, sizes and durations."""
+"""Protocol operations: fingerprint, analyze and complete. Logs carry only statuses, codes, sizes and durations."""
 import hashlib
 import logging
 import threading
@@ -27,13 +27,16 @@ def failure(status, code):
 
 
 class Service:
-    def __init__(self, config, export_xlsx=download.export_xlsx, tab_list=download.tab_list, run_model=model.run):
+    def __init__(self, config, export_xlsx=download.export_xlsx, tab_list=download.tab_list, run_model=model.run,
+                 complete=model.complete):
         self.config = config
         self.export_xlsx = export_xlsx
         self.tab_list = tab_list
         self.run_model = run_model
-        # One run per operation at a time; a concurrent one gets busy instead of queueing.
-        self.locks = dict(fingerprint=threading.Lock(), analyze=threading.Lock())
+        self.complete = complete
+        # One run per operation at a time. A concurrent sheet operation gets busy instead of queueing; a completion
+        # waits its turn, because two environments start their nightly runs at the same minute.
+        self.locks = dict(fingerprint=threading.Lock(), analyze=threading.Lock(), complete=threading.Lock())
 
     def handle(self, request):
         started = time.monotonic()
@@ -55,6 +58,8 @@ class Service:
         op = request.get("op")
         if op not in self.locks:
             raise Failure("rejected", "bad_op")
+        if op == "complete":
+            return self._complete(request.get("system"), request.get("input"))
         sheet_id = download.check_sheet_id(request.get("sheet_id"))
         lock = self.locks[op]
         if not lock.acquire(blocking=False):
@@ -63,6 +68,21 @@ class Service:
             return self._fingerprint(sheet_id) if op == "fingerprint" else self._analyze(sheet_id)
         finally:
             lock.release()
+
+    def _complete(self, system, text):
+        if not isinstance(system, str) or not isinstance(text, str) or not text.strip():
+            raise Failure("rejected", "bad_request")
+        size = len(system.encode("utf-8")) + len(text.encode("utf-8"))
+        if size > self.config.max_complete_bytes:
+            raise Failure("too_large", "input_too_large")
+        if not self.locks["complete"].acquire(timeout=self.config.complete_wait):
+            raise Failure("busy", "busy")
+        try:
+            answer = self.complete(self.config, text, system, self.config.complete_timeout)
+        finally:
+            self.locks["complete"].release()
+        log.info("input_bytes=%d answer_bytes=%d", size, len(answer.encode("utf-8")))
+        return dict(version=VERSION, status="ok", model=self.config.model, text=answer)
 
     def _load(self, sheet_id):
         data = self.export_xlsx(sheet_id)

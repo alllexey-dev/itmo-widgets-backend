@@ -1017,3 +1017,58 @@ func TestLinksNullFlowOptionIsRefusedAsInvalidOptions(t *testing.T) {
 		Visibility: wire.LinkVisibilityFlow, FlowID: ptr(int64(7002)), FlowOptions: &options})
 	wantCode(t, err, 400, "Invalid flow options")
 }
+
+func TestLinksModeratorSeesTheOtherPublishedLinksOfTheSubject(t *testing.T) {
+	w := newWorld(t)
+	w.premoderation(false)
+	first, second := w.practice(w.user(), 7001), w.user()
+	sheet := "https://docs.google.com/spreadsheets/d/example/edit"
+	popular := w.save(second, wire.LinkVisibilityAll, saveOpts{url: "https://example.org/popular", category: wire.LinkCategoryNotes})
+	if _, err := w.m.s.vote(w.ctx(), first.ID, popular.ID, 1); err != nil {
+		t.Fatal(err)
+	}
+	plain := w.save(second, wire.LinkVisibilityAll, saveOpts{url: "https://example.org/plain", category: wire.LinkCategoryNotes})
+	// A flow link counts too, and a repeat goes first in whatever category.
+	repeat := w.save(first, wire.LinkVisibilityFlow, saveOpts{url: sheet + "#gid=7", flowID: ptr(int64(7001)), category: wire.LinkCategoryOther})
+	w.save(second, wire.LinkVisibilityPrivate, saveOpts{url: "https://example.org/private"})
+	hidden := w.save(second, wire.LinkVisibilityAll, saveOpts{url: "https://example.org/hidden"})
+	hiddenRev := w.latestApproved(hidden.ID).ID
+	if err := w.db.InTx(w.ctx(), func(ctx context.Context) error {
+		_, err := w.OpenCase(ctx, targetType, hiddenRev, wire.ModerationCaseReasonReports)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.decide(hiddenRev, wire.ModerationActionHide, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	w.premoderation(true)
+	w.save(second, wire.LinkVisibilityAll, saveOpts{url: "https://example.org/pending"})
+	reviewed := w.save(w.user(), wire.LinkVisibilityAll, saveOpts{url: sheet + "#gid=42", category: wire.LinkCategoryScores})
+	described, err := w.m.Target().Describe(w.ctx(), w.pending(reviewed.ID).ID, w.moderator)
+	if err != nil {
+		t.Fatal(err)
+	}
+	published := described.(wire.SubjectLinkTarget).Published
+	want := []uuid.UUID{repeat.ID, popular.ID, plain.ID}
+	if len(published) != len(want) {
+		t.Fatalf("published %+v", published)
+	}
+	for i, p := range published {
+		approved := w.latestApproved(p.Link.ID).ID
+		if p.CaseID == nil || !slices.ContainsFunc(w.cases, func(c *fakeCase) bool { return c.ID == *p.CaseID && c.TargetID == approved }) {
+			t.Fatalf("published[%d] has no case of its shown revision: %+v", i, p)
+		}
+		if p.Link.ID != want[i] || p.SameURL != (i == 0) || p.Link.Status != wire.SubjectLinkStatusPublished || p.Link.Author == nil {
+			t.Fatalf("published[%d] = %+v", i, p)
+		}
+	}
+
+	// The link's own approved version is not a repeat of its edit.
+	w.decideLink(reviewed.ID, wire.ModerationActionApprove, nil)
+	described, err = w.m.Target().Describe(w.ctx(), w.latestApproved(reviewed.ID).ID, w.moderator)
+	if err != nil || len(described.(wire.SubjectLinkTarget).Published) != len(want) {
+		t.Fatal("own link listed", err)
+	}
+}

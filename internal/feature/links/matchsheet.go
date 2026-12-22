@@ -18,8 +18,9 @@ import (
 
 const minMatchPeople = 5
 
-// The first audience is ALL, a union by ISU number. An unavailable or small roster cannot be
-// reconstructed by subtracting the other options from that union.
+// ALL is measured on a sample. ISU lists only the author's flows, usually one or two of dozens, so their union says
+// nothing about the rest of the subject. The sample is every student whose uploaded schedule has the subject,
+// whatever their flow. At least minMatchPeople of them must be outside the author's flows, or there is no estimate.
 type sheetAudience struct {
 	flowID  *int64
 	depth   int
@@ -27,18 +28,24 @@ type sheetAudience struct {
 }
 
 type sheetRosters struct {
-	audiences []sheetAudience
-	known     map[int]string // normalized name, or "" when the roster has only the number
-	byName    map[string]int // all supported spellings; zero for an ambiguous spelling
+	flows    []sheetAudience
+	own      sheetIndex // members of the verified flows
+	students sheetIndex // the sample of the subject; empty without a verified flow
 }
 
-func makeSheetRosters(flows []matchFlow) sheetRosters {
-	all := make(map[int]bool)
-	r := sheetRosters{
-		audiences: []sheetAudience{{members: all}},
-		known:     make(map[int]string),
-		byName:    make(map[string]int),
-	}
+// sheetIndex finds a person of one group by any supported spelling of the name.
+type sheetIndex struct {
+	known  map[int]string // normalized name, or "" when there is only the number
+	byName map[string]int // all supported spellings; zero for an ambiguous spelling
+}
+
+func newSheetIndex() sheetIndex {
+	return sheetIndex{known: make(map[int]string), byName: make(map[string]int)}
+}
+
+func makeSheetRosters(flows []matchFlow, students []ports.FlowMember) sheetRosters {
+	r := sheetRosters{own: newSheetIndex(), students: newSheetIndex()}
+	full := make(map[int]ports.FlowMember)
 	for _, f := range flows {
 		a := sheetAudience{flowID: &f.ID, depth: f.Depth}
 		if f.Members != nil {
@@ -47,37 +54,44 @@ func makeSheetRosters(flows []matchFlow) sheetRosters {
 				a.members[m.ISU] = true
 			}
 		}
-		r.audiences = append(r.audiences, a)
+		r.flows = append(r.flows, a)
 		if len(a.members) < minMatchPeople {
-			r.audiences[0].members = nil
 			continue
 		}
 		for _, m := range f.Members {
-			all[m.ISU] = true
-			if r.known[m.ISU] == "" {
-				r.indexName(m)
+			if r.own.known[m.ISU] == "" {
+				r.own.add(m)
+				full[m.ISU] = m
 			}
 		}
 	}
-	if len(flows) == 0 {
-		r.audiences[0].members = nil
+	// Only an author ISU confirmed in a flow of the subject learns anything about its students.
+	if len(r.own.known) == 0 {
+		return r
+	}
+	for _, m := range students {
+		// ISU knows the patronymic, the profile usually does not.
+		if member, found := full[m.ISU]; found && member.Name != "" {
+			m = member
+		}
+		r.students.add(m)
 	}
 	return r
 }
 
-// Resolve initials against all verified flows at once. Index the spellings once, so a sheet
+// Resolve initials against the whole group at once. Index the spellings once, so a sheet
 // with many repeated surnames cannot cause a full roster scan per cell.
-func (r sheetRosters) indexName(m ports.FlowMember) {
+func (x sheetIndex) add(m ports.FlowMember) {
 	name, _ := sheetName(m.Name)
-	r.known[m.ISU] = name
+	x.known[m.ISU] = name
 	if name == "" {
 		return
 	}
 	register := func(alias string) {
-		if id, ok := r.byName[alias]; ok && id != m.ISU {
-			r.byName[alias] = 0
+		if id, ok := x.byName[alias]; ok && id != m.ISU {
+			x.byName[alias] = 0
 		} else {
-			r.byName[alias] = m.ISU
+			x.byName[alias] = m.ISU
 		}
 	}
 	short := m.NameKey
@@ -239,7 +253,7 @@ func (p *sheetPeople) addTab(ctx context.Context, data []byte, rosters sheetRost
 	for _, c := range cols {
 		hits := 0
 		for id := range c.numbers {
-			if _, found := rosters.known[id]; found {
+			if rosters.own.has(id) || rosters.students.has(id) {
 				hits++
 			}
 		}
@@ -250,7 +264,8 @@ func (p *sheetPeople) addTab(ctx context.Context, data []byte, rosters sheetRost
 	if len(p.numbers) == 0 {
 		for _, c := range cols {
 			looksLikeRoster := c.titledNames >= minMatchPeople && c.initialsOrPatronymic >= 2
-			if c.nameHeader || looksLikeRoster || rosters.hasRosterNames(c.names) {
+			if c.nameHeader || looksLikeRoster || rosters.own.hasNames(c.names) ||
+				rosters.students.hasNames(c.names) {
 				maps.Copy(p.names, c.names)
 			}
 		}
@@ -258,10 +273,16 @@ func (p *sheetPeople) addTab(ctx context.Context, data []byte, rosters sheetRost
 	return ""
 }
 
-func (r sheetRosters) hasRosterNames(names map[string]bool) bool {
+func (x sheetIndex) has(id int) bool {
+	_, found := x.known[id]
+	return found
+}
+
+// hasNames reports two different people of the group among names.
+func (x sheetIndex) hasNames(names map[string]bool) bool {
 	first := 0
 	for name := range names {
-		if id := r.resolve(name); id != 0 {
+		if id := x.resolve(name); id != 0 {
 			if first != 0 && first != id {
 				return true
 			}
@@ -273,13 +294,13 @@ func (r sheetRosters) hasRosterNames(names map[string]bool) bool {
 
 // A conflicting patronymic is not a match. If ISU omitted it, compare the rest only
 // when that shorter spelling itself singles out one known student.
-func (r sheetRosters) resolve(name string) int {
-	if id, found := r.byName[name]; found {
+func (x sheetIndex) resolve(name string) int {
+	if id, found := x.byName[name]; found {
 		return id
 	}
 	if strings.Count(name, " ") == 2 {
-		id := r.byName[name[:strings.LastIndexByte(name, ' ')]]
-		if strings.Count(r.known[id], " ") == 1 {
+		id := x.byName[name[:strings.LastIndexByte(name, ' ')]]
+		if strings.Count(x.known[id], " ") == 1 {
 			return id
 		}
 	}
@@ -287,36 +308,49 @@ func (r sheetRosters) resolve(name string) int {
 }
 
 func unknownMatch(flows []matchFlow, reason string) []wire.LinkMatchOption {
-	return makeSheetRosters(flows).options(sheetPeople{}, reason)
+	return makeSheetRosters(flows, nil).options(sheetPeople{}, reason)
 }
 
-// A workbook with an ISU column uses numbers alone, even if a different tab has a name list.
-// Repeated occurrences of the same student, including abbreviations, count once.
-func (r sheetRosters) options(people sheetPeople, reason string) []wire.LinkMatchOption {
-	ids := people.numbers
-	unresolved := 0
-	byName := len(ids) == 0
-	if byName {
-		ids = make(map[int]bool)
-		for name := range people.names {
-			if id := r.resolve(name); id != 0 {
-				ids[id] = true
-			} else {
-				unresolved++
-			}
+// in is who of the group the sheet lists. A workbook with an ISU column uses numbers alone, even if a different tab
+// has a name list. Repeated occurrences of the same student, including abbreviations, count once. unresolved are
+// names of nobody in the group.
+func (p sheetPeople) in(x sheetIndex) (ids map[int]bool, unresolved int) {
+	if len(p.numbers) > 0 {
+		return p.numbers, 0
+	}
+	ids = make(map[int]bool)
+	for name := range p.names {
+		if id := x.resolve(name); id != 0 {
+			ids[id] = true
+		} else {
+			unresolved++
 		}
 	}
+	return ids, unresolved
+}
+
+// The first option is ALL, then the flows in their order.
+func (r sheetRosters) options(people sheetPeople, reason string) []wire.LinkMatchOption {
+	byName := len(people.numbers) == 0
+	ids, unresolved := people.in(r.own)
 	total := len(ids) + unresolved
-	out := make([]wire.LinkMatchOption, len(r.audiences))
-	best := -1
-	for i, a := range r.audiences {
+	switch {
+	case reason != "":
+	case total == 0:
+		reason = "NO_PEOPLE"
+	case total < minMatchPeople:
+		reason = "TOO_FEW_PEOPLE"
+	}
+	out := make([]wire.LinkMatchOption, 0, len(r.flows)+1)
+	out = append(out, r.everyone(people, total, reason))
+	for _, a := range r.flows {
 		matched := 0
 		missingName := false
 		for id := range a.members {
 			if ids[id] {
 				matched++
 			}
-			if byName && r.known[id] == "" {
+			if byName && r.own.known[id] == "" {
 				missingName = true
 			}
 		}
@@ -326,7 +360,7 @@ func (r sheetRosters) options(people sheetPeople, reason string) []wire.LinkMatc
 			option.AudienceSize = &size
 		}
 		switch {
-		case a.members == nil && len(r.known) == 0 && reason != "":
+		case a.members == nil && len(r.own.known) == 0 && reason != "":
 			// A quota or upstream failure before any roster read still has a useful reason.
 			option.Reason = &reason
 		case a.members == nil:
@@ -335,17 +369,16 @@ func (r sheetRosters) options(people sheetPeople, reason string) []wire.LinkMatc
 			option.Reason = new("TOO_FEW_PEOPLE")
 		case reason != "":
 			option.Reason = &reason
-		case total == 0:
-			option.Reason = new("NO_PEOPLE")
-		case total < minMatchPeople:
-			option.Reason = new("TOO_FEW_PEOPLE")
 		case missingName:
 			option.Reason = new("NO_NAMES")
 		default:
 			option.Level = sheetLevel(matched, total, size)
 			option.Matched, option.SheetPeople = &matched, &total
 		}
-		out[i] = option
+		out = append(out, option)
+	}
+	best := -1
+	for i, option := range out {
 		if option.Level != "STRONG" && option.Level != "PARTIAL" {
 			continue
 		}
@@ -357,13 +390,53 @@ func (r sheetRosters) options(people sheetPeople, reason string) []wire.LinkMatc
 		out[best].Suggested = true
 		// ALL is not another flow even when it happens to contain the same students.
 		for i := 1; i < len(out); i++ {
-			if best > 0 && i != best && maps.Equal(r.audiences[best].members, r.audiences[i].members) {
+			if best > 0 && i != best && maps.Equal(r.flows[best-1].members, r.flows[i-1].members) {
 				out[best].Tie = true
 				break
 			}
 		}
 	}
 	return out
+}
+
+// everyone is the ALL option: the share of the sample found in the sheet. The size of the sample is not the size of
+// the subject, so without an estimate it is not given. The share of the sheet in the sample means nothing and has
+// no part in the level.
+func (r sheetRosters) everyone(people sheetPeople, total int, reason string) wire.LinkMatchOption {
+	option := wire.LinkMatchOption{Level: "UNKNOWN"}
+	if reason != "" {
+		option.Reason = &reason
+		return option
+	}
+	byName := len(people.numbers) == 0
+	ids, _ := people.in(r.students)
+	size, outside, matched := 0, 0, 0
+	for id, name := range r.students.known {
+		if byName && name == "" {
+			continue
+		}
+		size++
+		if !r.own.has(id) {
+			outside++
+		}
+		if ids[id] {
+			matched++
+		}
+	}
+	if outside < minMatchPeople {
+		option.Reason = new("NO_AUDIENCE")
+		return option
+	}
+	option.AudienceSize, option.Matched, option.SheetPeople = &size, &matched, &total
+	switch {
+	case 2*matched >= size:
+		option.Level = "STRONG"
+	case 5*matched >= size:
+		option.Level = "PARTIAL"
+	default:
+		option.Level = "NONE"
+	}
+	return option
 }
 
 func sheetLevel(matched, sheet, audience int) string {
@@ -392,7 +465,7 @@ func (r sheetRosters) better(options []wire.LinkMatchOption, i, j int) bool {
 	return cmp.Or(
 		cmp.Compare(*b.Matched, *a.Matched),
 		cmp.Compare(*a.AudienceSize, *b.AudienceSize),
-		cmp.Compare(r.audiences[i].depth, r.audiences[j].depth),
+		cmp.Compare(r.flows[i-1].depth, r.flows[j-1].depth),
 		cmp.Compare(*a.FlowID, *b.FlowID),
 	) < 0
 }

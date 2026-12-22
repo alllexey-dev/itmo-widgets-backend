@@ -268,7 +268,7 @@ func (s *service) decideIn(ctx context.Context, moderatorID, caseID uuid.UUID,
 		return caseRow{}, err
 	}
 	if c.Status != wire.ModerationCaseStatusOpen &&
-		!(c.Status == wire.ModerationCaseStatusResolved && request.Action == wire.ModerationActionRestore) {
+		!(c.Status == wire.ModerationCaseStatusResolved && followsResolution(request.Action)) {
 		return caseRow{}, apierr.BusinessRulef("Moderation case is already closed")
 	}
 	if err := s.requireUser(ctx, moderatorID); err != nil {

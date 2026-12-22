@@ -122,7 +122,12 @@ rotation sets a new key with a new key id.
 
 ## AI summaries and `gemini-proxy`
 
-The [AI summaries](ai-summaries.md) reach Gemini only through the
+`compose.yaml` forwards `AI_SUMMARY_PROVIDER` (default `gemini`),
+`AI_SUMMARY_MODEL` and `AI_SUMMARY_SOCKET` (default `SHEET_ANALYZER_SOCKET`) to
+the [AI summaries](ai-summaries.md#providers). `host` needs the socket directory
+and the group of the [sheet rules](sheet-rules.md#deployment) and nothing below.
+
+With `gemini` the summaries reach Gemini only through the
 `gemini-proxy` sidecar of the same Compose project (image
 `ghcr.io/xtls/xray-core:26.2.6`, container `GEMINI_PROXY_CONTAINER_NAME`, for
 example `itmowidgets-dev-gemini-proxy`). Compose requires

@@ -1,10 +1,13 @@
 package links
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 
 	"github.com/google/uuid"
 
@@ -209,8 +212,70 @@ func (t target) Describe(ctx context.Context, targetID, viewerID uuid.UUID) (wir
 	if err != nil {
 		return nil, err
 	}
+	published, err := t.publishedBeside(ctx, viewer, l, r)
+	if err != nil {
+		return nil, err
+	}
 	return wire.SubjectLinkTarget{Revision: rev, Link: moderated, Author: author, Reports: reports,
-		SubmitterHistory: history}, nil
+		SubmitterHistory: history, Published: published}, nil
+}
+
+// publishedBeside are the other published links of the subject and period, whatever their audience: links to the
+// reviewed address first, then by category, score and age.
+func (t target) publishedBeside(ctx context.Context, viewer ports.User, l link, reviewed revision) ([]wire.PublishedSubjectLink, error) {
+	s := t.s
+	candidates, err := s.st.findVisibleCandidates(ctx, l.SubjectID, l.PeriodKey)
+	if err != nil {
+		return nil, err
+	}
+	candidates = slices.DeleteFunc(candidates, func(other link) bool { return other.ID == l.ID })
+	byID := make(map[uuid.UUID]link, len(candidates))
+	ids := make([]uuid.UUID, len(candidates))
+	for i, other := range candidates {
+		ids[i], byID[other.ID] = other.ID, other
+	}
+	revisions, err := s.st.latestApprovedIn(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	same := func(r revision) int {
+		if r.NormalizedURL == reviewed.NormalizedURL {
+			return 0
+		}
+		return 1
+	}
+	categories := wire.LinkCategory("").EnumValues()
+	slices.SortFunc(revisions, func(a, b revision) int {
+		x, y := byID[a.LinkID], byID[b.LinkID]
+		return cmp.Or(cmp.Compare(same(a), same(b)),
+			cmp.Compare(slices.Index(categories, string(a.Category)), slices.Index(categories, string(b.Category))),
+			cmp.Compare(y.Score, x.Score), x.CreatedAt.Compare(y.CreatedAt), bytes.Compare(x.ID[:], y.ID[:]))
+	})
+	revisions = revisions[:min(len(revisions), publishedLimit)]
+	shown := make([]shownLink, len(revisions))
+	for i, r := range revisions {
+		shown[i] = shownLink{byID[r.LinkID], r}
+	}
+	links, err := s.published(ctx, viewer, shown)
+	if err != nil {
+		return nil, err
+	}
+	shownIDs := make([]uuid.UUID, len(revisions))
+	for i, r := range revisions {
+		shownIDs[i] = r.ID
+	}
+	cases, err := s.cases.DecidableCases(ctx, targetType, shownIDs)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]wire.PublishedSubjectLink, len(links))
+	for i, published := range links {
+		out[i] = wire.PublishedSubjectLink{Link: published, SameURL: same(revisions[i]) == 0}
+		if id, ok := cases[revisions[i].ID]; ok {
+			out[i].CaseID = &id
+		}
+	}
+	return out, nil
 }
 
 func (t target) Summaries(ctx context.Context, targetIDs []uuid.UUID) (map[uuid.UUID]ports.CaseTargetSummary, error) {

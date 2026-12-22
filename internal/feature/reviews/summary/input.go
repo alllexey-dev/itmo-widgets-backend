@@ -58,7 +58,6 @@ type Inputs struct {
 	copies     ports.ExternalReviews
 	candidates ports.SummaryCandidates
 	coaches    ports.SportCoaches
-	model      string
 	maxReviews int
 	maxChars   int
 }
@@ -203,10 +202,14 @@ func (s *Inputs) input(isu int, candidates []candidate, coach bool) (Input, bool
 	if len(taken) < MinInput {
 		return Input{}, false
 	}
-	return Input{TeacherISU: isu, Reviews: taken, Hash: s.hash(taken, coach), Coach: coach}, true
+	return Input{TeacherISU: isu, Reviews: taken, Hash: hashOf(taken, coach), Coach: coach}, true
 }
 
-func (s *Inputs) hash(taken []InputReview, coach bool) string {
+// hashSalt keeps the hashes of the summaries built while the hash still named the model. Neither the provider nor the
+// model is part of it: a ready summary stays when they change. PromptVersion rebuilds every summary.
+const hashSalt = "gemini-3.5-flash-lite"
+
+func hashOf(taken []InputReview, coach bool) string {
 	lines := make([]string, len(taken))
 	for i, r := range taken {
 		lines[i] = strings.Join([]string{string(r.Kind), r.ID.String(), deref(r.Subject), deref(r.Date), sha(r.Text)}, fieldSeparator)
@@ -216,7 +219,7 @@ func (s *Inputs) hash(taken []InputReview, coach bool) string {
 	if coach {
 		variant = "coach\n"
 	}
-	return sha(strconv.Itoa(PromptVersion) + "\n" + s.model + "\n" + variant + strings.Join(lines, "\n"))
+	return sha(strconv.Itoa(PromptVersion) + "\n" + hashSalt + "\n" + variant + strings.Join(lines, "\n"))
 }
 
 func sha(text string) string {

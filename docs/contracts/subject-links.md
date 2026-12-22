@@ -197,7 +197,8 @@ every route is 401 `unauthorized` anonymously.
 | `PinSubjectLinkRequest` | `periodKey`, `linkId?` |
 | `ResourceVoteRequest` | `value` |
 | `SubjectLinkRevision` | `id`, `linkId`, `number`, `category`, `url`, `title?`, `visibility`, `flowId?`, `status`, `submittedAt`, `decidedAt?`, `note?`, `flowOptions?`, `match?` |
-| `SubjectLinkTarget` | `targetType: "SUBJECT_RESOURCE"`, `revision`, `link`, `author`, `reports`, `submitterHistory` |
+| `SubjectLinkTarget` | `targetType: "SUBJECT_RESOURCE"`, `revision`, `link`, `author`, `reports`, `submitterHistory`, `published` (`PublishedSubjectLink[]`) |
+| `PublishedSubjectLink` | `link: SubjectLink`, `sameUrl`, `caseId?` |
 
 For the owner `SubjectLink` carries the current content and `updatedAt` of the
 link row; for others the approved revision's content and decision time. Null
@@ -250,7 +251,8 @@ snapshot needs no visibility of its own: `ck_subject_link_revisions_flow` and
 audiences a decision can move between, the flow decides the visibility.
 
 Terminal decisions resolve the case; `RESTRICT_USER` and `HIDE_ALL_BY_USER`
-keep it open, and `RESTORE` may append to a resolved case. At most one case is
+keep it open, and `HIDE` and `RESTORE` may append to a resolved case: that is
+how a moderator takes down an approved link nobody reported. At most one case is
 open per revision. A `REPORTS` case opens once `reportThreshold` distinct active
 reporters report the shown revision; a `VOTES` case once the link's score falls
 to `voteThreshold`. Switching premoderation off approves every open
@@ -262,7 +264,13 @@ admin decides a case about their own content ([admin](admin.md)).
 reviewed revision before the first approval) with the owner-side status;
 `revision` is the reviewed content. `submitterHistory` counts the author's
 approved and rejected revisions, their dismissed reports and active
-restrictions. Reporter identities never leave Backend. Deleted links leave
+restrictions. Reporter identities never leave Backend. `published` lists at most 50 other
+links of the subject and period that are published now (`FLOW` and `ALL`, not
+hidden), so a moderator can spot a repeat: links with the normalized URL of the
+reviewed revision first (`sameUrl`), then by category, score and age. The
+reviewed link itself is never in it. `caseId` is the case a moderator hides
+that link through: the open case of its shown revision, else the latest
+resolved one; null when there is neither. Deleted links leave
 their cases and decisions with `target = null`.
 
 A moderator's `APPROVE`, `REJECT`, `HIDE`, `RESTORE` or `DISMISS` can be
@@ -313,7 +321,7 @@ web's `user` scope works; a connection with `links:read` cannot post.
 A missing subject in the caller's schedule is 403, more than 32 flows or
 a malformed URL or period is 400. A private save never performs a match.
 
-The response data starts with ALL (`flowId: null`), then one row per flow
+The response data starts with ALL (`flowId: null`, [everyone](#everyone)), then one row per flow
 in the order of `audiences`. The identifiers come from the caller's own
 schedule for the requested subject and period. An upload cannot grant
 access: [ISU](../ops/isu-verification.md#flow-link-readers) must list the
@@ -322,7 +330,7 @@ caller on a fresh roster of each flow. Unverified flows return no counts.
 | Field | Meaning |
 |---|---|
 | `flowId` | Flow number or null for ALL |
-| `audienceSize` | Roster size; ALL is an estimate, the union by ISU of the known flows |
+| `audienceSize` | Roster size; for ALL the size of the [sample](#everyone), not of the subject |
 | `sheetPeople`, `matched` | Distinct students found in the workbook and how many belong to this option |
 | `level` | `STRONG`, `PARTIAL`, `NONE` or `UNKNOWN` |
 | `reason` | Null for a verdict; a short code for `UNKNOWN` |
@@ -330,27 +338,27 @@ caller on a fresh roster of each flow. Unverified flows return no counts.
 
 A missing count is null, not zero. With fewer than five members or five
 identified people there are no match counts; a small roster also has no
-size. A missing or small roster suppresses ALL, so one cannot recover
-its size by subtraction. Exact counts on larger sets are not anonymous
+size. Exact counts on larger sets are not anonymous
 under repeated comparisons. Previews and matching saves share a limit of
-12 checks per user per hour per process (preview returns 429 when spent);
-four checks at most may run together per process. Matching is not a
+60 checks per user per hour per process (preview returns 429 when spent);
+eight checks at most may run together per process. Matching is not a
 general membership lookup.
 
-With the service connected, a client can compare an address entered by
-the author even while "Only me" is selected. Do not send an automatically
-prefilled clipboard address or reopen an existing private link for comparison
-without a user action. A change of audience does not need another comparison.
+With the service connected, a client compares the sheet as soon as its editor
+shows an address, whatever audience is selected: an entered address, a link
+opened for editing (a private one too) and an address the editor itself took
+from the clipboard. A change of audience does not need another comparison.
 The response is transient. Do not change visibility on a suggestion, block
 save on the result or reuse it for moderation.
 
 The downloader reads only a public Google sheet. It constructs the
 `htmlview` and per-tab CSV export URLs from the parsed sheet id and
-numeric tab ids, without cookies or credentials. Up to five distinct CSV
-tabs download concurrently after the tab list. A single five-second
-deadline covers the whole workbook. Limits: 16 tabs, 4 MiB accepted in
-total, 250,000 cells and 4,096 columns per row. Each in-flight response
-has its own 4 MiB read cap before it counts against the workbook. Only
+numeric tab ids, without cookies or credentials. Up to ten distinct CSV
+tabs download concurrently after the tab list. A single 15-second
+deadline covers the whole workbook, so with the ISU wait a preview may take
+20 seconds: a client waits longer than that. Limits: 100 tabs, 32 MiB accepted in
+total, 2,000,000 cells and 4,096 columns per row. Each in-flight response
+has its own 8 MiB read cap before it counts against the workbook. Only
 HTTPS redirects to the same Google Docs path or to a Google Sheets
 export shard are followed (at most five hops per request). A failed
 download or parse cancels outstanding requests and discards all partial
@@ -370,11 +378,29 @@ patronymic. Compare lower-case names with whitespace collapsed and
 to disambiguate. Never assign an ambiguous name to a student. Count
 each ISU once and unresolved names once per normalised spelling.
 
-At least 80% of the sheet in the flow **and** at least 50% of the flow
+For a flow, at least 80% of the sheet in the flow **and** at least 50% of the flow
 in the sheet is `STRONG`, only one is `PARTIAL`, neither is `NONE`.
 Only positive matches are suggested. At equal level prefer a flow over
 ALL, then more matches, then a smaller audience, then smaller depth and
 lower flow id. A tie between identical flows marks the winning row.
+
+### Everyone
+
+ISU lists only the author's own flows, one or two of the dozens a subject may
+have, so they say nothing about everyone. ALL is measured on a sample
+instead: the people whose uploaded schedule has the subject in the period,
+in any flow (`FlowMembership.StudentsOf`). `audienceSize` is the size of the
+sample and `matched` how many of it the sheet lists, by the same numbers or
+names; with names, people without one are left out. The rosters of the
+author's flows take no part, so the author's groups do not outweigh the rest.
+
+There is an estimate only when ISU confirmed the author in a flow of at least
+five people and at least five people of the sample are outside the author's
+confirmed flows. Otherwise the reason is `NO_AUDIENCE` and there is no size.
+At least 50% of the sample in the sheet is `STRONG`, at least 20% `PARTIAL`,
+less is `NONE`; the share of the sheet in the sample means nothing. Anyone
+can upload any schedule, so the estimate is a hint: an ALL link always waits
+for a moderator.
 
 For each new shared revision of a `SCORES` link (including a Drive file) or
 an explicit Google Sheets link in any category, `PUT /api/links/{id}` queues

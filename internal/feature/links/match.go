@@ -14,8 +14,8 @@ import (
 )
 
 const (
-	matchesPerHour       = 12
-	maxConcurrentMatches = 4
+	matchesPerHour       = 60
+	maxConcurrentMatches = 8
 )
 
 // A nil roster is unknown, including a flow for which ISU cannot verify the author.
@@ -135,7 +135,11 @@ func (s *service) matchAudiences(ctx context.Context, t matchTask) ([]wire.LinkM
 			return nil, err
 		}
 	}
-	return s.fetchMatch(ctx, sheetID, flows), ctx.Err()
+	students, err := s.flows.StudentsOf(ctx, t.SubjectID, t.PeriodKey)
+	if err != nil {
+		return nil, err
+	}
+	return s.fetchMatch(ctx, sheetID, flows, students), ctx.Err()
 }
 
 // An ISU membership check remains mandatory. Only a positive match for the actual chosen

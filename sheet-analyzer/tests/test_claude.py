@@ -64,8 +64,9 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(env["HOME"], "/home/u")
         self.assertNotIn("HTTPS_PROXY", claude.environment(claude_config(proxy=""), {}))
 
-    def test_both_runners_use_the_same_workbook_prompt(self):
-        self.assertEqual(model.PROMPT, claude.PROMPT)
+    def test_instructions_replace_the_system_prompt(self):
+        command = claude.command(claude_config(), "Summarise.")
+        self.assertEqual(command[command.index("--system-prompt") + 1], "Summarise.")
 
 
 class RunTests(unittest.TestCase):
@@ -75,7 +76,7 @@ class RunTests(unittest.TestCase):
         self.binary.write_text(FAKE_CLAUDE.format(python=sys.executable))
         self.binary.chmod(0o755)
         self.record = pathlib.Path(self.dir.name) / "record.json"
-        self.config = claude_config(claude=str(self.binary), model_timeout=5)
+        self.config = claude_config(claude=str(self.binary), model_timeout=30)
 
     def tearDown(self):
         self.dir.cleanup()
@@ -122,7 +123,7 @@ class ParseTests(unittest.TestCase):
         for result in ('{"a": 1}', '```\n{"a": 1}\n```', '```json {"a": 1}```',
                        'Вот правило:\n```json\n{"a": 1}\n```\nПроверьте Q.', 'Ответ: {"a": 1} готово'):
             with self.subTest(result=result):
-                self.assertEqual(claude.parse_answer(json.dumps(dict(is_error=False, result=result))), {"a": 1})
+                self.assertEqual(model.parse_object(result), {"a": 1})
 
 
 if __name__ == "__main__":

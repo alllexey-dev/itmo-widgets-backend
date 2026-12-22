@@ -13,7 +13,7 @@ import sys
 from .config import DEFAULT_SOCKET, Config
 from .service import Service, failure
 
-MAX_REQUEST_BYTES = 4096
+MAX_REQUEST_BYTES = 1024 * 1024  # a completion carries its whole input; the service has its own tighter limit
 
 
 class RequestTooLarge(Exception):
@@ -21,15 +21,15 @@ class RequestTooLarge(Exception):
 
 
 def read_line(sock, limit=MAX_REQUEST_BYTES):
-    data = b""
-    while b"\n" not in data:
-        chunk = sock.recv(1024)
-        if not chunk:
-            break
+    data = bytearray()
+    while True:
+        chunk = sock.recv(65536)
         data += chunk
+        if not chunk or b"\n" in chunk:
+            break
         if len(data) > limit:
             raise RequestTooLarge()
-    line = data.split(b"\n", 1)[0]
+    line = bytes(data).split(b"\n", 1)[0]
     if len(line) > limit:
         raise RequestTooLarge()
     return line

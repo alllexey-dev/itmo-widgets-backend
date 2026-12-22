@@ -273,6 +273,11 @@ type ModerationCases interface {
 	// Withdraw withdraws the open case of the target, if any; by is the HIDE_ALL_BY_USER decision whose sweep
 	// withdraws it, nil otherwise. Joins the caller's tx (takes Lock).
 	Withdraw(ctx context.Context, targetType wire.ModerationTargetType, targetID uuid.UUID, by *ModerationDecision) error
+
+	// DecidableCases is, for each of targetIDs that has one, the case a moderator can still decide: the open one,
+	// else the latest resolved one, which takes HIDE and RESTORE. Withdrawn cases take nothing and do not count.
+	DecidableCases(ctx context.Context, targetType wire.ModerationTargetType,
+		targetIDs []uuid.UUID) (map[uuid.UUID]uuid.UUID, error)
 }
 
 // Reports are the user reports on targets.

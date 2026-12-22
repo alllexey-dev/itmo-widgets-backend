@@ -157,6 +157,24 @@ func (s *store) updateCase(ctx context.Context, c caseRow) error {
 	return err
 }
 
+// decidableCases is, for each of targetIDs that has one, its open case, else its latest resolved one.
+func (s *store) decidableCases(ctx context.Context, targetType wire.ModerationTargetType,
+	targetIDs []uuid.UUID) (map[uuid.UUID]uuid.UUID, error) {
+	rows, err := s.db.Q(ctx).Query(ctx, `SELECT DISTINCT ON (target_id) target_id, id FROM moderation_cases
+		WHERE target_type = $1 AND target_id = ANY($2) AND status IN ('OPEN', 'RESOLVED')
+		ORDER BY target_id, (status = 'OPEN') DESC, resolved_at DESC, id`, targetType, targetIDs)
+	if err != nil {
+		return nil, err
+	}
+	out := map[uuid.UUID]uuid.UUID{}
+	var targetID, caseID uuid.UUID
+	_, err = pgx.ForEachRow(rows, []any{&targetID, &caseID}, func() error {
+		out[targetID] = caseID
+		return nil
+	})
+	return out, err
+}
+
 // withdrawals is, for each of caseIDs a HIDE_ALL_BY_USER sweep withdrew, the case of that decision.
 func (s *store) withdrawals(ctx context.Context, caseIDs []uuid.UUID) (map[uuid.UUID]uuid.UUID, error) {
 	rows, err := s.db.Q(ctx).Query(ctx, `SELECT c.id, d.case_id FROM moderation_cases c

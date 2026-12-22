@@ -1,13 +1,50 @@
 # AI summaries
 
 Backend builds a short AI summary of the reviews of every teacher with at least
-three suitable reviews through the Google Gemini API on the free tier. Users see
-it first in the teacher's reviews and as a coloured tone dot next to the
+three suitable reviews. Users see it first in the teacher's reviews and as a coloured tone dot next to the
 teacher's name ([teacher reviews](../contracts/teacher-reviews.md#ai-summary));
 admins control it in the web admin ([admin API](../contracts/admin.md#ai-summaries)).
-Gemini blocks Russia, where the server is, so only the Gemini client talks
-through the `gemini-proxy` sidecar; every other outbound request of Backend goes
-out directly.
+The model that writes it is behind a [provider](#providers): Codex on the host
+in production and development, the Google Gemini API as the alternative.
+
+## Providers
+
+`AI_SUMMARY_PROVIDER` picks who answers. The prompt, the answer check, the
+queue, the budget and the storage are the same for all of them.
+
+| Provider | Answers | Needs |
+|---|---|---|
+| `host` | the host's [`sheet-analyzer`](../../sheet-analyzer/README.md) through its operation `complete`: Codex, `gpt-6.1-terra` with low effort today | the socket directory mounted into `backend` ([sheet rules](sheet-rules.md#deployment)); the login stays on the host |
+| `gemini` (default) | the Google Gemini API, free tier | the [`gemini-proxy`](#network-and-gemini-proxy) sidecar, a model id and the [key](#key) |
+
+Gemini refuses requests by the country of the egress (`LOCATION 400`), which
+stopped every run in December 2026; that is why the host answers now.
+
+To change something:
+
+- **the model, the effort or the CLI behind `host`**: `SHEET_ANALYZER_MODEL`,
+  `SHEET_ANALYZER_EFFORT`, `SHEET_ANALYZER_PROVIDER` of the host service and
+  its restart. Backend needs no release and no restart; sheet rules change with
+  it. `AI_SUMMARY_MODEL` is the name the admin sees and is changed by hand;
+- **the provider**: `AI_SUMMARY_PROVIDER` and `AI_SUMMARY_MODEL` in `.env`, then
+  recreate `backend`. Back to Gemini: `gemini` and its model id;
+- **a new provider of Backend**: a type with `Generate`
+  (`internal/feature/reviews/summary/provider.go`, `Summarizer`) and its entry
+  in `providers` with the credential it pays with, the check of its settings and
+  the constructor;
+- **a new CLI on the host**: [a module with `ask`](../../sheet-analyzer/README.md#adding-a-provider).
+
+Ready summaries stay as they are after any of these: the input hash does not
+name the provider or the model. The privacy policy of the site names the company
+that gets the reviews, so a provider of another company goes into the policy
+first.
+
+`host` sends the system instruction with the schema of the answer and the
+reviews as one request, `{"version": 1, "op": "complete", "system": "...",
+"input": "..."}`, and waits up to 420 s: the host answers one completion at a
+time, and both environments start at 05:30. It has no way to enforce the schema,
+so the answer check alone decides. The model stored with a summary is the one the
+host names in its answer.
 
 ## Input
 
@@ -31,11 +68,12 @@ string. They are taken in this order while there are at most
 code points together (`MaxInputChars`). A teacher is eligible with at least 3 taken
 reviews (`MinInput`); the summary's `reviewCount` is the number taken.
 
-The input hash is SHA-256 (64 hex characters) of `PromptVersion`, the model,
-and per taken review its kind, id, subject, date and the SHA-256 of its text
-(fields joined by `U+001F`, reviews by line breaks), after the line `coach`
-for a coach. A new prompt version or model changes every hash, and all
-summaries are rebuilt gradually within the budget; a teacher becoming or
+The input hash is SHA-256 (64 hex characters) of `PromptVersion`, a constant
+(`hashSalt`, once the model id), and per taken review its kind, id, subject,
+date and the SHA-256 of its text (fields joined by `U+001F`, reviews by line
+breaks), after the line `coach` for a coach. A new prompt version changes every
+hash, and all summaries are rebuilt gradually within the budget; another model
+or provider rebuilds nothing; a teacher becoming or
 ceasing to be a coach rebuilds only that summary.
 
 A teacher with a lesson in the sport catalog (`sport_lessons.teacher_isu`) is a
@@ -64,7 +102,7 @@ The prompt (`internal/feature/reviews/summary/prompt.go`, `PromptVersion = 1`) s
   `[i] Предмет: … · Дата: …` (empty parts omitted) and its text on the next line.
   The label is 16 random hex characters from `crypto/rand` per request and is
   not part of the hash. The teacher's name and ISU never go in;
-- `generationConfig`: `responseMimeType = application/json`, the response
+- to Gemini also `generationConfig`: `responseMimeType = application/json`, the response
   schema `internal/feature/reviews/summary/ai/teacher-summary-schema.json`, `temperature`
   0.2, `maxOutputTokens` and, only when configured, `thinkingConfig.thinkingBudget`.
 
@@ -153,7 +191,8 @@ teacher's regeneration requested during a run is picked up by that run first.
    hash changed; teachers no longer eligible lose the input, the content and
    `requested_at` at once, hiding stays. The plan runs even without a key, so
    the admin counters are right.
-2. **Key.** No `GEMINI_API_KEY` value: the run ends `NO_KEY` without requests.
+2. **Key.** A provider with a key (`gemini`) and no value of it: the run ends
+   `NO_KEY` without requests.
 3. **Queue.** The next teacher has input, is not hidden, is requested or has no
    matching content, has `attempts < MaxAttempts` (3) and was not tried in this
    run (`last_attempt_at` empty, before the run start or before
@@ -163,23 +202,26 @@ teacher's regeneration requested during a run is picked up by that run first.
    is updated without a request. Otherwise one request of the day budget is
    taken with a conditional update of the state row (no budget: the run ends
    `BUDGET_EXHAUSTED`), the run waits `AI_SUMMARY_REQUEST_DELAY` before every request but
-   the first, marks the attempt and calls Gemini outside any transaction.
+   the first, marks the attempt and calls the provider outside any transaction.
 5. **Result.** A valid answer stores the content with `content_hash`,
    `content_count`, `attempts = 0`, `requested_at` and `last_error` cleared (only
-   while the teacher is still eligible) and marks the key `OK` once per run. A
+   while the teacher is still eligible) and marks the provider's key `OK` once per run. A
    rejected answer adds an attempt, stores the rejection code in `last_error`,
    clears `requested_at` and keeps the previous content; the run goes on.
-6. **Stop.** A Gemini failure stops the run without counting an attempt for the
-   teacher: 429 is `RATE_LIMITED`; 401, 403, `API_KEY_INVALID` or
+6. **Stop.** A provider failure stops the run without counting an attempt for the
+   teacher. Gemini: 429 is `RATE_LIMITED`; 401, 403, `API_KEY_INVALID` or
    `API_KEY_EXPIRED` is `AUTH_FAILED` and marks the key `FAILED` with
    `last_error` such as `AUTH 400 API_KEY_INVALID`; `FAILED_PRECONDITION` (the
    region) is `FAILED` with `LOCATION 400`; network, proxy and other HTTP errors
-   are `FAILED` with `NETWORK`, `HTTP <status>` or `MAPPING`. An error outside
-   Gemini is `FAILED` with `PERSISTENCE` or `INTERNAL`. An empty queue is
+   are `FAILED` with `NETWORK`, `HTTP <status>` or `MAPPING`. Host: the usage
+   limit of the CLI is `RATE_LIMITED cli_limit`; a lost login is `AUTH_FAILED`
+   with `AUTH cli_auth`; the rest is `FAILED` with `HOST` and `unavailable`,
+   `timeout`, `protocol` or the status and code of the host, such as
+   `HOST model_failed cli_error`. An error outside the provider is `FAILED` with `PERSISTENCE` or `INTERNAL`. An empty queue is
    `COMPLETED`.
 
 The budget day is the date in the budget zone (America/Los_Angeles), because
-Google resets the free-tier quota at Pacific midnight. The nightly run and the
+Google resets the free-tier quota at Pacific midnight; `host` keeps the same day. The nightly run and the
 admin buttons share the budget.
 
 ## Configuration
@@ -190,7 +232,9 @@ variable is a fixed value there.
 | Environment | Default | Development |
 |---|---|---|
 | `AI_SUMMARY_ENABLED` | `false` | `true` |
-| `AI_SUMMARY_PROVIDER` | `gemini` (the only provider) | `gemini` |
+| `AI_SUMMARY_PROVIDER` | `gemini` | `host` |
+| `AI_SUMMARY_MODEL` | empty; with `gemini`, `GEMINI_MODEL` | `gpt-6.1-terra` |
+| `AI_SUMMARY_SOCKET` | `SHEET_ANALYZER_SOCKET` | not set |
 | `GEMINI_MODEL` | empty | `gemini-3.5-flash-lite` |
 | `AI_SUMMARY_DAILY_BUDGET` | `0` | `400` |
 | `AI_SUMMARY_REQUEST_DELAY` | `10s` | `6s` |
@@ -200,15 +244,17 @@ variable is a fixed value there.
 | `GEMINI_API_KEY` | empty | a seed only, see [Key](#key) |
 | - (base URL) | `https://generativelanguage.googleapis.com` | |
 | - (budget zone) | `America/Los_Angeles` | |
-| - (connect and request timeouts) | `10s`, `90s` | |
+| - (connect and request timeouts of Gemini) | `10s`, `90s` | |
+| - (timeout of the host) | `420s` | |
 | - (max input reviews, max input chars, max attempts, temperature) | 60, 60 000, 3, 0.2 | |
 
-With `AI_SUMMARY_ENABLED=true` but no model id, proxy host, proxy port or
-positive daily budget, Backend starts, logs `AI summaries unavailable on this
+With `AI_SUMMARY_ENABLED=true` but an unknown provider, no positive daily budget
+or a missing setting of the provider (`gemini`: model id, proxy host or port;
+`host`: an absolute socket path), Backend starts, logs `AI summaries unavailable on this
 node: <reason>` at WARN and the module behaves as switched off. Configuration
 errors name the variable, never its value.
 
-The development values come from the probe of 2026-09-29. Free-tier limits of
+The budget, the pause and the Gemini values come from the probe of 2026-09-29. Free-tier limits of
 AI Studio for the project: `gemini-3.5-flash-lite` 15 RPM, 250K TPM, 500 RPD;
 `gemini-3.8-flash` 5 RPM, 250K TPM, 20 RPD. Flash-Lite answered every probe
 correctly and in Russian, so it is the model. The budget is 80 % of RPD
@@ -262,7 +308,7 @@ region).
 
 ## Key
 
-The key is the `GEMINI_API_KEY` row of `service_credentials` (kind `API_KEY`,
+Only `gemini` has one. The key is the `GEMINI_API_KEY` row of `service_credentials` (kind `API_KEY`,
 replaceable, no expiry and no «expires soon» window,
 [service credentials](service-credentials.md)). The owner creates it in Google
 AI Studio. The `GEMINI_API_KEY` variable is a seed written only into the empty
@@ -273,14 +319,14 @@ an `AUTH` failure makes it `FAILED`.
 
 ## Logs
 
-Only short lines, never review texts, prompts, model answers, Gemini error
+Only short lines, never review texts, prompts, model answers, provider error
 bodies, the key or the proxy config. The messages and attributes of the JSON
 log lines:
 
 ```text
 AI summaries COMPLETED  trigger=SCHEDULE generated=3 failed=1 requests=4 budgetUsed=12 budget=400 durationMs=...
 AI summary rejected  teacher=123456 code="SCHEMA scales"
-Gemini RATE_LIMITED RATE_LIMITED 429
+AI summaries provider failed  provider=host outcome=RATE_LIMITED reason="RATE_LIMITED cli_limit"
 AI summaries skipped: already running
 ```
 
@@ -307,6 +353,8 @@ In `internal/feature/reviews/summary`: `input_test.go` covers the input rules
 on PostgreSQL; `prompt_test.go` the prompt, cleaning and labels;
 `validator_test.go` every rejection code and the tag evidence; `gemini_test.go`
 the request, proxy, header and error mapping against a local proxy;
+`host_test.go` the request and every answer of the host against a unix socket,
+and a run without a key;
 `store_test.go` the queries, independent column writes and the lease;
 `service_test.go` planning, the queue, budget, pauses, attempts and
 every outcome with a fake provider; `views_test.go` what users

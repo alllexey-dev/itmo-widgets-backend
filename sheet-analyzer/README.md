@@ -5,7 +5,8 @@ student's own row is the current total, or which bounded sum of own-row cells co
 asks it over a local unix socket; the app later applies the rule to the CSV it already downloads.
 
 Python 3 (3.11+), stdlib plus `openpyxl`. It runs on the host because it calls Codex CLI (`~/.local/bin/codex`)
-with a dedicated login.
+with a dedicated login. The same model also answers plain prompts for Backend (`complete`): the
+[AI summaries](../docs/ops/ai-summaries.md#providers) of teacher reviews.
 
 ## What one `analyze` does
 
@@ -37,18 +38,26 @@ with a dedicated login.
 Raw workbooks stay in memory; the CLI's temp cwd is removed after each call. Logs carry only operations,
 statuses, codes, sizes and durations, never cell values, names, ISU, sheet ids, prompts or model output.
 
+## What one `complete` does
+
+Sends `system` and `input` to the same CLI, with the same isolation, and returns the final message as `text`,
+without a code fence around it, and the `model`. It checks nothing in the answer: Backend does. One completion runs at
+a time; the next one waits up to 200 s and then gets `busy`. The timeout is 180 s, the input at most 512 000 bytes.
+
 ## Protocol
 
-One JSON object per connection, UTF-8, `\n`-terminated each way. Request at most 4 KiB.
+One JSON object per connection, UTF-8, `\n`-terminated each way. Request at most 1 MiB.
 
 ```json
 {"version": 1, "op": "fingerprint", "sheet_id": "<google sheet id>"}
 {"version": 1, "op": "analyze", "sheet_id": "<google sheet id>"}
+{"version": 1, "op": "complete", "system": "<instructions>", "input": "<data>"}
 ```
 
 ```json
 {"version": 1, "status": "ok", "fingerprint": "<sha256 hex>"}
 {"version": 1, "status": "ok", "fingerprint": "<sha256 hex>", "rule": {"schema_version": 1, "decision": "...", "summary": "...", "tabs": [], "routes": []}}
+{"version": 1, "status": "ok", "model": "gpt-6.1-terra", "text": "<answer>"}
 {"version": 1, "status": "closed", "code": "http_403"}
 ```
 
@@ -60,8 +69,8 @@ One JSON object per connection, UTF-8, `\n`-terminated each way. Request at most
 | `not_found` | `http_404`, `http_410` |
 | `too_large` | `content_length`, `body_limit`, `http_413`, `unpacked_too_large`, `input_too_large` |
 | `network` | `timeout`, `unreachable`, `io_error`, `offsite_redirect`, `http_<code>` |
-| `busy` | `busy`: the same operation is already running (one `analyze` and one `fingerprint` at a time) |
-| `model_failed` | `cli_missing`, `timeout`, `cli_error`, `bad_json`, `bad_envelope` (Claude) |
+| `busy` | `busy`: the same operation is already running (one `analyze`, one `fingerprint` and one `complete` at a time; only `complete` waits) |
+| `model_failed` | `cli_missing`, `timeout`, `cli_limit` (usage limit), `cli_auth` (lost login), `cli_context` (input over the context window), `cli_error` (anything else), `bad_json`, `bad_envelope` (Claude) |
 | `rejected` | answer: `schema`, `wrong_workbook_key`; request: `bad_request`, `request_too_large`, `bad_version`, `bad_op`, `bad_sheet_id`; workbook: `bad_xlsx`, `bad_formula`, `pack_mismatch`, `redaction_failed`; `internal` |
 | `insufficient` | `no_valid_route` |
 
@@ -89,6 +98,13 @@ uses `SHEET_ANALYZER_CLAUDE` (default `~/.local/bin/claude`), its own login, the
 automatic retry with another provider. If you have set `SHEET_ANALYZER_MODEL` or `SHEET_ANALYZER_PROXY`
 explicitly, reset them when changing providers.
 
+### Adding a provider
+
+Write a module of `sheet_analyzer/` with `ask(config, text, system, timeout) -> str` that returns the final message
+(`codex.py` is the example; `runner.execute` runs a CLI and `runner.reason` names its failure), then name it in
+`model.RUNNERS` and `config.PROVIDERS`, with its own defaults in `Config.from_env`. Both `analyze` and `complete` use
+it from then on.
+
 ## Development
 
 ```bash
@@ -100,7 +116,7 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 Tests are offline: synthetic workbooks with invented people, a fake HTTP layer and fake `codex` and `claude` binaries.
 
 Modules: `download` (Google), `workbook` (detection, pseudonyms, packing, fingerprint), `evidence` (formula
-interpreter and the calculation AST), `validate` (route checks and the sanitised rule), `model` (CLI call),
+interpreter and the calculation AST), `validate` (route checks and the sanitised rule), `model` (the provider and its answer), `codex` and `claude` (the CLIs), `runner` (one CLI run),
 `service` (operations, busy), `server` (socket, framing).
 
 ## Install on the server

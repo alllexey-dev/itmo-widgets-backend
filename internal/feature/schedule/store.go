@@ -13,6 +13,7 @@ import (
 
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/db"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/jsonx"
+	"github.com/alllexey-dev/itmo-widgets-backend/internal/ports"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/wire"
 )
 
@@ -220,6 +221,25 @@ type flowRow struct {
 	flowID    int64
 	groupName string
 	typeID    int
+}
+
+// studentsOf are the users with a flow of the subject in the period; idx_user_subject_flows_flow serves it.
+func (s store) studentsOf(ctx context.Context, subjectID int64, periodKey string) ([]ports.FlowMember, error) {
+	rows, err := s.db.Q(ctx).Query(ctx, `SELECT u.isu, COALESCE(u.name, '') FROM users u
+		WHERE u.isu > 0 AND u.id IN (SELECT user_id FROM schedule_flows WHERE subject_id = $1 AND period_key = $2)
+		ORDER BY u.isu`, subjectID, periodKey)
+	if err != nil {
+		return nil, fmt.Errorf("schedule: read students: %w", err)
+	}
+	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (ports.FlowMember, error) {
+		var m ports.FlowMember
+		err := row.Scan(&m.ISU, &m.Name)
+		return m, err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("schedule: read students: %w", err)
+	}
+	return out, nil
 }
 
 func (s store) isMember(ctx context.Context, userID uuid.UUID, subjectID int64, periodKey string, flowID int64) (bool, error) {

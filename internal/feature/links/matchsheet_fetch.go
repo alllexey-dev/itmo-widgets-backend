@@ -13,15 +13,17 @@ import (
 	"time"
 
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/outbound"
+	"github.com/alllexey-dev/itmo-widgets-backend/internal/ports"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/wire"
 )
 
 const (
-	sheetMatchTimeout = 5 * time.Second
-	sheetMaxBytes     = 4 << 20 // htmlview and all CSVs together
-	sheetMaxCells     = 250_000
-	sheetMaxTabs      = 16
-	sheetParallelTabs = 5
+	sheetMatchTimeout = 15 * time.Second
+	sheetMaxBytes     = 32 << 20 // htmlview and all CSVs together
+	sheetMaxPart      = 8 << 20  // one response: up to sheetParallelTabs of them are in memory
+	sheetMaxCells     = 2_000_000
+	sheetMaxTabs      = 100
+	sheetParallelTabs = 10
 	sheetMaxRedirects = 5
 )
 
@@ -31,22 +33,23 @@ var (
 	sheetTab   = regexp.MustCompile(`items\.push\(\{\s*name:\s*"(?:[^"\\]|\\.)*",\s*pageUrl:\s*"(?:[^"\\]|\\.)*",\s*gid:\s*"([0-9]{1,12})"`)
 	sheetShard = regexp.MustCompile(`^doc-[a-z0-9-]+-sheets\.googleusercontent\.com$`)
 	sheetHTTP  = outbound.New(outbound.Options{
-		ConnectTimeout: sheetMatchTimeout, Timeout: sheetMatchTimeout, MaxBody: sheetMaxBytes,
+		ConnectTimeout: sheetMatchTimeout, Timeout: sheetMatchTimeout, MaxBody: sheetMaxPart,
 		Redirects: outbound.RedirectNever,
 	})
 )
 
 // fetchSheetMatch is the only network boundary of a match. Its input is the parsed ID from
 // GoogleSheetID, not a URL; the transport has neither session cookies nor a proxy.
-func fetchSheetMatch(ctx context.Context, sheetID string, flows []matchFlow) []wire.LinkMatchOption {
-	return fetchSheetMatchWith(ctx, sheetHTTP, sheetID, flows)
+func fetchSheetMatch(ctx context.Context, sheetID string, flows []matchFlow, students []ports.FlowMember) []wire.LinkMatchOption {
+	return fetchSheetMatchWith(ctx, sheetHTTP, sheetID, flows, students)
 }
 
-func fetchSheetMatchWith(ctx context.Context, client *outbound.Client, sheetID string, flows []matchFlow) []wire.LinkMatchOption {
+func fetchSheetMatchWith(ctx context.Context, client *outbound.Client, sheetID string, flows []matchFlow,
+	students []ports.FlowMember) []wire.LinkMatchOption {
 	ctx, cancel := context.WithTimeout(ctx, sheetMatchTimeout)
 	defer cancel()
-	rosters := makeSheetRosters(flows)
-	if len(rosters.known) == 0 {
+	rosters := makeSheetRosters(flows, students)
+	if len(rosters.own.known) == 0 {
 		return rosters.options(sheetPeople{}, "NO_AUDIENCE")
 	}
 	if !sheetIDPattern.MatchString(sheetID) {

@@ -43,7 +43,7 @@ func TestMatchPUTReturnsAndCanBeRepeatedWhileTheWorkbookIsBlocked(t *testing.T) 
 	defer cancel()
 	started, release := make(chan struct{}), make(chan struct{})
 	reads := 0
-	w.m.s.fetchMatch = func(ctx context.Context, _ string, _ []matchFlow) []wire.LinkMatchOption {
+	w.m.s.fetchMatch = func(ctx context.Context, _ string, _ []matchFlow, _ []ports.FlowMember) []wire.LinkMatchOption {
 		reads++
 		if reads == 1 {
 			close(started)
@@ -110,7 +110,7 @@ func TestMatchIgnoresResultsOvertakenByAnEditOrModeration(t *testing.T) {
 			w.save(author, wire.LinkVisibilityFlow, saveOpts{id: old.ID, url: matchURL, flowID: ptr(int64(7001))})
 			rev := w.pending(old.ID)
 			reads := 0
-			w.m.s.fetchMatch = func(ctx context.Context, _ string, flows []matchFlow) []wire.LinkMatchOption {
+			w.m.s.fetchMatch = func(ctx context.Context, _ string, flows []matchFlow, students []ports.FlowMember) []wire.LinkMatchOption {
 				reads++
 				if got := w.links(viewer).Shared; len(got) != 1 || got[0].URL != old.URL {
 					t.Fatal("the previous approved version was not preserved")
@@ -142,7 +142,7 @@ func TestMatchIgnoresResultsOvertakenByAnEditOrModeration(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				return sheetOptions(t, flows, csv)
+				return sheetSample(t, flows, students, csv)
 			}
 			runMatchJob(t, w)
 			runMatchJob(t, w)
@@ -202,8 +202,8 @@ func TestMatchRetriesAfterRosterCacheError(t *testing.T) {
 		t.Fatal("roster cache error finished the check")
 	}
 	w.m.s.readers = readersOf{w}
-	w.m.s.fetchMatch = func(_ context.Context, _ string, flows []matchFlow) []wire.LinkMatchOption {
-		return sheetOptions(t, flows, csv)
+	w.m.s.fetchMatch = func(_ context.Context, _ string, flows []matchFlow, students []ports.FlowMember) []wire.LinkMatchOption {
+		return sheetSample(t, flows, students, csv)
 	}
 	runMatchJob(t, w)
 	if len(due(t, w)) != 1 || w.kicks != 1 {
@@ -225,9 +225,9 @@ func TestMatchRetriesAfterLeaderLossAndSaturationWithoutChargingEachTick(t *test
 	}
 	w.m = New(deps)
 	reads := 0
-	fetch := func(_ context.Context, _ string, flows []matchFlow) []wire.LinkMatchOption {
+	fetch := func(_ context.Context, _ string, flows []matchFlow, students []ports.FlowMember) []wire.LinkMatchOption {
 		reads++
-		return sheetOptions(t, flows, csv)
+		return sheetSample(t, flows, students, csv)
 	}
 	w.m.s.fetchMatch = fetch
 	saved := w.save(author, wire.LinkVisibilityFlow, saveOpts{url: matchURL, flowID: ptr(int64(7001))})
@@ -258,12 +258,12 @@ func TestMatchMissingVerdictAndAllAudienceStayWithModerators(t *testing.T) {
 	author := w.user()
 	csv := w.matchRoster(author, 7001)
 	reads := 0
-	w.m.s.fetchMatch = func(_ context.Context, id string, flows []matchFlow) []wire.LinkMatchOption {
+	w.m.s.fetchMatch = func(_ context.Context, id string, flows []matchFlow, students []ports.FlowMember) []wire.LinkMatchOption {
 		reads++
 		if id == "missing" {
 			return nil
 		}
-		return sheetOptions(t, flows, csv)
+		return sheetSample(t, flows, students, csv)
 	}
 	missing := w.save(author, wire.LinkVisibilityFlow, saveOpts{
 		url: "https://docs.google.com/spreadsheets/d/missing", flowID: ptr(int64(7001))})

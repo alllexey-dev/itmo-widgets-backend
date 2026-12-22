@@ -323,3 +323,41 @@ func TestTeacherLessonsReadAcademicPairsOnly(t *testing.T) {
 		t.Errorf("recent flows %v, %v", got, err)
 	}
 }
+
+func TestStudentsOfASubjectComeFromEveryFlowButOnlyOncePerPeriod(t *testing.T) {
+	w, m := newPG(t)
+	ctx := context.Background()
+	first, second, gone := w.person(t, 961051, wire.SharingVisibilityNobody), w.person(t, 961052, wire.SharingVisibilityNobody),
+		w.person(t, 961053, wire.SharingVisibilityNobody)
+	for _, l := range [][]lesson{
+		{flowLesson(1, first.ISU, autumn, 7001, lecture, "1", flowSubject), flowLesson(2, first.ISU, autumn, 7002, practice, "1.1", flowSubject)},
+		{flowLesson(1, second.ISU, autumn, 7009, lecture, "2", flowSubject), flowLesson(2, second.ISU, autumn, 8001, lab, "2", 43)},
+		{flowLesson(1, gone.ISU, autumn, 7009, lecture, "2", flowSubject)},
+	} {
+		if err := m.svc.syncLessons(ctx, l[0].userISU, autumn, autumn, l); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A deleted account leaves its flows to a placeholder with a negative ISU.
+	if _, err := w.db.Pool().Exec(ctx, `UPDATE users SET isu = -7 WHERE id = $1`, gone.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.db.Pool().Exec(ctx, `UPDATE users SET name = NULL WHERE id = $1`, second.ID); err != nil {
+		t.Fatal(err)
+	}
+	students, err := m.FlowMembership().StudentsOf(ctx, flowSubject, "2026-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(students) != 2 || students[0].ISU != first.ISU || students[0].Name == "" || students[1] != (ports.FlowMember{ISU: second.ISU}) {
+		t.Fatalf("students %+v", students)
+	}
+	for _, scope := range []struct {
+		subject int64
+		period  string
+	}{{44, "2026-1"}, {flowSubject, "2025-2"}} {
+		if got, err := m.FlowMembership().StudentsOf(ctx, scope.subject, scope.period); err != nil || len(got) != 0 {
+			t.Fatalf("%v: %v %v", scope, got, err)
+		}
+	}
+}

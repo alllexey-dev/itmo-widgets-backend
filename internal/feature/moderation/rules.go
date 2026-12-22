@@ -38,6 +38,12 @@ func resolvesCase(action wire.ModerationAction) bool {
 	return action != wire.ModerationActionRestrictUser && action != wire.ModerationActionHideAllByUser
 }
 
+// followsResolution: a resolved case still takes what hides its target or shows it again, so a moderator can take down
+// what was approved, and bring it back, without a new case.
+func followsResolution(action wire.ModerationAction) bool {
+	return action == wire.ModerationActionHide || action == wire.ModerationActionRestore
+}
+
 // revertible: exactly the actions that resolve a case can be reverted.
 func revertible(action wire.ModerationAction) bool { return resolvesCase(action) }
 

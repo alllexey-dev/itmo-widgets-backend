@@ -16,7 +16,6 @@ func adminOpsDeps(a *App) ops.Deps {
 		ReviewsSyncEnabled: a.cfg.ReviewsSync.Enabled,
 		AISummary: ops.AISummaryConfig{
 			Enabled:     a.cfg.AISummary.Enabled,
-			Model:       a.cfg.AISummary.Model,
 			DailyBudget: a.cfg.AISummary.DailyRequestBudget,
 			BudgetZone:  a.cfg.AISummary.BudgetZone,
 		},

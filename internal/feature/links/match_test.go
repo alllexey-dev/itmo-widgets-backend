@@ -80,12 +80,12 @@ func TestMatchPreviewScopesAndPermissions(t *testing.T) {
 	csv := w.matchRoster(viewer, 7001)
 	w.flow(viewer, 7003, 1, "Other term", "2026-2", false)
 	calls := 0
-	w.m.s.fetchMatch = func(ctx context.Context, id string, flows []matchFlow) []wire.LinkMatchOption {
+	w.m.s.fetchMatch = func(ctx context.Context, id string, flows []matchFlow, students []ports.FlowMember) []wire.LinkMatchOption {
 		calls++
 		if db.Active(ctx) || id != "example" || len(flows) != 2 || flows[0].ID != 7001 || flows[1].ID != 7002 || flows[1].Members != nil {
 			t.Fatal("wrong workbook or rosters")
 		}
-		return sheetOptions(t, flows, csv)
+		return sheetSample(t, flows, students, csv)
 	}
 	res := post(req, 200)
 	res.Data(t, &options)
@@ -121,12 +121,12 @@ func TestMatchPreviewAndRevisionAreIndependentAndOnlyAggregatesReachModeration(t
 	csv := w.matchRoster(author, 7001)
 	other := w.matchRoster(author, 7002)
 	calls := 0
-	w.m.s.fetchMatch = func(ctx context.Context, id string, flows []matchFlow) []wire.LinkMatchOption {
+	w.m.s.fetchMatch = func(ctx context.Context, id string, flows []matchFlow, students []ports.FlowMember) []wire.LinkMatchOption {
 		if db.Active(ctx) || id != "example" {
 			t.Fatal("expected parsed id outside a transaction")
 		}
 		calls++
-		return sheetOptions(t, flows, csv)
+		return sheetSample(t, flows, students, csv)
 	}
 	preview, err := w.m.s.match(w.ctx(), author.ID, matchSheet())
 	if err != nil {
@@ -215,9 +215,9 @@ func TestMatchLimitIsSharedWithSavesWithoutBlockingManualReview(t *testing.T) {
 	author := w.user()
 	csv := w.matchRoster(author, 7001)
 	calls := 0
-	w.m.s.fetchMatch = func(_ context.Context, _ string, flows []matchFlow) []wire.LinkMatchOption {
+	w.m.s.fetchMatch = func(_ context.Context, _ string, flows []matchFlow, students []ports.FlowMember) []wire.LinkMatchOption {
 		calls++
-		return sheetOptions(t, flows, csv)
+		return sheetSample(t, flows, students, csv)
 	}
 	for range matchesPerHour {
 		if _, err := w.m.s.match(w.ctx(), author.ID, matchSheet()); err != nil {
@@ -263,9 +263,9 @@ func TestMatchRechecksSubmitPermissionAfterTheDownload(t *testing.T) {
 	w := newWorld(t)
 	author := w.user()
 	csv := w.matchRoster(author, 7001)
-	w.m.s.fetchMatch = func(_ context.Context, _ string, flows []matchFlow) []wire.LinkMatchOption {
+	w.m.s.fetchMatch = func(_ context.Context, _ string, flows []matchFlow, students []ports.FlowMember) []wire.LinkMatchOption {
 		w.restrict(author, wire.RestrictionCapabilitySubmitResources)
-		return sheetOptions(t, flows, csv)
+		return sheetSample(t, flows, students, csv)
 	}
 	saved := w.save(author, wire.LinkVisibilityFlow, saveOpts{url: matchURL, flowID: ptr(int64(7001))})
 	runMatchJob(t, w)
@@ -312,4 +312,23 @@ func TestMatchRateLimitedResponse(t *testing.T) {
 	if res.Status != 429 || !strings.Contains(string(res.Body), `"code":"rate_limited"`) {
 		t.Fatal(res.Status)
 	}
+}
+
+func TestMatchEstimatesEveryoneFromStudentsOfOtherFlows(t *testing.T) {
+	w := newWorld(t)
+	author := w.user()
+	csv := w.matchRoster(author, 7001) // six students
+	for range 14 {                     // of flows the author is not in, known only from their schedules
+		w.flow(w.user(), 7050, 3, "Group 9.1", testPeriod, true)
+	}
+	w.flow(w.user(), 7051, 3, "Last year", "2025-1", true)
+	w.m.s.fetchMatch = func(_ context.Context, _ string, flows []matchFlow, students []ports.FlowMember) []wire.LinkMatchOption {
+		return sheetSample(t, flows, students, csv)
+	}
+	options, err := w.m.s.match(w.ctx(), author.ID, matchSheet())
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertSheetResult(t, options[0], "PARTIAL", 20, 6, 6, false)
+	assertSheetResult(t, options[1], "STRONG", 6, 6, 6, true)
 }
