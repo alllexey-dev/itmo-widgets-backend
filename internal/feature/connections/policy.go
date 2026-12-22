@@ -35,6 +35,7 @@ var itmoClients = []wire.ClientType{wire.ClientTypeAgent, wire.ClientTypeMcp}
 var routes = []route{
 	{method: "GET", path: whole("/api/client/me")},
 	{method: "DELETE", path: whole("/api/client/self"), selfRevoke: true},
+	{method: "POST", path: whole("/api/client/sso"), clients: []wire.ClientType{wire.ClientTypeWeb}},
 	{method: "POST", path: whole("/api/client/pair/renew")},
 	{method: "GET", path: whole(agentDeliveryPath), clients: []wire.ClientType{wire.ClientTypeAgent}},
 	{method: "POST", path: whole(agentDeliveryPath + "/register"), clients: []wire.ClientType{wire.ClientTypeAgent}},

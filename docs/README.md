@@ -30,6 +30,9 @@
   web as connections: enrollment, scopes, pairing, connection tokens and the
   `iw_client` cookie, the `client_session` rule, «Устройства», revoke, the
   agent event long-poll and who books a sport place.
+- [Web services of the site](contracts/services.md) - the registry of services,
+  one role per person and service, what the reverse proxy asks, the headers a
+  service gets, the menu and the `iw_sso` cookie's use.
 - [Private sheet connections](contracts/sheet-connections.md) - automatic sync with a connected agent, edit order and erasure.
 - [Sheet rules](contracts/sheet-rules.md) - the AI rule of a Google Sheet a
   link shares with a flow or everybody: eligibility, the two routes, statuses,

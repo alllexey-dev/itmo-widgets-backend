@@ -38,5 +38,6 @@ func adminOpsDeps(a *App) ops.Deps {
 		ReviewsSync:     provided[ports.ReviewsSyncAdmin](a),
 		Summaries:       provided[ports.SummariesAdmin](a),
 		TeacherNames:    provided[ports.TeacherNames](a),
+		Services:        provided[ports.ServicesAdmin](a),
 	}
 }

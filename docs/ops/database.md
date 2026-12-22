@@ -89,6 +89,7 @@ is. Names since `V34__table_names.sql`:
 | Moderation | `moderation_cases`, `moderation_decisions`, `moderation_decision_reverts`, `moderation_reports`, `moderation_settings`, `user_restrictions` | a case, a decision and its undo, a report, a policy value, a restriction |
 | Agent sign-in | `connection_session_deliveries` | one sealed offer or the receipt and session awaiting closure per participating connection |
 | Push and clients | `push_devices`, `client_installs`, `connections`, `connection_users`, `connection_events`, `connection_pair_challenges`, `connection_clients`, `connection_client_grants`, `connection_client_keys`, `connection_client_assertions` | a push registration, an install the `X-Client` header reports, a connected client, its user's event log (and the inert agent beta grant), a pairing, a registered client app, a grant it may request, a confidential client's public key and an assertion id it used |
+| Web services | `services`, `service_access`, `sso_sessions` | a web service of the site, a person's role in it, the hash of a browser's `iw_sso` cookie |
 | Sheet rules | `sheet_rules`, `sheet_rule_state` | the AI rule of a Google sheet, the state of the analysis job |
 | Private sheet connections | `sheet_sync` | one owner's generation, revision and settings while an agent is connected |
 | Statistics | `stats_daily`, `stats_people_daily`, `stats_clients_daily`, `stats_user_active_weeks` | a daily counter, the nightly active people and builds, an account's active week |
@@ -120,6 +121,13 @@ trigger runs at commit, after any bulk revocations, and clears snapshots
 if the seeded client no longer qualifies. Neither trigger runs on a poll.
 The foreign key also cascades on account deletion. Use the V46
 [deletion script](account-deletion.sql) even after image rollback.
+
+`V48__web_services.sql` adds the [web services](../contracts/services.md):
+`services`, `service_access` (by ISU number, without a foreign key, so a role can
+be granted before the account exists) and `sso_sessions`, which goes with its
+connection. All three start empty; services are registered in the web admin. The
+previous binary can run on V48. Use the V48 [deletion script](account-deletion.sql)
+even after image rollback: the previous image does not delete `service_access` rows.
 
 Only tables were renamed in V34: columns, constraints, indexes and sequences
 keep their names, so `fk_user_active_weeks_user` belongs to

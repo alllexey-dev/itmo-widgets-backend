@@ -23,10 +23,15 @@ const (
 	bearer           = "Bearer "
 	connectionBearer = bearer + TokenPrefix
 	openPrefix       = "/api/app/"
+	// navPath answers everyone; a credential adds the caller's own part.
+	navPath = "/api/nav"
+	// internalPrefix is served to the reverse proxy and the site's services, never to the outside. Those routes read
+	// what they need themselves: the proxy forwards the visitor's headers, whose credentials must not decide there.
+	internalPrefix = "/internal"
 )
 
 var (
-	anonymousPrefixes  = []string{"/api/pair/challenges", "/api/pair/jwks"}
+	anonymousPrefixes  = []string{"/api/pair/challenges", "/api/pair/jwks", internalPrefix}
 	privilegedPrefixes = []string{"/api/admin", "/api/moderation"}
 )
 
@@ -60,7 +65,7 @@ func internalError(w http.ResponseWriter) { apierr.WriteFilter(w, apierr.Interna
 // the request anonymous (401 on protected routes). The checks run in a fixed order: for the cookie, the recent
 // approval on admin and moderation routes (401 reauth_required) and then `X-Web-Request: 1` on anything but GET and
 // HEAD (403 csrf); then the client type being turned off (403 permission_denied), the route policy (403
-// access_denied) and the rate limit (429). The anonymous pairing routes never use a credential. With a nil
+// access_denied) and the rate limit (429). The anonymous pairing routes and /internal never use a credential. With a nil
 // resolver connection tokens authenticate nobody.
 func ConnectionAuth(resolver ConnectionResolver, log *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
@@ -131,13 +136,15 @@ var enrollmentRoutes = [][2]string{{http.MethodPut, "/api/users/me/consent"}, {h
 // request anonymous, so a protected route answers 401; a failure to resolve a verified caller is Backend's own and
 // answers 500 here, because an anonymous request would turn it into a 401. A token of a connected client's own
 // ITMO.ID session is 403 client_session, and a user who has not turned the services on gets 403 not_enrolled
-// outside the enrollment routes; both leave the /api/app/ routes anonymous instead. sessions may be nil.
+// outside the enrollment routes; both leave the /api/app/ routes and /api/nav anonymous instead. sessions may be nil.
 func JWTAuth(verifier *Verifier, users UserIdentity, sessions ClientSessions, log *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			header, _ := authorization(r)
+			path := r.URL.EscapedPath()
 			// Connection tokens are ConnectionAuth's; they are never verified as ITMO.ID tokens.
-			if !strings.HasPrefix(header, bearer) || strings.HasPrefix(header, connectionBearer) {
+			if !strings.HasPrefix(header, bearer) || strings.HasPrefix(header, connectionBearer) ||
+				isUnder(path, []string{internalPrefix}) {
 				next.ServeHTTP(w, r)
 				return
 			}
@@ -152,8 +159,7 @@ func JWTAuth(verifier *Verifier, users UserIdentity, sessions ClientSessions, lo
 				next.ServeHTTP(w, r)
 				return
 			}
-			path := r.URL.EscapedPath()
-			open := strings.HasPrefix(path, openPrefix)
+			open := strings.HasPrefix(path, openPrefix) || path == navPath
 			userID, authenticated, answered, err := identify(w, r, token, path, open, users, sessions)
 			if err != nil {
 				log.Error("JWT identity lookup failed", "cause", apierr.Describe(err), "error", err)
@@ -211,15 +217,15 @@ func identify(w http.ResponseWriter, r *http.Request, token *Token, path string,
 }
 
 // Permitted reports whether a route is served without a credential: /api/app/**, POST /api/pair/challenges,
-// POST /api/pair/challenges/*/claim and GET /api/pair/jwks. Everything else, unknown routes and paths outside /api
-// included, needs one.
+// POST /api/pair/challenges/*/claim, GET /api/pair/jwks, GET /api/nav and /internal/**. Everything else, unknown
+// routes and other paths outside /api included, needs one.
 func Permitted(method, path string) bool {
-	if path == "/api/app" || strings.HasPrefix(path, openPrefix) {
+	if path == "/api/app" || strings.HasPrefix(path, openPrefix) || strings.HasPrefix(path, internalPrefix+"/") {
 		return true
 	}
 	switch method {
 	case http.MethodGet:
-		return path == "/api/pair/jwks"
+		return path == "/api/pair/jwks" || path == navPath
 	case http.MethodPost:
 		if path == "/api/pair/challenges" {
 			return true
@@ -249,6 +255,9 @@ func Authorize() func(http.Handler) http.Handler {
 	}
 }
 
+// SSOCookieName is the cookie that names the visitor of the site's pages to GET /internal/authz.
+const SSOCookieName = "iw_sso"
+
 // cookieMaxAge: browsers cap a cookie at 400 days; the connection's own idle limit ends it earlier.
 const cookieMaxAge = 400 * 24 * time.Hour
 
@@ -262,4 +271,16 @@ func IssueCookie(token string, now time.Time) string {
 // ClearCookie is the Set-Cookie value that removes the web's connection token.
 func ClearCookie() string {
 	return CookieName + "=; Path=/api; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Secure; HttpOnly; SameSite=Strict"
+}
+
+// IssueSSOCookie is the Set-Cookie value of iw_sso: Path=/ and SameSite=Lax, so it comes with a navigation to any
+// page of the site, also from a link elsewhere.
+func IssueSSOCookie(token string, now time.Time) string {
+	return fmt.Sprintf("%s=%s; Path=/; Max-Age=%d; Expires=%s; Secure; HttpOnly; SameSite=Lax",
+		SSOCookieName, token, int64(cookieMaxAge/time.Second), now.Add(cookieMaxAge).UTC().Format(http.TimeFormat))
+}
+
+// ClearSSOCookie is the Set-Cookie value that removes iw_sso.
+func ClearSSOCookie() string {
+	return SSOCookieName + "=; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Secure; HttpOnly; SameSite=Lax"
 }

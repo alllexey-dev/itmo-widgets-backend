@@ -28,6 +28,7 @@ callers get 401 `unauthorized` before any service runs.
 | `GET`/`PUT /api/admin/moderation/settings` | no | yes |
 | `/api/admin/users/**`, `/api/admin/friends/graph`, `/api/admin/dashboard`, `/api/admin/system/**`, `/api/admin/reviews/**`, `/api/admin/audit` | no | yes |
 | `/api/admin/stats/**` | no | yes |
+| `/api/admin/services/**` | no | yes |
 
 The legacy `PUT /api/moderation/settings` is admin-only as well and audited the
 same way; `GET /api/moderation/settings` stays readable by moderators.
@@ -332,6 +333,45 @@ ConnectionClientKeyAdmin {kid, publicKey}
 - A change is audited once (`CONNECTION_CLIENT_CHANGED`, the details name the
   key ids, never a key); sending the stored entry again changes and records
   nothing.
+
+## Web services
+
+The [registry](services.md#registry) of the site's web services and who may open
+them; admin only.
+
+| Route | Body | Data |
+|---|---|---|
+| `GET /api/admin/services` | - | `AdminService[]`, by name |
+| `PUT /api/admin/services/{id}` | `AdminServiceRequest {path, name, icon, visibility, roles, clientId?}` | `AdminServiceSaved` |
+| `POST /api/admin/services/{id}/secret` | - | `AdminServiceSecret` |
+| `GET /api/admin/services/{id}/access` | - | `AdminServiceAccess[]`, by ISU number |
+| `PUT /api/admin/services/{id}/access/{isu}` | `AdminServiceAccessRequest {role}` | `AdminServiceAccess` |
+| `DELETE /api/admin/services/{id}/access/{isu}` | - | `AdminServiceRevocation` |
+
+```
+AdminService {id, path, name, icon, visibility: "public"|"closed", roles: string[], clientId: string|null, people: int}
+AdminServiceSaved {service: AdminService, secret: string|null}
+AdminServiceSecret {secret: string}
+AdminServiceAccess {isu: int, role: string, user: AdminUserSummary|null, grantedBy: AdminUserSummary|null, grantedAt: instant}
+AdminServiceRevocation {revokedConnections: int}
+```
+
+- `PUT` creates or replaces the entry as a whole. A new service gets its secret in
+  this answer, once; a change answers `secret: null`. `POST .../secret` replaces the
+  secret and answers the new one, once; the old one stops working for
+  [the service's own route](services.md#who-has-access), and the proxy's copy has
+  to be changed by hand.
+- The rules of an entry are 400 `invalid_request_data`, an unknown `clientId` and a
+  `clientId` on a public service included. A path or client another service has,
+  and dropping a role people hold, are 409 `business_rule_violation`.
+- Granting replaces the role the person holds. `user` is null until there is an
+  account with that ISU number: a role may be granted in advance. A role the
+  service does not have is 400, an unknown service 404.
+- Granting works at once, revoking on the next request. Revoking also revokes the
+  person's connections of [the service's client](services.md#a-services-client-app)
+  and answers how many. Revoking nothing is 200 with 0.
+- Each change is audited once, in its transaction; repeating a change records
+  nothing. The audit never holds a secret.
 
 ## Dashboard
 
@@ -906,7 +946,7 @@ combine by AND and `total` counts the filtered list.
 |---|---|
 | `actorIsu` | the acting admin's ISU |
 | `action` | one action of the table below; an unknown name is 400 `invalid_request` |
-| `targetType` | the part of `target` before the colon, or a whole target without one: `user`, `teacher`, `credential`, `connection-client`, `moderation-settings`, `sport-settings`, `app-version`, `reviews-sync`, `ai-summaries`; compared exactly |
+| `targetType` | the part of `target` before the colon, or a whole target without one: `user`, `teacher`, `credential`, `connection-client`, `service`, `moderation-settings`, `sport-settings`, `app-version`, `reviews-sync`, `ai-summaries`; compared exactly |
 | `target` | the whole target, for example `user:123456` (everything about one user) |
 | `from`, `to` | Europe/Moscow days (`YYYY-MM-DD`) of `createdAt`, both inclusive; either alone is allowed. An unreadable date is 400 `invalid_request`, `from` after `to` 400 `invalid_request_data` |
 
@@ -925,6 +965,10 @@ fixed number of queries; teacher names are looked up after them.
 | `ROLE_GRANTED`, `ROLE_REVOKED` | `user:<isu>` | `role MODERATOR` |
 | `AGENT_ACCESS_GRANTED`, `AGENT_ACCESS_REVOKED` | `user:<isu>` | none (the deprecated agent beta grant; old rows stay readable) |
 | `CONNECTION_CLIENT_CHANGED` | `connection-client:<id>` | `created, status active` or `updated, status suspended, 3 connections revoked` |
+| `SERVICE_CHANGED` | `service:<id>` | `created, closed, path /x, roles member admin, client y`; `updated, ...` |
+| `SERVICE_SECRET_REPLACED` | `service:<id>` | none |
+| `SERVICE_ACCESS_GRANTED` | `user:<isu>` | `service x, role member` or `service x, role member -> admin` |
+| `SERVICE_ACCESS_REVOKED` | `user:<isu>` | `service x, role member, 1 connections revoked` |
 | `MODERATION_SETTINGS_CHANGED` | `moderation-settings` | `SUBJECT_RESOURCE.premoderation true -> false; …` |
 | `SPORT_SETTINGS_CHANGED` | `sport-settings` | `autoSignLimit 10 -> 15` |
 | `APP_VERSION_CHANGED` | `app-version` | `latest 2.1 -> 2.3; minimum …; note changed`; iOS changes start with `IOS: ` |

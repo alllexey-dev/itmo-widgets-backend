@@ -14,6 +14,7 @@ import (
 // The checksums Flyway 12.4.0 computes for V1..V43 (docs/go-rewrite/features.md), then the same CRC32 for newer scripts.
 var golden = map[string]int32{
 	"47": 1868066453, // Session delivery.
+	"48": -345514178, // Web services.
 
 	"1": 2141784825, "2": 1413684701, "3": -1417092174, "4": 1569685034, "5": -931902261,
 	"6": 2103221731, "7": 1610620824, "8": -757901707, "9": 1329266436, "10": 1915682821,
@@ -51,7 +52,7 @@ func TestEmbeddedScriptsReproduceTheGoldenChecksums(t *testing.T) {
 	if first := scripts[0]; first.Version != "1" {
 		t.Fatalf("scripts are not in version order: first is %s", first.File)
 	}
-	if last := scripts[len(scripts)-1]; last.Version != "47" || last.Description != "session delivery" || last.File != "V47__session_delivery.sql" {
+	if last := scripts[len(scripts)-1]; last.Version != "48" || last.Description != "web services" || last.File != "V48__web_services.sql" {
 		t.Fatalf("last script is %s", last.File)
 	}
 }

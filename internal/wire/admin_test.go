@@ -117,6 +117,19 @@ func TestAdminFixtures(t *testing.T) {
 		}
 	})
 
+	t.Run("services", func(t *testing.T) {
+		contract.RoundTripHTTP[[]wire.AdminService](t, "http/admin/adminServices_list.json")
+		saved := contract.RoundTripHTTP[wire.AdminServiceSaved](t, "http/admin/adminServices_save.json")
+		contract.RoundTripHTTP[wire.AdminServiceSecret](t, "http/admin/adminServices_replaceSecret.json")
+		access := contract.RoundTripHTTP[[]wire.AdminServiceAccess](t, "http/admin/adminServices_access.json")
+		contract.RoundTripHTTP[wire.AdminServiceAccess](t, "http/admin/adminServices_grant.json")
+		contract.RoundTripHTTP[wire.AdminServiceRevocation](t, "http/admin/adminServices_revoke.json")
+
+		if saved.Service.Visibility != wire.ServiceVisibilityClosed || len(access) == 0 {
+			t.Errorf("service %+v, access %+v", saved.Service, access)
+		}
+	})
+
 	t.Run("stats", func(t *testing.T) {
 		sport := contract.RoundTripHTTP[wire.AdminSportStats](t, "http/admin/adminStats_sport.json")
 		enumKeys(t, "autoSign.outcomes", sport.AutoSign.Outcomes, true)

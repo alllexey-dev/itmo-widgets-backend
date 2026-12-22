@@ -91,6 +91,12 @@ func adminRoutes(t *testing.T) []route {
 		{"PUT", fmt.Sprintf("/api/admin/reviews/summaries/%d/hidden", summaryISU), `{"hidden":true}`},
 		{"GET", "/api/admin/connection-clients", nil},
 		{"PUT", "/api/admin/connection-clients/itmo-mcp", client},
+		{"GET", "/api/admin/services", nil},
+		{"PUT", "/api/admin/services/synthetic-service", serviceBody},
+		{"POST", "/api/admin/services/synthetic-service/secret", nil},
+		{"GET", "/api/admin/services/synthetic-service/access", nil},
+		{"PUT", fmt.Sprintf("/api/admin/services/synthetic-service/access/%d", authorISU), `{"role":"member"}`},
+		{"DELETE", fmt.Sprintf("/api/admin/services/synthetic-service/access/%d", authorISU), nil},
 	}
 }
 

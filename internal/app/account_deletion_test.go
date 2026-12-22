@@ -30,6 +30,7 @@ import (
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/feature/reviews"
 	reviewssync "github.com/alllexey-dev/itmo-widgets-backend/internal/feature/reviews/sync"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/feature/schedule"
+	"github.com/alllexey-dev/itmo-widgets-backend/internal/feature/services"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/feature/social"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/feature/sport/catalog"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/feature/sport/queue"
@@ -154,6 +155,7 @@ func (w *deletionWorld) profile() {
 				pairing_id, expected_approved_at, itmo_grants, published_at, expires_at, sealed_blob)
 			VALUES ($1, $2, 1, 'PENDING', 'synthetic-new', $3, $4, $5, ARRAY['itmo:refresh:student-personal-cabinet'],
 				$5, $3, decode(repeat('00', 48), 'hex'))`, connection, uuid.New(), worldNow.Add(time.Hour), uuid.New(), ts)
+		w.exec(`INSERT INTO sso_sessions (token_hash, connection_id, created_at) VALUES ($1, $2, $3)`, hash, connection, ts)
 		code := "SYN23456"
 		if user == w.deleted {
 			code = "SYN12345"
@@ -168,6 +170,10 @@ func (w *deletionWorld) profile() {
 		w.exec(`INSERT INTO connection_events (user_id, seq, dedup_key, type, payload, created_at, expires_at)
 			VALUES ($1, 1, 'synthetic', 'FRIENDSHIP_EVENT_PAYLOAD', '{}'::jsonb, $2, $3)`, user, ts, worldNow.Add(time.Hour))
 	}
+	w.exec(`INSERT INTO services (id, path, name, icon, visibility, roles, secret_hash)
+		VALUES ('synthetic', '/synthetic', 'Synthetic', 'data:image/svg+xml,', 'closed', '{member}', $1)`, strings.Repeat("d", 64))
+	w.exec(`INSERT INTO service_access (service_id, isu, role, granted_by, granted_at)
+		VALUES ('synthetic', $1, 'member', $2, $3), ('synthetic', $2, 'member', $1, $3)`, delISU, otherISU, ts)
 	for _, l := range []struct {
 		isu  int
 		pair int64
@@ -549,6 +555,7 @@ func deletionService(t *testing.T, d *db.DB, c *clock.Fake) *users.Service {
 		SportCatalog: catalog.New(catalog.Deps{DB: d, Clock: c, Log: log}).AccountDeletion(),
 		Connections:  connections.New(connections.Deps{DB: d, Clock: c, Log: log, Config: cfg.Connections}).AccountDeletion(),
 		Activity:     activity.New(activity.Deps{DB: d, Clock: c, Log: log}).AccountDeletion(),
+		Services:     services.New(services.Deps{DB: d, Clock: c, Log: log}).AccountDeletion(),
 	}}).Service()
 }
 
@@ -592,7 +599,7 @@ var deleters = []struct {
 	{"service", func(f *deletionFixture, isu int) error { return f.service.DeleteAccount(f.ctx, isu) }},
 }
 
-// Foreign keys to users as of V47; a new one needs a matching step in docs/ops/account-deletion.sql and in the
+// Foreign keys to users as of V48; a new one needs a matching step in docs/ops/account-deletion.sql and in the
 // account deletion of the feature that owns the table.
 var handledReferences = []string{
 	"user_settings.user_id", "user_study_groups.user_id", "push_devices.user_id", "sport_slot_subscriptions.user_id",
@@ -684,6 +691,14 @@ func TestAccountDeletionRemovesTheAccount(t *testing.T) {
 			}
 			if n := f.int(`SELECT count(*) FROM schedule_lessons WHERE user_isu = $1`, delISU); n != 0 {
 				t.Errorf("lessons: %d", n)
+			}
+			// The account's role is gone; the one it granted stays and names the placeholder.
+			if got := f.str(`SELECT string_agg(a.isu || ' ' || (u.id = $1), ',') FROM service_access a
+				LEFT JOIN users u ON u.isu = a.granted_by`, placeholder); got != fmt.Sprint(otherISU, " true") {
+				t.Errorf("service roles %q", got)
+			}
+			if n := f.int(`SELECT count(*) FROM sso_sessions`); n != 1 {
+				t.Errorf("%d iw_sso tokens, want the other owner's", n)
 			}
 			for _, table := range []string{"sheet_sync", "user_study_groups", "user_roles", "push_devices", "sport_bookings", "connections",
 				"user_restrictions"} {

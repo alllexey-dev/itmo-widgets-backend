@@ -317,6 +317,9 @@ func TestGoldenClientRoutes(t *testing.T) {
 	w.golden(t, "http/client/renewPairing.json", "POST", "/api/client/pair/renew", `{"keyCommitment":"`+sampleCommitment+`"}`, asAgent())
 	wantCalls(t, w.b.taken(), "renew "+webConnectionID.String()+" "+sampleCommitment+" <nil> 192.0.2.1")
 
+	w.golden(t, "http/client/issueClientSso.json", "POST", "/api/client/sso", nil, asWeb())
+	wantCalls(t, w.b.taken(), "ensureSSO "+webConnectionID.String()+" ")
+
 	w.golden(t, "http/client/revokeClientSelf.json", "DELETE", "/api/client/self", nil, asAgent())
 	wantCalls(t, w.b.taken(), "revoke "+v+" "+webConnectionID.String())
 }

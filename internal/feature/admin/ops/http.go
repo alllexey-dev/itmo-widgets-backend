@@ -41,6 +41,13 @@ type backend interface {
 	connectionClients(ctx context.Context, adminID uuid.UUID) ([]wire.ConnectionClientAdmin, error)
 	updateConnectionClient(ctx context.Context, adminID uuid.UUID, id string, request wire.ConnectionClientAdmin) (wire.ConnectionClientAdmin, error)
 
+	services(ctx context.Context, adminID uuid.UUID) ([]wire.AdminService, error)
+	saveService(ctx context.Context, adminID uuid.UUID, id string, request wire.AdminServiceRequest) (wire.AdminServiceSaved, error)
+	replaceServiceSecret(ctx context.Context, adminID uuid.UUID, id string) (wire.AdminServiceSecret, error)
+	serviceAccess(ctx context.Context, adminID uuid.UUID, id string) ([]wire.AdminServiceAccess, error)
+	grantServiceAccess(ctx context.Context, adminID uuid.UUID, id string, isu int, role string) (wire.AdminServiceAccess, error)
+	revokeServiceAccess(ctx context.Context, adminID uuid.UUID, id string, isu int) (wire.AdminServiceRevocation, error)
+
 	reviewsSync(ctx context.Context, adminID uuid.UUID) (wire.AdminReviewsSync, error)
 	startReviewsSync(ctx context.Context, adminID uuid.UUID) (wire.AdminReviewsSync, error)
 	reviewVerification(ctx context.Context, adminID uuid.UUID) (wire.AdminReviewVerification, error)
@@ -73,6 +80,13 @@ func (h *Handlers) routes(r *httpx.Router) {
 
 	r.Handle("GET /api/admin/connection-clients", h.connectionClients)
 	r.Handle("PUT /api/admin/connection-clients/{id}", h.updateConnectionClient)
+
+	r.Handle("GET /api/admin/services", h.services)
+	r.Handle("PUT /api/admin/services/{id}", h.saveService)
+	r.Handle("POST /api/admin/services/{id}/secret", h.replaceServiceSecret)
+	r.Handle("GET /api/admin/services/{id}/access", h.serviceAccess)
+	r.Handle("PUT /api/admin/services/{id}/access/{isu}", h.grantServiceAccess)
+	r.Handle("DELETE /api/admin/services/{id}/access/{isu}", h.revokeServiceAccess)
 
 	r.Handle("GET /api/admin/reviews/sync", h.reviewsSync)
 	r.Handle("POST /api/admin/reviews/sync", h.startReviewsSync)
@@ -344,6 +358,63 @@ func (h *Handlers) updateConnectionClient(w http.ResponseWriter, r *http.Request
 	}
 	return answer(w, r, func(ctx context.Context, id uuid.UUID) (wire.ConnectionClientAdmin, error) {
 		return h.svc.updateConnectionClient(ctx, id, clientID, body)
+	})
+}
+
+// Services.
+
+func (h *Handlers) services(w http.ResponseWriter, r *http.Request) error {
+	return answer(w, r, h.svc.services)
+}
+
+func (h *Handlers) saveService(w http.ResponseWriter, r *http.Request) error {
+	serviceID := r.PathValue("id")
+	var body wire.AdminServiceRequest
+	if err := httpx.ReadJSON(r, &body); err != nil {
+		return err
+	}
+	return answer(w, r, func(ctx context.Context, id uuid.UUID) (wire.AdminServiceSaved, error) {
+		return h.svc.saveService(ctx, id, serviceID, body)
+	})
+}
+
+func (h *Handlers) replaceServiceSecret(w http.ResponseWriter, r *http.Request) error {
+	serviceID := r.PathValue("id")
+	return answer(w, r, func(ctx context.Context, id uuid.UUID) (wire.AdminServiceSecret, error) {
+		return h.svc.replaceServiceSecret(ctx, id, serviceID)
+	})
+}
+
+func (h *Handlers) serviceAccess(w http.ResponseWriter, r *http.Request) error {
+	serviceID := r.PathValue("id")
+	return answer(w, r, func(ctx context.Context, id uuid.UUID) ([]wire.AdminServiceAccess, error) {
+		return h.svc.serviceAccess(ctx, id, serviceID)
+	})
+}
+
+func (h *Handlers) grantServiceAccess(w http.ResponseWriter, r *http.Request) error {
+	serviceID := r.PathValue("id")
+	isu, err := httpx.PathInt(r, "isu")
+	if err != nil {
+		return err
+	}
+	var body wire.AdminServiceAccessRequest
+	if err := httpx.ReadJSON(r, &body); err != nil {
+		return err
+	}
+	return answer(w, r, func(ctx context.Context, id uuid.UUID) (wire.AdminServiceAccess, error) {
+		return h.svc.grantServiceAccess(ctx, id, serviceID, isu, body.Role)
+	})
+}
+
+func (h *Handlers) revokeServiceAccess(w http.ResponseWriter, r *http.Request) error {
+	serviceID := r.PathValue("id")
+	isu, err := httpx.PathInt(r, "isu")
+	if err != nil {
+		return err
+	}
+	return answer(w, r, func(ctx context.Context, id uuid.UUID) (wire.AdminServiceRevocation, error) {
+		return h.svc.revokeServiceAccess(ctx, id, serviceID, isu)
 	})
 }
 

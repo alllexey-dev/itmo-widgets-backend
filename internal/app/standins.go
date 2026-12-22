@@ -40,6 +40,7 @@ var standIns = map[reflect.Type]any{
 	key[ports.AgentEvents]():        noAgents{},
 	key[ports.AgentReachability]():  noAgents{},
 	key[auth.ConnectionResolver]():  nil,
+	key[ports.BrowserSessions]():    nil,
 	key[auth.ClientSessions]():      nil,
 	key[ports.AgentSportReports]():  nil,
 	// social: friendship notices are delivered to nobody.

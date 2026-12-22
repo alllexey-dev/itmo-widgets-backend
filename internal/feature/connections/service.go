@@ -213,20 +213,42 @@ func (s *service) revoke(ctx context.Context, userID, id uuid.UUID) error {
 		if err != nil {
 			return err
 		}
-		now := s.clock.Now()
-		c.RevokedAt = &now
-		if err := s.store.saveConnection(ctx, c); err != nil {
-			return err
-		}
-		if err := s.store.expireForConnection(ctx, id); err != nil {
-			return err
-		}
-		if err := s.store.cancelDelivery(ctx, id); err != nil {
-			return err
-		}
-		s.log.Info("connection revoked", "connection", id, "user", userID)
-		return nil
+		return s.end(ctx, c)
 	})
+}
+
+// end revokes a live, locked connection.
+func (s *service) end(ctx context.Context, c *connection) error {
+	now := s.clock.Now()
+	c.RevokedAt = &now
+	if err := s.store.saveConnection(ctx, c); err != nil {
+		return err
+	}
+	if err := s.store.expireForConnection(ctx, c.ID); err != nil {
+		return err
+	}
+	if err := s.store.cancelDelivery(ctx, c.ID); err != nil {
+		return err
+	}
+	s.log.Info("connection revoked", "connection", c.ID, "user", c.UserID)
+	return nil
+}
+
+// RevokeOfClient is ports.ClientConnections.
+func (s *service) RevokeOfClient(ctx context.Context, userID uuid.UUID, clientID string) (int, error) {
+	if err := db.MustTx(ctx); err != nil {
+		return 0, err
+	}
+	live, err := s.store.liveOfClientForUpdate(ctx, userID, clientID, legacyKindName(clientID))
+	if err != nil {
+		return 0, err
+	}
+	for _, c := range live {
+		if err := s.end(ctx, c); err != nil {
+			return 0, err
+		}
+	}
+	return len(live), nil
 }
 
 // itmoEnded: the phone ended a revoked connection's ITMO.ID session; Backend forgets its id. Repeating it is a no-op.

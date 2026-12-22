@@ -20,7 +20,7 @@ import (
 // isu/client is isu_verification. Sport catalog and sport queue, and the four reviews units, are separate features.
 var features = []string{
 	"activity", "admin", "app", "clients", "connections", "credentials", "links", "moderation", "push",
-	"reviews", "reviews/isu", "reviews/summary", "reviews/sync", "schedule", "sheets", "social",
+	"reviews", "reviews/isu", "reviews/summary", "reviews/sync", "schedule", "services", "sheets", "social",
 	"sport/catalog", "sport/queue", "users",
 }
 

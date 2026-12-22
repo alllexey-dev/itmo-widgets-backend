@@ -35,6 +35,7 @@ type backend interface {
 	watchSheets(ctx context.Context, agent *auth.Connection) ([]wire.WatchedSheet, error)
 	poll(ctx context.Context, agent *auth.Connection, after int64, waitSeconds int, itmo string) (eventsSlice, error)
 	isuOf(ctx context.Context, userID uuid.UUID) (int, error)
+	ensureSSO(ctx context.Context, connectionID uuid.UUID, presented string) (string, error)
 	connected(ctx context.Context, userID, connectionID uuid.UUID, client wire.ClientType, name string)
 }
 
@@ -60,6 +61,7 @@ func (h *handlers) routes(r *httpx.Router) {
 
 	r.Handle("GET /api/client/me", h.me)
 	r.Handle("DELETE /api/client/self", h.revokeSelf)
+	r.Handle("POST /api/client/sso", h.sso)
 	r.Handle("POST /api/client/pair/renew", h.renew)
 	r.Handle("PUT /api/client/status", h.status)
 	r.Handle("GET /api/client/events", h.events)
@@ -104,8 +106,8 @@ func (h *handlers) createChallenge(w http.ResponseWriter, r *http.Request) error
 	return httpx.OK(w, out)
 }
 
-// claim: the claim of a new connection pushes to the owner's devices; the web's sets the iw_client cookie instead
-// of answering a token.
+// claim: the claim of a new connection pushes to the owner's devices; the web's sets the iw_client and iw_sso cookies
+// instead of answering a token.
 func (h *handlers) claim(w http.ResponseWriter, r *http.Request) error {
 	id, err := httpx.PathUUID(r, "challengeId")
 	if err != nil {
@@ -137,7 +139,10 @@ func (h *handlers) claim(w http.ResponseWriter, r *http.Request) error {
 		resp.SealedBundle = &bundle
 	}
 	if c.token != nil && c.connection.Client == wire.ClientTypeWeb {
-		w.Header().Set("Set-Cookie", auth.IssueCookie(*c.token, h.clock.Now()))
+		w.Header().Add("Set-Cookie", auth.IssueCookie(*c.token, h.clock.Now()))
+		if c.sso != nil {
+			w.Header().Add("Set-Cookie", auth.IssueSSOCookie(*c.sso, h.clock.Now()))
+		}
 		resp.Token = nil
 	}
 	return httpx.OK(w, resp)
@@ -300,7 +305,27 @@ func (h *handlers) revokeSelf(w http.ResponseWriter, r *http.Request) error {
 	if err := h.b.revoke(r.Context(), c.UserID, c.ConnectionID); err != nil {
 		return err
 	}
-	w.Header().Set("Set-Cookie", auth.ClearCookie())
+	w.Header().Add("Set-Cookie", auth.ClearCookie())
+	w.Header().Add("Set-Cookie", auth.ClearSSOCookie())
+	return httpx.OK(w, httpx.Unit)
+}
+
+// sso gives a connected browser the iw_sso cookie: browsers connected before it existed, and ones that lost it. The
+// one the browser already holds is kept and its age renewed.
+func (h *handlers) sso(w http.ResponseWriter, r *http.Request) error {
+	c, err := auth.RequireConnection(r.Context())
+	if err != nil {
+		return err
+	}
+	presented := ""
+	if cookies := r.CookiesNamed(auth.SSOCookieName); len(cookies) > 0 {
+		presented = cookies[0].Value
+	}
+	token, err := h.b.ensureSSO(r.Context(), c.ConnectionID, presented)
+	if err != nil {
+		return err
+	}
+	w.Header().Add("Set-Cookie", auth.IssueSSOCookie(token, h.clock.Now()))
 	return httpx.OK(w, httpx.Unit)
 }
 

@@ -38,6 +38,7 @@ type fakeBackend struct {
 	slice    eventsSlice
 	watched  []wire.WatchedSheet
 	isu      int
+	sso      string
 }
 
 func (f *fakeBackend) record(name string, args ...any) error {
@@ -152,6 +153,10 @@ func (f *fakeBackend) poll(_ context.Context, agent *auth.Connection, after int6
 
 func (f *fakeBackend) isuOf(_ context.Context, userID uuid.UUID) (int, error) {
 	return f.isu, f.record("isuOf", userID)
+}
+
+func (f *fakeBackend) ensureSSO(_ context.Context, id uuid.UUID, presented string) (string, error) {
+	return f.sso, f.record("ensureSSO", id, presented)
 }
 
 func (f *fakeBackend) connected(_ context.Context, userID, id uuid.UUID, client wire.ClientType, name string) {

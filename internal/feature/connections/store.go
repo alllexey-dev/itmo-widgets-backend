@@ -149,6 +149,13 @@ func (s *store) countLiveOfClient(ctx context.Context, userID uuid.UUID, clientI
 	return n, err
 }
 
+// liveOfClientForUpdate are the user's live connections of a client, locked.
+func (s *store) liveOfClientForUpdate(ctx context.Context, userID uuid.UUID, clientID string, legacyKind *string) ([]*connection, error) {
+	return s.connections(ctx, `SELECT `+connectionColumns+` FROM connections
+		WHERE user_id = $1 AND revoked_at IS NULL AND (client_id = $2 OR (client_id IS NULL AND client = $3))
+		ORDER BY id FOR UPDATE`, userID, clientID, legacyKind)
+}
+
 // revokeLiveOfClient ends every live connection of a suspended client.
 func (s *store) revokeLiveOfClient(ctx context.Context, clientID string, legacyKind *string, now time.Time) (int64, error) {
 	return one(s.q(ctx).Exec(ctx, `UPDATE connections SET revoked_at = $3

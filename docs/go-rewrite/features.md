@@ -382,7 +382,7 @@ Wave 1 is merged. What it left for wave 2 (W3 unless said otherwise):
 
 Wave 2 (W3) closed these: an off module is still built and its read ports stay real, and the ports that would do
 its work (pushes, agent events, My ITMO calls, ISU kicks, queue runs) are stand-ins (`internal/app/standins.go`);
-`TestEachModuleOff` switches each of the 19 modules off in turn and runs every remaining route sample and job.
+`TestEachModuleOff` switches each module off in turn and runs every remaining route sample and job.
 Ports are published after their module is built, so a consumer built before its provider binds late or by call
 (`afterBuild`). The interrupts channel is closed on shutdown and on losing the lease and reopened on becoming
 active again. The shutdown waits for friendship pushes in flight within the drain. `TestStartupEndToEnd` runs

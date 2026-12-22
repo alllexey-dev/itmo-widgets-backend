@@ -234,6 +234,26 @@ in `itmo-mcp`) has an unknown `sid` and is the user as before.
   days without a request (`WEB_CONNECTION_IDLE`); agent and MCP
   tokens have no idle limit. Revocation is immediate.
 
+### The SSO cookie
+
+`iw_client` stays on `/api`. The site's [web services](services.md) need to know
+the visitor on every path, so a web connection has a second cookie:
+`iw_sso=<iws_...>; Path=/; Max-Age=400 days; HttpOnly; Secure; SameSite=Lax`,
+where the value is `iws_` + 43 base64url characters. Backend stores only the
+SHA-256.
+
+- It only names the visitor to [`GET /internal/authz`](services.md#what-the-proxy-asks).
+  No `/api` route accepts it, and the reverse proxy takes it out before a request
+  reaches a service.
+- It comes with `iw_client` at the claim of a new web connection, and `POST
+  /api/client/sso` gives it to a browser that has none: one connected before the
+  cookie existed, or one that lost it. That route keeps a valid cookie of the
+  same connection and renews its age. Other clients get 403 `access_denied`.
+- It dies with the connection: `DELETE /api/client/self` clears both cookies, and
+  a revoked or idle connection names nobody at once. Opening a service counts as
+  a use of the connection.
+- At most 5 per connection; the oldest goes.
+
 ### Fresh approval for admin routes
 
 `/api/admin/**` and `/api/moderation/**` take a web connection only within 30
@@ -336,8 +356,10 @@ client on create, renewal and claim (missing or invalid: 401
   protocol-1 preview byte for byte without it, and with `protocol=2` also
   `protocol`, `app` and `grants` ([below](#protocol-2)). Opening extends the
   challenge to 10 minutes after the first open. `CONNECT` needs the client kind
-  on and its entry active (403 `permission_denied`) and a free slot of the
-  entry (409 `business_rule_violation`); `RENEW` only the live connection's
+  on, its entry active and, for the client of a closed
+  [web service](services.md#a-services-client-app), a role in that service (else
+  403 `permission_denied`), and a free slot of the entry (409
+  `business_rule_violation`); `RENEW` only the live connection's
   owner (else 404). Both are checked again at approval.
 - Approve: only the opener; a repeated approval returns the same
   `connectionId`. Protocol 1: `granted` null; `sealedBundle` and `itmo` are
@@ -355,7 +377,7 @@ client on create, renewal and claim (missing or invalid: 401
   bundle in one statement: `connection`, `token` for a new connection other
   than the web's, `sealedBundle` when the phone sealed ITMO grants, `identity`
   when this approval granted it ([identity](#identity)). A new web connection
-  gets the token as the `iw_client` cookie instead. A confidential client's
+  gets the token as the `iw_client` cookie instead, and `iw_sso` with it. A confidential client's
   assertion is checked against the challenge's client before the claim secret.
   A wrong claim secret, an expired, already claimed or unknown challenge, and
   the renewal of a revoked connection are 404 `not_found`.
@@ -491,7 +513,8 @@ agent and phone routes. It is off by default.
 | `PUT /api/client/status` | `agent`, `mcp` | `ClientStatusRequest {itmo: "ok"\|"closed"\|"none", version?}` | `{}` |
 | `POST /api/client/sport/attempts/rejected` | self-hosted `itmo-widgets-agent` with `sport` | `SportRejectedAttemptRequest {attempt, lessonId}` | `{}`; [agent refusals](sport-automation.md#agent-refusals) |
 | `POST /api/client/pair/renew` | any | `RenewChallengeRequest {keyCommitment, grants?, clientAssertion?}` | `CreatedChallenge` |
-| `DELETE /api/client/self` | any | - | `{}`; clears the `iw_client` cookie |
+| `POST /api/client/sso` | `web` | - | `{}`; sets the [`iw_sso` cookie](#the-sso-cookie) |
+| `DELETE /api/client/self` | any | - | `{}`; clears the `iw_client` and `iw_sso` cookies |
 
 The app's bearer gets 403 `access_denied` on every client route. `DELETE
 /api/client/self` is the client's `unpair` and the web's `Выйти`: the same
@@ -776,6 +799,8 @@ marker stays on the connection after J8 removes the old challenge.
   credential); since V40 whether it was granted `identity`, and `scopes` may be
   empty. A revoked row keeps `itmo_sid` until the phone ends the session
   or it expires, then goes 90 days after revocation.
+- `sso_sessions` (V48): the hash of each `iw_sso` cookie, its connection and when
+  it was made. Rows of a revoked connection go with the hourly cleanup.
 - `connection_pair_challenges` (V25): the commitment, the claim secret's hash and the
   ciphertext until the claim; since V39 the registry entry (`client_id`), the
   requested grants (`requested_grants`, `[{id, required}]`, null on the previous

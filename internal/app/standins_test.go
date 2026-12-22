@@ -43,6 +43,8 @@ func TestEachModuleOff(t *testing.T) {
 		{"schedule", "GET", "/api/schedule/friends?date=2026-09-21", false},
 		{"moderation", "GET", "/api/moderation/cases", false},
 		{"connections", "GET", "/api/users/me/devices", false},
+		{"services", "GET", "/api/nav", true},
+		{"admin", "GET", "/api/admin/services", false},
 		{"admin", "GET", "/api/admin/dashboard", false},
 		{"admin", "GET", fmt.Sprintf("/api/admin/users?query=%d", ownerISU), false},
 		{"admin", "GET", fmt.Sprintf("/api/admin/users/%d", ownerISU), false},

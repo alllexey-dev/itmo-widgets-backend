@@ -54,6 +54,19 @@ func TestValuesAreReadAndProblemsNameTheVariableOnly(t *testing.T) {
 	}
 }
 
+func TestSiteOriginIsWhatABrowserSends(t *testing.T) {
+	for value, ok := range map[string]bool{"https://dev.widgets.example": true, "http://localhost:5173": true,
+		"https://widgets.example/": false, "https://widgets.example/app": false, "https://Widgets.example": false, "widgets.example": false} {
+		c, err := Load(env("SITE_ORIGIN", value))
+		if (err == nil) != ok || (ok && c.SiteOrigin != value) {
+			t.Errorf("%s: %v", value, err)
+		}
+	}
+	if c, err := Load(env()); err != nil || c.SiteOrigin != "https://widgets.alllexey.dev" {
+		t.Errorf("default %v", err)
+	}
+}
+
 func TestAnEmptyOptionalValueIsTheDefault(t *testing.T) {
 	c, err := Load(env("GEMINI_MODEL", "gemini-x", "SHEET_ANALYZER_SOCKET", "/run/a.sock"))
 	if err != nil || c.AISummary.Provider != "gemini" || c.AISummary.Model != "gemini-x" || c.AISummary.Socket != "/run/a.sock" {

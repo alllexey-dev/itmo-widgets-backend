@@ -28,6 +28,7 @@ type Config struct {
 	HTTP HTTP
 	Node Node
 
+	SiteOrigin      string // SITE_ORIGIN: the origin of the site's pages, whose requests may change data in its services
 	FirebaseKeyPath string // FIREBASE_KEY_PATH; empty: pushes are logged, not sent
 
 	ItmoID        ItmoID
@@ -248,6 +249,7 @@ func Load(lookup func(string) (string, bool), names []string) (*Config, error) {
 		},
 		HTTP:            HTTP{Port: r.integer("SERVER_PORT", 8080)},
 		Node:            Node{Name: r.str("NODE_NAME", "")},
+		SiteOrigin:      r.str("SITE_ORIGIN", "https://widgets.alllexey.dev"),
 		FirebaseKeyPath: r.str("FIREBASE_KEY_PATH", ""),
 		ItmoID: ItmoID{
 			JWKSURL:        "https://id.itmo.ru/auth/realms/itmo/protocol/openid-connect/certs",
@@ -418,6 +420,7 @@ func (c *Config) validate(r *reader) {
 	check(nodeName.MatchString(c.Node.Name), "NODE_NAME", "must be 1-64 characters of A-Z, a-z, 0-9, ., _ and -")
 	check(c.HTTP.Port > 0 && c.HTTP.Port < 65536, "SERVER_PORT", "must be a port")
 	check(c.DB.MaxConns >= 4, "DB_MAX_CONNS", "must be at least 4")
+	check(webOrigin(c.SiteOrigin), "SITE_ORIGIN", "must be an http(s) origin: scheme and host, no path")
 	check(c.Connections.WebIdle > 0, "WEB_CONNECTION_IDLE", "must be positive")
 	check(c.Connections.AdminMaxAge > 0, "WEB_ADMIN_MAX_AGE", "must be positive")
 	check(nodeName.MatchString(c.Connections.IdentityKeyID), "CONNECTIONS_IDENTITY_KEY_ID", "must be 1-64 characters of A-Z, a-z, 0-9, ., _ and -")
@@ -441,6 +444,12 @@ func (c *Config) validate(r *reader) {
 func webURL(s string) bool {
 	u, err := url.Parse(s)
 	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
+}
+
+// webOrigin: s as a browser writes it in the Origin header.
+func webOrigin(s string) bool {
+	u, err := url.Parse(s)
+	return err == nil && webURL(s) && s == u.Scheme+"://"+strings.ToLower(u.Host)
 }
 
 type reader struct {

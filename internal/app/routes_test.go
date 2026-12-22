@@ -19,6 +19,10 @@ var goOnly = map[string]bool{
 	"GET " + health.ReadyPath:  true,
 }
 
+// isInternal tells the routes only the reverse proxy and the site's services call (docs/contracts/services.md). They
+// are no part of the API clients are generated from, so neither the document nor the fixtures hold them.
+func isInternal(path string) bool { return strings.HasPrefix(path, "/internal/") }
+
 var wildcard = regexp.MustCompile(`\{[^}]*\}`)
 
 // routeKey is "METHOD /path" with every wildcard written {}: Spring and ServeMux use the same {name} syntax, and the
@@ -68,6 +72,9 @@ func TestRouteSet(t *testing.T) {
 
 	registered := map[string]bool{}
 	for _, r := range a.Routes() {
+		if isInternal(r.Path) {
+			continue
+		}
 		key := routeKey(r.Method, r.Path)
 		if goOnly[key] {
 			t.Errorf("%s is answered by the health middleware and must not be registered (module %s)", r.Pattern, r.Module)

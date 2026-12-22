@@ -76,6 +76,11 @@ func (m *Module) BindSheets(source ports.SheetWatchSource) {
 	m.watched = source
 }
 
+// BindServices installs the late dependency before any route can serve requests: services is built after connections.
+func (m *Module) BindServices(services ports.ServicePairing) {
+	m.pairing.services = services
+}
+
 // New builds the module. A malformed identity key is refused by the configuration at start; here it would only
 // leave identity unavailable.
 func New(deps Deps) *Module {
@@ -151,6 +156,12 @@ func (m *Module) Resolver() auth.ConnectionResolver { return m.resolver }
 
 // Sessions tells the ITMO.ID filter which sessions belong to connected clients.
 func (m *Module) Sessions() auth.ClientSessions { return m.resolver }
+
+// BrowserSessions resolves the iw_sso cookie.
+func (m *Module) BrowserSessions() ports.BrowserSessions { return m.resolver }
+
+// ClientConnections ends connections of a client whose service took the role away.
+func (m *Module) ClientConnections() ports.ClientConnections { return m.service }
 
 // Events is the agents' event log.
 func (m *Module) Events() ports.AgentEvents { return m.events }
@@ -237,6 +248,10 @@ func (f *facade) poll(ctx context.Context, agent *auth.Connection, after int64, 
 
 func (f *facade) isuOf(ctx context.Context, userID uuid.UUID) (int, error) {
 	return f.m.deps.Users.ISUOf(ctx, userID)
+}
+
+func (f *facade) ensureSSO(ctx context.Context, connectionID uuid.UUID, presented string) (string, error) {
+	return f.m.service.ensureSSO(ctx, connectionID, presented)
 }
 
 func (f *facade) connected(ctx context.Context, userID, connectionID uuid.UUID, client wire.ClientType, name string) {

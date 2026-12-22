@@ -2,7 +2,7 @@
 
 Backend is one Go program, split by feature into modules. A change to one
 feature stays inside its directory; code that every feature uses lives in
-`internal/platform`. The module shape, the switches and the list of the 19
+`internal/platform`. The module shape, the switches and the list of the 20
 modules are in [the Go rewrite](go-rewrite/README.md#modules); the layout was
 fixed in [features](go-rewrite/features.md#go-layout-fixed-by-wave-0).
 

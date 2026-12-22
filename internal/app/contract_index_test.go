@@ -13,13 +13,16 @@ import (
 
 // The port of the Kotlin ContractIndexTest over the Go router: index.json lists every fixture file and nothing else,
 // every http fixture's method and path is a registered route, and every registered route but the admin ones has a
-// fixture (the admin routes have theirs too: 41 of them).
+// fixture (the admin routes have theirs too: 47 of them).
 func TestContractIndex(t *testing.T) {
 	entries := contract.Index(t)
 	cfg := testConfig(t, noDatabase, "n-test")
 	a := build(t, cfg, newWorld(t).options(cfg, Options{}))
 	registered := map[string]bool{}
 	for _, r := range a.Routes() {
+		if isInternal(r.Path) {
+			continue
+		}
 		registered[routeKey(r.Method, r.Path)] = true
 	}
 
@@ -57,8 +60,8 @@ func TestContractIndex(t *testing.T) {
 			t.Errorf("route %s has no fixture in index.json", key)
 		}
 	}
-	if admin < 41 {
-		t.Errorf("%d admin fixtures, want at least the 41 admin routes", admin)
+	if admin < 47 {
+		t.Errorf("%d admin fixtures, want at least the 47 admin routes", admin)
 	}
 
 	var present []string

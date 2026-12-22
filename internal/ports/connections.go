@@ -51,6 +51,31 @@ type ConnectionLastUsed interface {
 	LastUsedByUser(ctx context.Context) (map[uuid.UUID]time.Time, error)
 }
 
+// BrowserSession is who an iw_sso cookie belongs to.
+type BrowserSession struct {
+	UserID uuid.UUID
+	ISU    int
+}
+
+// BrowserSessions resolves the iw_sso cookie of the site's pages (docs/contracts/connections.md#the-sso-cookie). It
+// only says who the visitor is; no route of the API accepts it.
+//
+// Consumer: services (GET /internal/authz).
+type BrowserSessions interface {
+	// BrowserSession is the owner of a live web connection the token belongs to, nil for any other token. A visit
+	// counts as a use of the connection.
+	BrowserSession(ctx context.Context, token string) (*BrowserSession, error)
+}
+
+// ClientConnections ends connections from outside the module.
+//
+// Consumer: services (revoking a role).
+type ClientConnections interface {
+	// RevokeOfClient revokes every live connection of userID to the registered client and returns their number.
+	// Requires the caller's tx, which holds the user row.
+	RevokeOfClient(ctx context.Context, userID uuid.UUID, clientID string) (int, error)
+}
+
 // Admin and statistics (consumed by admin in wave 2).
 
 // PairingStep is a step of a CONNECT pairing as the pairing counter counts it (Kotlin PairingStep).

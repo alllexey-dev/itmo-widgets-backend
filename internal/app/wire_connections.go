@@ -13,7 +13,7 @@ import (
 // file.
 //
 // Provides auth.ConnectionResolver and auth.ClientSessions (the security filters), AgentEvents and AgentReachability
-// (sport), ConnectionLastUsed (activity) and ConnectionsAdmin (admin). The CONNECTIONS usage row is m.Usage(),
+// (sport), ConnectionLastUsed (activity), BrowserSessions and ClientConnections (services) and ConnectionsAdmin (admin). The CONNECTIONS usage row is m.Usage(),
 // for the admin statistics.
 //
 // Interrupts closes when the process starts shutting down or loses the lease (interrupts.go): parked long-polls
@@ -45,9 +45,12 @@ func wireConnections(a *App) module.Module {
 	provide[ports.ConnectionLastUsed](a, m.LastUsed())
 	provide[ports.ConnectionsAdmin](a, m.Admin())
 	provide[ports.ConnectionsAccountDeletion](a, m.AccountDeletion())
-	// Sheets comes after connections. Until it is bound, the watch list is unavailable.
+	provide[ports.BrowserSessions](a, m.BrowserSessions())
+	provide[ports.ClientConnections](a, m.ClientConnections())
+	// Sheets and services come after connections. Until sheets is bound, the watch list is unavailable.
 	afterBuild(a, func() {
 		m.BindSheets(provided[ports.SheetWatchSource](a))
+		m.BindServices(provided[ports.ServicePairing](a))
 	})
 	addUsage(a, m.Usage())
 	return m

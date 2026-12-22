@@ -222,9 +222,11 @@ func TestActions(t *testing.T) {
 		"REVIEWS_SYNC_STARTED", "SERVICE_CREDENTIAL_REPLACED", "AI_SUMMARIES_RUN_STARTED", "AI_SUMMARY_HIDDEN",
 		"AI_SUMMARY_SHOWN", "AI_SUMMARY_REGENERATION_REQUESTED", "AGENT_ACCESS_GRANTED", "AGENT_ACCESS_REVOKED",
 		"CONNECTION_CLIENT_CHANGED",
+		// Added after the port.
+		"SERVICE_CHANGED", "SERVICE_SECRET_REPLACED", "SERVICE_ACCESS_GRANTED", "SERVICE_ACCESS_REVOKED",
 	}
 	got := Action("").EnumValues()
-	if len(got) != 14 || strings.Join(got, ",") != strings.Join(want, ",") {
+	if len(got) != 18 || strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("actions = %v, want %v", got, want)
 	}
 	for _, action := range Actions {

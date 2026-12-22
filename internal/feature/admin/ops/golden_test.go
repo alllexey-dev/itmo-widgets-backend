@@ -151,6 +151,36 @@ func (f *fakeBackend) updateConnectionClient(_ context.Context, id uuid.UUID, cl
 	return result[wire.ConnectionClientAdmin](f)
 }
 
+func (f *fakeBackend) services(_ context.Context, id uuid.UUID) ([]wire.AdminService, error) {
+	f.call("services", id)
+	return result[[]wire.AdminService](f)
+}
+
+func (f *fakeBackend) saveService(_ context.Context, id uuid.UUID, service string, r wire.AdminServiceRequest) (wire.AdminServiceSaved, error) {
+	f.call("saveService", id, service, r.Path, r.Visibility)
+	return result[wire.AdminServiceSaved](f)
+}
+
+func (f *fakeBackend) replaceServiceSecret(_ context.Context, id uuid.UUID, service string) (wire.AdminServiceSecret, error) {
+	f.call("replaceServiceSecret", id, service)
+	return result[wire.AdminServiceSecret](f)
+}
+
+func (f *fakeBackend) serviceAccess(_ context.Context, id uuid.UUID, service string) ([]wire.AdminServiceAccess, error) {
+	f.call("serviceAccess", id, service)
+	return result[[]wire.AdminServiceAccess](f)
+}
+
+func (f *fakeBackend) grantServiceAccess(_ context.Context, id uuid.UUID, service string, isu int, role string) (wire.AdminServiceAccess, error) {
+	f.call("grantServiceAccess", id, service, isu, role)
+	return result[wire.AdminServiceAccess](f)
+}
+
+func (f *fakeBackend) revokeServiceAccess(_ context.Context, id uuid.UUID, service string, isu int) (wire.AdminServiceRevocation, error) {
+	f.call("revokeServiceAccess", id, service, isu)
+	return result[wire.AdminServiceRevocation](f)
+}
+
 func (f *fakeBackend) reviewsSync(_ context.Context, id uuid.UUID) (wire.AdminReviewsSync, error) {
 	f.call("reviewsSync", id)
 	return result[wire.AdminReviewsSync](f)
@@ -261,6 +291,10 @@ var (
 	contractRestriction = uuid.MustParse("00000000-0000-4000-8000-000000000401")
 )
 
+// serviceBody is a valid entry of a web service.
+const serviceBody = `{"path":"/synthetic-service","name":"Закрытый сервис","icon":"data:image/svg+xml,%3Csvg/%3E","visibility":"closed",` +
+	`"roles":["member","admin"],"clientId":null}`
+
 type goldenCase struct {
 	method, path string
 	body         any
@@ -357,6 +391,20 @@ func goldenCases(t *testing.T) map[string]goldenCase {
 			load: loads[[]wire.ConnectionClientAdmin](), call: "connectionClients(%[1]s)"},
 		"adminConnectionClients_update": {method: "PUT", path: "/api/admin/connection-clients/itmo-mcp",
 			body: connectionClient, load: loads[wire.ConnectionClientAdmin](), call: "updateConnectionClient(%[1]s, itmo-mcp)"},
+
+		"adminServices_list": {method: "GET", path: "/api/admin/services", load: loads[[]wire.AdminService](),
+			call: "services(%[1]s)"},
+		"adminServices_save": {method: "PUT", path: "/api/admin/services/synthetic-service", body: serviceBody,
+			load: loads[wire.AdminServiceSaved](), call: "saveService(%[1]s, synthetic-service, /synthetic-service, closed)"},
+		"adminServices_replaceSecret": {method: "POST", path: "/api/admin/services/synthetic-service/secret",
+			load: loads[wire.AdminServiceSecret](), call: "replaceServiceSecret(%[1]s, synthetic-service)"},
+		"adminServices_access": {method: "GET", path: "/api/admin/services/synthetic-service/access",
+			load: loads[[]wire.AdminServiceAccess](), call: "serviceAccess(%[1]s, synthetic-service)"},
+		"adminServices_grant": {method: "PUT", path: fmt.Sprintf("/api/admin/services/synthetic-service/access/%d", friendISU),
+			body: `{"role":"member"}`, load: loads[wire.AdminServiceAccess](),
+			call: fmt.Sprintf("grantServiceAccess(%%[1]s, synthetic-service, %d, member)", friendISU)},
+		"adminServices_revoke": {method: "DELETE", path: fmt.Sprintf("/api/admin/services/synthetic-service/access/%d", friendISU),
+			load: loads[wire.AdminServiceRevocation](), call: fmt.Sprintf("revokeServiceAccess(%%[1]s, synthetic-service, %d)", friendISU)},
 	}
 }
 
@@ -364,7 +412,7 @@ func goldenCases(t *testing.T) map[string]goldenCase {
 // the call the route made with the Kotlin contract test's.
 func TestGolden(t *testing.T) {
 	cases := goldenCases(t)
-	if len(cases) != 34 {
+	if len(cases) != 40 {
 		t.Fatalf("%d cases, want one per route", len(cases))
 	}
 	for name, c := range cases {

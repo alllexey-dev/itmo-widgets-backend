@@ -10,7 +10,7 @@
 -- are withdrawn, reports on them are removed. Moderation history and the admin audit point at the placeholder
 -- instead of the account.
 --
--- Covers the schema of V1-V47. A later migration that references users needs a
+-- Covers the schema of V1-V48. A later migration that references users needs a
 -- matching change here and in AccountDeletionRunbookTest. V44 (job_leader and the lease columns of the three job
 -- state tables) holds instance names, no account data: nothing here touches it. Running it again for the same
 -- ISU changes nothing; an account recreated after the deletion is deleted into a new placeholder.
@@ -296,6 +296,13 @@ BEGIN
     DELETE FROM stats_user_active_weeks WHERE user_id = v_user;
     GET DIAGNOSTICS v_rows = ROW_COUNT;
     INSERT INTO account_deletion_report (table_name, action, affected) VALUES ('stats_user_active_weeks', 'deleted', v_rows);
+    -- Roles in web services are keyed by ISU without a foreign key; sso_sessions went with the connections.
+    DELETE FROM service_access WHERE isu = v_isu;
+    GET DIAGNOSTICS v_rows = ROW_COUNT;
+    INSERT INTO account_deletion_report (table_name, action, affected) VALUES ('service_access', 'deleted', v_rows);
+    UPDATE service_access SET granted_by = v_placeholder_isu WHERE granted_by = v_isu;
+    GET DIAGNOSTICS v_rows = ROW_COUNT;
+    INSERT INTO account_deletion_report (table_name, action, affected) VALUES ('service_access', 'grantor moved to placeholder', v_rows);
     -- Lessons are keyed by ISU without a foreign key.
     DELETE FROM schedule_lessons WHERE user_isu = v_isu;
     GET DIAGNOSTICS v_rows = ROW_COUNT;

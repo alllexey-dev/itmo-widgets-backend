@@ -152,6 +152,7 @@ func (l *deletionLog) deleters() AccountDeleters {
 		Social: fakeUserDeletion{l, "Social"}, Push: fakeUserDeletion{l, "Push"},
 		SportQueue: fakeUserDeletion{l, "SportQueue"}, SportCatalog: fakeUserDeletion{l, "SportCatalog"},
 		Connections: fakeUserDeletion{l, "Connections"}, Activity: fakeUserDeletion{l, "Activity"},
+		Services: fakeServicesDeletion{l},
 	}
 }
 
@@ -207,6 +208,12 @@ type fakeScheduleDeletion struct{ l *deletionLog }
 func (f fakeScheduleDeletion) DeleteAccount(ctx context.Context, user uuid.UUID, isu int, placeholder uuid.UUID,
 	kept []ports.ScheduleFlowKey) error {
 	return f.l.record(ctx, "Schedule %s %d %s %v", user, isu, placeholder, kept)
+}
+
+type fakeServicesDeletion struct{ l *deletionLog }
+
+func (f fakeServicesDeletion) DeleteAccount(ctx context.Context, isu, placeholderISU int) error {
+	return f.l.record(ctx, "Services %d %d", isu, placeholderISU)
 }
 
 type fakeUserDeletion struct {
@@ -302,6 +309,7 @@ func TestDeleteAccountOrderAndPlaceholder(t *testing.T) {
 		"SportCatalog " + account.String(),
 		"Connections " + account.String(),
 		"Activity " + account.String(),
+		fmt.Sprintf("Services 975001 %d", placeholderISU),
 	}
 	if !slices.Equal(f.log.calls, want) {
 		t.Errorf("calls\n%v\nwant\n%v", f.log.calls, want)

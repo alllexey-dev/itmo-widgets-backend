@@ -79,9 +79,11 @@ type claim struct {
 	waiting bool
 	opened  bool
 
-	userID       uuid.UUID
-	kind         wire.PairKind
-	token        *string
+	userID uuid.UUID
+	kind   wire.PairKind
+	token  *string
+	// sso is the iw_sso token of a new web connection.
+	sso          *string
 	connection   wire.ConnectionInfo
 	sealedBundle []byte
 	identity     *string
@@ -101,6 +103,8 @@ type pairing struct {
 	users      ports.UserReader
 	locker     ports.UserLocker
 	steps      *metrics.DailyCounter
+	// services is bound after the build (BindServices); nil restricts no client.
+	services ports.ServicePairing
 
 	renewLimiter    *ratelimit.Window
 	claimLimiter    *ratelimit.Window
@@ -676,7 +680,7 @@ func (p *pairing) claimed(ctx context.Context, ch *challenge, now time.Time) (cl
 	} else if n != 1 {
 		return claim{}, pairingNotFound()
 	}
-	var token *string
+	var token, sso *string
 	if ch.Kind == wire.PairKindConnect {
 		t := auth.TokenPrefix + randomSecret()
 		hash := sha256Hex(t)
@@ -685,6 +689,13 @@ func (p *pairing) claimed(ctx context.Context, ch *challenge, now time.Time) (cl
 			return claim{}, err
 		}
 		token = &t
+		if c.Client == wire.ClientTypeWeb {
+			s, err := p.service.mintSSO(ctx, c.ID)
+			if err != nil {
+				return claim{}, err
+			}
+			sso = &s
+		}
 	}
 	p.log.Info("pairing challenge claimed", "challenge", ch.ID, "kind", ch.Kind, "client", clientName(ch.Client), "user", c.UserID)
 	p.count(ctx, ports.PairingStepClaimed, ch.Kind, ch.Client)
@@ -709,7 +720,7 @@ func (p *pairing) claimed(ctx context.Context, ch *challenge, now time.Time) (cl
 		return claim{}, err
 	}
 	return claim{
-		userID: c.UserID, kind: ch.Kind, token: token, connection: info, sealedBundle: ch.SealedBundle, identity: identity,
+		userID: c.UserID, kind: ch.Kind, token: token, sso: sso, connection: info, sealedBundle: ch.SealedBundle, identity: identity,
 	}, nil
 }
 
@@ -778,7 +789,8 @@ func (p *pairing) count(ctx context.Context, step ports.PairingStep, kind wire.P
 	}
 }
 
-// requireTarget: CONNECT needs the client kind on and the client active (403) and a free slot of the client (409);
+// requireTarget: CONNECT needs the client kind on and the client active (403), a role in the service the client belongs
+// to, if any (403), and a free slot of the client (409);
 // RENEW only the live connection's owner.
 func (p *pairing) requireTarget(ctx context.Context, userID uuid.UUID, ch *challenge) error {
 	switch ch.Kind {
@@ -789,6 +801,14 @@ func (p *pairing) requireTarget(ctx context.Context, userID uuid.UUID, ch *chall
 		}
 		if client.Status != wire.ClientStatusActive || !p.access.enabled(ch.Client) {
 			return apierr.PermissionDeniedf("This kind of client is turned off for this account")
+		}
+		if p.services != nil {
+			// The same answer as for a client that is off: it does not tell that a role would help.
+			if allowed, err := p.services.MayPair(ctx, userID, client.ID); err != nil {
+				return err
+			} else if !allowed {
+				return apierr.PermissionDeniedf("This kind of client is turned off for this account")
+			}
 		}
 		max := p.cfg.MaxPerClient
 		if client.MaxPerUser != nil {

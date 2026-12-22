@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+Migration V48 is additive. The 1.26.0 server can run on the new schema.
+
+- [Web services of the site](docs/contracts/services.md): a registry of services
+  under paths of `widgets.alllexey.dev`, one role per person and service, granted
+  and revoked by an admin and audited. The reverse proxy asks `GET /internal/authz`
+  who the visitor is; a closed service is a 404 to everyone without a role.
+  `GET /api/nav` lists what the caller may open, `GET /internal/services/{id}/access`
+  gives a service its people. A closed service may own a client app: pairing it
+  needs the role, and revoking the role revokes the connection (ITMO.Widgets#889).
+  Contract change: `openapi`, `siteNav`, `siteNavAnonymous`, `issueClientSso`,
+  `adminServices_*`, `AdminAuditAction` `SERVICE_*`.
+- Browsers get a second cookie, [`iw_sso`](docs/contracts/connections.md#the-sso-cookie),
+  with a new connection or from `POST /api/client/sso`; signing out clears both.
+- New optional variable `SITE_ORIGIN` (default `https://widgets.alllexey.dev`): the
+  development stand needs its own origin there.
+
 ## 1.26.0 - 2026-12-22
 
 No migrations. Admin access and moderation need the web of the same day; the

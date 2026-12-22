@@ -488,6 +488,54 @@
     "minCore": "1.8.0"
   },
   {
+    "id": "adminServices_access",
+    "kind": "http",
+    "method": "GET",
+    "path": "/api/admin/services/{id}/access",
+    "file": "http/admin/adminServices_access.json",
+    "minCore": "1.8.0"
+  },
+  {
+    "id": "adminServices_grant",
+    "kind": "http",
+    "method": "PUT",
+    "path": "/api/admin/services/{id}/access/{isu}",
+    "file": "http/admin/adminServices_grant.json",
+    "minCore": "1.8.0"
+  },
+  {
+    "id": "adminServices_list",
+    "kind": "http",
+    "method": "GET",
+    "path": "/api/admin/services",
+    "file": "http/admin/adminServices_list.json",
+    "minCore": "1.8.0"
+  },
+  {
+    "id": "adminServices_replaceSecret",
+    "kind": "http",
+    "method": "POST",
+    "path": "/api/admin/services/{id}/secret",
+    "file": "http/admin/adminServices_replaceSecret.json",
+    "minCore": "1.8.0"
+  },
+  {
+    "id": "adminServices_revoke",
+    "kind": "http",
+    "method": "DELETE",
+    "path": "/api/admin/services/{id}/access/{isu}",
+    "file": "http/admin/adminServices_revoke.json",
+    "minCore": "1.8.0"
+  },
+  {
+    "id": "adminServices_save",
+    "kind": "http",
+    "method": "PUT",
+    "path": "/api/admin/services/{id}",
+    "file": "http/admin/adminServices_save.json",
+    "minCore": "1.8.0"
+  },
+  {
     "id": "adminStats_audience",
     "kind": "http",
     "method": "GET",
@@ -944,6 +992,14 @@
     "minCore": "1.2.0"
   },
   {
+    "id": "issueClientSso",
+    "kind": "http",
+    "method": "POST",
+    "path": "/api/client/sso",
+    "file": "http/client/issueClientSso.json",
+    "minCore": "1.8.0"
+  },
+  {
     "id": "latestAppVersion",
     "kind": "http",
     "method": "GET",
@@ -1341,6 +1397,22 @@
     "method": "POST",
     "path": "/api/users/me/installs/{instanceId}/sign-out",
     "file": "http/connections/signOutInstall.json",
+    "minCore": "1.8.0"
+  },
+  {
+    "id": "siteNav",
+    "kind": "http",
+    "method": "GET",
+    "path": "/api/nav",
+    "file": "http/services/siteNav.json",
+    "minCore": "1.8.0"
+  },
+  {
+    "id": "siteNavAnonymous",
+    "kind": "http",
+    "method": "GET",
+    "path": "/api/nav",
+    "file": "http/services/siteNavAnonymous.json",
     "minCore": "1.8.0"
   },
   {

@@ -43,6 +43,10 @@ const (
 	AdminAuditActionAgentAccessGranted             AdminAuditAction = "AGENT_ACCESS_GRANTED"
 	AdminAuditActionAgentAccessRevoked             AdminAuditAction = "AGENT_ACCESS_REVOKED"
 	AdminAuditActionConnectionClientChanged        AdminAuditAction = "CONNECTION_CLIENT_CHANGED"
+	AdminAuditActionServiceChanged                 AdminAuditAction = "SERVICE_CHANGED"
+	AdminAuditActionServiceSecretReplaced          AdminAuditAction = "SERVICE_SECRET_REPLACED"
+	AdminAuditActionServiceAccessGranted           AdminAuditAction = "SERVICE_ACCESS_GRANTED"
+	AdminAuditActionServiceAccessRevoked           AdminAuditAction = "SERVICE_ACCESS_REVOKED"
 )
 
 func (AdminAuditAction) EnumValues() []string {
@@ -50,7 +54,8 @@ func (AdminAuditAction) EnumValues() []string {
 		"ROLE_GRANTED", "ROLE_REVOKED", "MODERATION_SETTINGS_CHANGED", "APP_VERSION_CHANGED", "SPORT_SETTINGS_CHANGED",
 		"REVIEWS_SYNC_STARTED", "SERVICE_CREDENTIAL_REPLACED", "AI_SUMMARIES_RUN_STARTED", "AI_SUMMARY_HIDDEN",
 		"AI_SUMMARY_SHOWN", "AI_SUMMARY_REGENERATION_REQUESTED", "AGENT_ACCESS_GRANTED", "AGENT_ACCESS_REVOKED",
-		"CONNECTION_CLIENT_CHANGED",
+		"CONNECTION_CLIENT_CHANGED", "SERVICE_CHANGED", "SERVICE_SECRET_REPLACED", "SERVICE_ACCESS_GRANTED",
+		"SERVICE_ACCESS_REVOKED",
 	}
 }
 

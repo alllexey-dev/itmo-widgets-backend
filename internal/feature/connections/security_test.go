@@ -53,10 +53,10 @@ func TestSecurityAnonymousCreateAndClaimWebCookie(t *testing.T) {
 	}
 	w.b.taken()
 
-	token := "iwc_" + strings.Repeat("A", 43)
+	token, sso := "iwc_"+strings.Repeat("A", 43), "iws_"+strings.Repeat("S", 43)
 	web := webConnection()
 	web.ID = agentConnectionID
-	w.b.claimed = claim{userID: w.viewer, kind: wire.PairKindConnect, token: &token, connection: web}
+	w.b.claimed = claim{userID: w.viewer, kind: wire.PairKindConnect, token: &token, sso: &sso, connection: web}
 	res = w.s.Do(t, "POST", claimPath, body, cookie("stale"))
 	wantStatus(t, res, 200, "")
 	var data map[string]json.RawMessage
@@ -64,9 +64,13 @@ func TestSecurityAnonymousCreateAndClaimWebCookie(t *testing.T) {
 	if string(data["status"]) != `"CLAIMED"` || string(data["token"]) != "null" {
 		t.Fatalf("web claim %s", res.Body)
 	}
-	set := res.Header.Get("Set-Cookie")
-	if !strings.HasPrefix(set, "iw_client="+token+"; Path=/api; Max-Age=34560000;") || !strings.HasSuffix(set, cookieFlags) {
-		t.Fatalf("cookie %s", set)
+	set := res.Header.Values("Set-Cookie")
+	if len(set) != 2 || !strings.HasPrefix(set[0], "iw_client="+token+"; Path=/api; Max-Age=34560000;") || !strings.HasSuffix(set[0], cookieFlags) ||
+		!strings.HasPrefix(set[1], "iw_sso="+sso+"; Path=/; Max-Age=34560000;") || !strings.HasSuffix(set[1], ssoFlags) {
+		t.Fatalf("cookies %q", set)
+	}
+	if strings.Contains(string(res.Body), sso) {
+		t.Fatal("the body carries the iw_sso token")
 	}
 	wantCalls(t, w.b.taken(), "claim "+challengeID.String()+" "+sampleSecret+" <nil>",
 		"connected "+w.viewer.String()+" "+agentConnectionID.String()+" web Chrome, macOS")
@@ -195,8 +199,9 @@ func TestSecurityClientRoutesByClientType(t *testing.T) {
 
 	res := w.s.Do(t, "DELETE", "/api/client/self", nil, asWeb())
 	wantStatus(t, res, 200, "")
-	if set := res.Header.Get("Set-Cookie"); !strings.HasPrefix(set, "iw_client=; Path=/api; Max-Age=0;") || !strings.HasSuffix(set, cookieFlags) {
-		t.Fatalf("cookie %s", set)
+	if set := res.Header.Values("Set-Cookie"); len(set) != 2 || !strings.HasPrefix(set[0], "iw_client=; Path=/api; Max-Age=0;") ||
+		!strings.HasSuffix(set[0], cookieFlags) || !strings.HasPrefix(set[1], "iw_sso=; Path=/; Max-Age=0;") {
+		t.Fatalf("cookies %q", set)
 	}
 	wantCalls(t, w.b.taken(), "revoke "+w.viewer.String()+" "+agentConnectionID.String())
 	wantStatus(t, w.s.Do(t, "DELETE", "/api/client/self", nil, phone()), 403, "")
@@ -271,4 +276,31 @@ func TestSecurityTextsFollowAcceptLanguage(t *testing.T) {
 	if got := open(apitest.Header("Accept-Language", "ru")); got != "ru Имя и номер ИСУ" {
 		t.Fatalf("ru: %s", got)
 	}
+}
+
+const ssoFlags = "; Secure; HttpOnly; SameSite=Lax"
+
+// Only a connected browser gets iw_sso, with the header of every cookie request; the token is in the cookie alone.
+func TestSecuritySSOCookieIsForTheWeb(t *testing.T) {
+	w := newWebHarness(t, webConnectionID, "sport")
+	w.b.sso = "iws_" + strings.Repeat("S", 43)
+	path := "/api/client/sso"
+	held := func(_ testing.TB, _ *apitest.Server, r *http.Request) {
+		r.AddCookie(&http.Cookie{Name: auth.SSOCookieName, Value: "iws_held"})
+	}
+
+	wantStatus(t, w.s.Do(t, "POST", path, nil), 401, "unauthorized")
+	for _, who := range []apitest.With{asAgent(), asMcp(), phone()} {
+		wantStatus(t, w.s.Do(t, "POST", path, nil, who), 403, "")
+	}
+	wantStatus(t, w.s.Do(t, "POST", path, nil, cookie(webToken)), 403, "csrf")
+	wantCalls(t, w.b.taken())
+
+	res := w.s.Do(t, "POST", path, nil, asWeb(), held)
+	wantStatus(t, res, 200, "")
+	if set := res.Header.Values("Set-Cookie"); len(set) != 1 || !strings.HasPrefix(set[0], "iw_sso="+w.b.sso+"; Path=/; Max-Age=34560000;") ||
+		!strings.HasSuffix(set[0], ssoFlags) || strings.Contains(string(res.Body), w.b.sso) {
+		t.Fatalf("cookies %q, body %s", set, res.Body)
+	}
+	wantCalls(t, w.b.taken(), "ensureSSO "+webConnectionID.String()+" iws_held")
 }

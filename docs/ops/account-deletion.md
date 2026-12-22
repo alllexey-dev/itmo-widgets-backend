@@ -8,7 +8,7 @@ A user who asks by e-mail or Telegram instead
 with [`account-deletion.sql`](account-deletion.sql), as below. The deadline is
 30 days from the request.
 
-The script needs the V47 schema (including agent deliveries). On an
+The script needs the V48 schema (including web services). On an
 older schema it stops at the first missing table or sequence and changes
 nothing.
 
@@ -19,9 +19,10 @@ nothing.
 | Identity from the ITMO.ID token | `users` (ISU, name, family and given name, picture, email, gender, day and month of birth), `user_study_groups` |
 | Settings and roles | `user_settings`, `user_roles`, `user_restrictions` |
 | Devices | `push_devices` (FCM token, device name, install id, last reported app build) |
-| Connected clients | `connections` (agents, MCP servers and web: token hashes, names, scopes, ITMO.ID session ids), `connection_pair_challenges` (opened by the account or renewing its connections), `connection_session_deliveries` (opaque offer, session awaiting closure or receipt), `connection_users` (event sequence, the inert agent beta grant), `connection_events` |
+| Connected clients | `connections` (agents, MCP servers and web: token hashes, names, scopes, ITMO.ID session ids), `connection_pair_challenges` (opened by the account or renewing its connections), `connection_session_deliveries` (opaque offer, session awaiting closure or receipt), `connection_users` (event sequence, the inert agent beta grant), `connection_events`, `sso_sessions` (hashes of the `iw_sso` cookies, gone with their connection) |
 | Client statistics | `client_installs` (the account's app installs and connections with their builds and the installs' ITMO.ID session ids; `stats_clients_daily` holds no account data and stays) |
 | Activity | `stats_user_active_weeks` (the weeks in which the account made a request; `stats_people_daily` holds no account data and stays) |
+| Web services | `service_access` (the account's roles, by ISU without a foreign key; a role it granted to someone else stays and names the placeholder) |
 | Friends | `friendships` (both directions) |
 | Schedule | `schedule_lessons` (by ISU, no foreign key), `schedule_flows` |
 | Sport | `sport_auto_sign_entries`, `sport_free_sign_entries`, `sport_bookings`, `sport_slot_subscriptions` (with their `sport_slot_occurrences`), `sport_attempts` and their `sport_attempt_reports` |

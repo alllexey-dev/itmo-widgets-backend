@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/feature/moderation"
+	"github.com/alllexey-dev/itmo-widgets-backend/internal/feature/services"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/feature/users"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/auth"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/client"
@@ -139,7 +140,7 @@ func newWorld(t *testing.T) *world {
 		Clients: fakeClients{w: w}, Connections: fakeConnections{w: w}, AppVersions: fakeVersions{w},
 		SportCatalog: fakeCatalog{w: w}, SportQueue: fakeQueue{w: w}, SheetRules: fakeSheets{w},
 		Credentials: fakeCredentials{w: w}, Reviews: fakeReviews{w: w}, ReviewsSync: fakeSync{w}, Summaries: fakeSummaries{w},
-		TeacherNames: fakeNames{w},
+		TeacherNames: fakeNames{w}, Services: servicesProbe{services.New(services.Deps{DB: d, Clock: w.clock, Log: log, Locker: us}).Admin(), w},
 	}
 	return w
 }
@@ -253,6 +254,42 @@ func (w *world) web(user uuid.UUID, fresh bool) apitest.With {
 	return func(_ testing.TB, _ *apitest.Server, r *http.Request) {
 		r.AddCookie(&http.Cookie{Name: auth.CookieName, Value: token})
 	}
+}
+
+// servicesProbe is the real registry of web services; it records that a caller reached it.
+type servicesProbe struct {
+	ports.ServicesAdmin
+	w *world
+}
+
+func (p servicesProbe) Services(ctx context.Context) ([]ports.WebServiceEntry, error) {
+	p.w.touch("Services")
+	return p.ServicesAdmin.Services(ctx)
+}
+
+func (p servicesProbe) SaveService(ctx context.Context, s ports.WebService) (ports.SavedWebService, error) {
+	p.w.touch("SaveService")
+	return p.ServicesAdmin.SaveService(ctx, s)
+}
+
+func (p servicesProbe) NewSecret(ctx context.Context, id string) (string, error) {
+	p.w.touch("NewSecret")
+	return p.ServicesAdmin.NewSecret(ctx, id)
+}
+
+func (p servicesProbe) Access(ctx context.Context, id string) ([]ports.ServiceAccess, error) {
+	p.w.touch("Access")
+	return p.ServicesAdmin.Access(ctx, id)
+}
+
+func (p servicesProbe) Grant(ctx context.Context, id string, isu int, role string, by int) (ports.ServiceAccess, *string, error) {
+	p.w.touch("Grant")
+	return p.ServicesAdmin.Grant(ctx, id, isu, role, by)
+}
+
+func (p servicesProbe) Revoke(ctx context.Context, id string, isu int) (*ports.RevokedServiceAccess, error) {
+	p.w.touch("Revoke")
+	return p.ServicesAdmin.Revoke(ctx, id, isu)
 }
 
 type noPush struct{}

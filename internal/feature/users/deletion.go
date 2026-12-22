@@ -43,13 +43,14 @@ type AccountDeleters struct {
 	SportCatalog ports.SportCatalogAccountDeletion
 	Connections  ports.ConnectionsAccountDeletion
 	Activity     ports.ActivityAccountDeletion
+	Services     ports.ServicesAccountDeletion
 }
 
 func (d AccountDeleters) missing() error {
 	for name, port := range map[string]any{
 		"Cases": d.Cases, "Links": d.Links, "Reviews": d.Reviews, "Moderation": d.Moderation, "Schedule": d.Schedule,
 		"Social": d.Social, "Push": d.Push, "SportQueue": d.SportQueue, "SportCatalog": d.SportCatalog,
-		"Connections": d.Connections, "Activity": d.Activity,
+		"Connections": d.Connections, "Activity": d.Activity, "Services": d.Services,
 	} {
 		if port == nil {
 			return fmt.Errorf("users: account deletion has no %s port", name)
@@ -161,6 +162,9 @@ func (s *Service) DeleteAccount(ctx context.Context, isu int) error {
 			if err := step.run(ctx, user); err != nil {
 				return fmt.Errorf("users: delete the %s of an account: %w", step.name, err)
 			}
+		}
+		if err := d.Services.DeleteAccount(ctx, isu, placeholderISU); err != nil {
+			return fmt.Errorf("users: delete the service roles of an account: %w", err)
 		}
 		for _, sql := range []string{
 			`DELETE FROM user_study_groups WHERE user_id = $1`,

@@ -94,7 +94,7 @@ func (j *jobs) expireChallenges(ctx context.Context) error {
 
 // retention (J9), hourly: expired and surplus events go; approvals nobody claimed and idle web connections are
 // revoked; revoked connections forget an ITMO.ID session that expired or that the phone ended, and go 90 days after
-// their revocation once they hold none.
+// their revocation once they hold none. The iw_sso hashes of revoked connections go at once.
 func (j *jobs) retention(ctx context.Context) error {
 	return j.fenced(ctx, func(ctx context.Context) error {
 		now := j.clock.Now()
@@ -109,6 +109,9 @@ func (j *jobs) retention(ctx context.Context) error {
 			j.log.Info("unclaimed or idle connections revoked", "count", revoked)
 		}
 		if _, err := j.store.forgetEndedSessions(ctx, now); err != nil {
+			return err
+		}
+		if err := j.store.deleteRevokedSSO(ctx); err != nil {
 			return err
 		}
 		_, err = j.store.deleteRevokedBefore(ctx, now.Add(-revokedRetention))

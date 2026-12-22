@@ -60,6 +60,7 @@ func wireUsers(a *App) module.Module {
 			SportCatalog: provided[ports.SportCatalogAccountDeletion](a),
 			Connections:  provided[ports.ConnectionsAccountDeletion](a),
 			Activity:     provided[ports.ActivityAccountDeletion](a),
+			Services:     provided[ports.ServicesAccountDeletion](a),
 		})
 	})
 	return m

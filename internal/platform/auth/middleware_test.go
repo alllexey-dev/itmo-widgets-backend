@@ -398,6 +398,8 @@ func TestJWTAuthNotEnrolled(t *testing.T) {
 		{"GET", "/api/users/me/consent", 403, false},
 		{"PUT", "/api/users/me/consent/", 403, false},
 		{"GET", "/api/app/version-info", 204, false},
+		{"GET", "/api/nav", 204, false},
+		{"GET", "/internal/authz", 204, false},
 		{"GET", "/api/users/me/privacy", 403, false},
 		{"POST", "/api/pair/challenges", 403, false},
 		{"GET", "/api/pair/jwks", 403, false},
@@ -552,7 +554,14 @@ func TestPermitted(t *testing.T) {
 		{"POST", "/api/pair/challenges", true},
 		{"POST", "/api/pair/challenges/abc/claim", true},
 		{"GET", "/api/pair/jwks", true},
+		{"GET", "/api/nav", true},
+		{"GET", "/internal/authz", true},
+		{"GET", "/internal/services/map/access", true},
 
+		{"POST", "/api/nav", false},
+		{"GET", "/api/nav/", false},
+		{"GET", "/internal", false},
+		{"GET", "/internals", false},
 		{"HEAD", "/api/pair/jwks", false},
 		{"POST", "/api/pair/jwks", false},
 		{"GET", "/api/pair/jwks/", false},
@@ -713,5 +722,30 @@ func TestCookies(t *testing.T) {
 	if err != nil || parsed.Name != CookieName || parsed.Value != "iwc_tok" || parsed.Path != "/api" || !parsed.HttpOnly ||
 		!parsed.Secure || parsed.SameSite != http.SameSiteStrictMode || parsed.Domain != "" {
 		t.Errorf("%+v %v", parsed, err)
+	}
+
+	now := time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
+	if got, want := IssueSSOCookie("iws_tok", now), "iw_sso=iws_tok; Path=/; Max-Age=34560000; Expires=Wed, 19 Jan 2028 10:00:00 GMT; Secure; HttpOnly; SameSite=Lax"; got != want {
+		t.Errorf("issue iw_sso:\n got %s\nwant %s", got, want)
+	}
+	if got := ClearSSOCookie(); got != "iw_sso=; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Secure; HttpOnly; SameSite=Lax" {
+		t.Errorf("clear iw_sso: %s", got)
+	}
+}
+
+// The proxy asks with the visitor's headers: no credential of theirs is looked up on /internal.
+func TestInternalRoutesUseNoCredential(t *testing.T) {
+	r := newRealm(t, "enforce")
+	res, users := &fakeResolver{}, enrolledUsers()
+	for _, header := range []string{agentToken, r.token(t, nil)} {
+		end := &sink{}
+		h := ConnectionAuth(res, nil)(JWTAuth(r.verifier, users, nil, nil)(end))
+		rec := serve(h, request{method: "GET", target: "/internal/authz?service=map", authorization: bearerHeader(header)})
+		if rec.Code != 204 || end.principal != nil {
+			t.Errorf("%d %+v", rec.Code, end.principal)
+		}
+	}
+	if len(res.resolved) != 0 || users.lookups != 0 {
+		t.Errorf("resolved %v, %d lookups", res.resolved, users.lookups)
 	}
 }

@@ -1,5 +1,5 @@
 // Package ops is the operations half of the admin module: /api/admin/{users,friends,system,moderation,reviews,
-// connection-clients}. It ports the Kotlin controllers and services behind them (AdminUsersService,
+// connection-clients,services}. It ports the Kotlin controllers and services behind them (AdminUsersService,
 // AdminFriendsService, AdminSystemService, AdminSheetRulesService, AdminConnectionClientsService, AdminReviewsService,
 // AdminAiSummariesService and the admin-facing part of AdminModerationService) and the helpers they share
 // (AdminSearch, AdminUserSummaries, AdminRestrictionViews).
@@ -61,6 +61,7 @@ type Deps struct {
 	Summaries       ports.SummariesAdmin
 	// TeacherNames names teachers after the transactions; nil leaves every name unknown.
 	TeacherNames ports.TeacherNames
+	Services     ports.ServicesAdmin
 }
 
 // Handlers are the routes of the half.
