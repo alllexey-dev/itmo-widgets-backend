@@ -76,6 +76,9 @@ type Job struct {
 	Group string
 	// WaitForGroup defers one scheduled cron firing until the group frees up. No backlog on lease loss.
 	WaitForGroup bool
+	// KeepTrigger remembers a Trigger that met a run of this job or of its group and fires the job once when that
+	// run ends: the run may already have read its queue for the last time. No backlog on lease loss.
+	KeepTrigger bool
 	// Run does the work. Its context is cancelled by StopLeaderJobs (Leader jobs), Stop, and the context of Start.
 	Run func(ctx context.Context) error
 }
@@ -112,6 +115,7 @@ type job struct {
 
 	next      time.Time
 	waiting   bool // a scheduled cron firing deferred until another job of its group finishes
+	triggered bool // a Trigger kept until the run it met ends
 	running   bool
 	scheduled bool // the running run was a scheduled firing of an Every job: its end plans the next one
 	cancel    context.CancelFunc
@@ -301,7 +305,7 @@ func (s *Scheduler) RunDue() []string {
 		if j.next.IsZero() || j.next.After(now) {
 			continue
 		}
-		j.waiting = false
+		j.waiting, j.triggered = false, false
 		ok := s.fire(j, now, held, true)
 		switch {
 		case j.Every == 0:
@@ -321,7 +325,7 @@ func (s *Scheduler) RunDue() []string {
 // Trigger fires the job now, outside its schedule, under the same rules: not while it runs, not while its group
 // runs, a Leader job only while the gate is held. It does not move the planned firings. It reports whether the job
 // started. Tests use it to run a job at once; features use it as the Kotlin kick() of a job (a run requested after
-// a user action, dropped when one is going).
+// a user action, dropped when one is going unless the job has KeepTrigger).
 func (s *Scheduler) Trigger(name string) (bool, error) {
 	held, epoch := s.held()
 	s.mu.Lock()
@@ -352,6 +356,11 @@ func (s *Scheduler) running() bool {
 // fire starts a run of j unless a rule skips it. Under s.mu.
 func (s *Scheduler) fire(j *job, now time.Time, held, scheduled bool) bool {
 	switch {
+	case j.running && !scheduled && j.KeepTrigger:
+		if held || j.Scope == Local {
+			j.triggered = true
+		}
+		return false
 	case j.running:
 		s.log.Info("job skipped: the previous run is still going", "job", j.Name)
 		return false
@@ -363,6 +372,10 @@ func (s *Scheduler) fire(j *job, now time.Time, held, scheduled bool) bool {
 			if other != j && other.Group == j.Group && other.running {
 				if scheduled && j.WaitForGroup {
 					j.waiting = true
+					return false
+				}
+				if !scheduled && j.KeepTrigger {
+					j.triggered = true
 					return false
 				}
 				s.log.Info("job skipped: another job of its group runs", "job", j.Name, "group", j.Group, "running", other.Name)
@@ -400,10 +413,11 @@ func (s *Scheduler) run(ctx context.Context, j *job) {
 	if j.scheduled && s.running() {
 		j.next = j.lastEnd.Add(j.Every)
 	}
-	if j.Group != "" && s.running() {
+	if s.running() {
 		// Wake the scheduler rather than starting a job here. RunDue checks the gate and the group again.
 		for _, other := range s.jobs {
-			if other.waiting && other.Group == j.Group {
+			grouped := j.Group != "" && other.Group == j.Group
+			if other.waiting && grouped || other.triggered && (other == j || grouped) {
 				other.next = j.lastEnd
 			}
 		}
@@ -445,6 +459,9 @@ func (s *Scheduler) StopLeaderJobs() {
 	defer s.mu.Unlock()
 	s.epoch++
 	for _, j := range s.jobs {
+		if j.Scope == Leader {
+			j.triggered = false
+		}
 		if j.Scope == Leader && j.waiting {
 			j.waiting = false
 			j.next = j.cron.Next(s.clock.Now())

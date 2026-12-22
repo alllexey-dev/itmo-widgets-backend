@@ -3,8 +3,8 @@
 //
 // It reads ISU pages with the technical account's KEYCLOAK_IDENTITY cookie (the ISU_KEYCLOAK_IDENTITY row of
 // service_credentials, reached through the credentials ports) and caches flow ids, teacher and member ISU
-// numbers, and names on the short-lived member lists for sheet matching. Its two jobs share the group "isu", so maintenance never runs during a verification run
-// and a kick during either is dropped (the run rereads its queues before it ends).
+// numbers, and names on the short-lived member lists for sheet matching. Its two jobs share the group "isu", so
+// maintenance never runs during a verification run, and a kick during either starts one more run after it.
 package isu
 
 import (
@@ -102,12 +102,12 @@ func (m *Module) Routes(r *httpx.Router) {}
 // Jobs are the verification run every 5 minutes (first after a minute) and the nightly maintenance at 04:40.
 func (m *Module) Jobs() []sched.Job {
 	return []sched.Job{
-		{Name: VerificationJob, Every: 5 * time.Minute, InitialDelay: time.Minute, Group: jobGroup, Run: m.verifier.Run},
+		{Name: VerificationJob, Every: 5 * time.Minute, InitialDelay: time.Minute, Group: jobGroup, KeepTrigger: true, Run: m.verifier.Run},
 		{Name: MaintenanceJob, Cron: "0 40 4 * * *", Group: jobGroup, Run: m.verifier.Maintain},
 	}
 }
 
-// kick queues a run; it never blocks and is dropped while a run or the maintenance is going.
+// kick queues a run; it never blocks. During a run or the maintenance it is kept for one more run after it.
 func (m *Module) kick() {
 	if m.deps.Trigger == nil {
 		return

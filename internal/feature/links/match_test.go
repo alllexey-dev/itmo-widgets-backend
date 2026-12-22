@@ -329,6 +329,6 @@ func TestMatchEstimatesEveryoneFromStudentsOfOtherFlows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertSheetResult(t, options[0], "PARTIAL", 20, 6, 6, false)
+	assertSheetResult(t, options[0], "NONE", 14, 6, 0, false) // the author's six are not in the sample
 	assertSheetResult(t, options[1], "STRONG", 6, 6, 6, true)
 }

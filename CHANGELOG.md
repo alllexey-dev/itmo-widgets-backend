@@ -15,6 +15,10 @@ Migration V48 is additive. The 1.26.0 server can run on the new schema.
   `adminServices_*`, `AdminAuditAction` `SERVICE_*`.
 - Browsers get a second cookie, [`iw_sso`](docs/contracts/connections.md#the-sso-cookie),
   with a new connection or from `POST /api/client/sso`; signing out clears both.
+- [Sheet matching](docs/contracts/subject-links.md#everyone): the estimate for ALL counts only students outside
+  the author's own flows. A sheet of one large lecture flow no longer looks like one of the whole subject.
+- A roster asked for while an ISU run was ending waited up to five minutes for the next one, and the sheet
+  match said `NO_AUDIENCE`. Now such a request starts one more run at once.
 - New optional variable `SITE_ORIGIN` (default `https://widgets.alllexey.dev`): the
   development stand needs its own origin there.
 

@@ -290,6 +290,47 @@ func TestCronWaitsForFastPollWithoutLosingASlotOrOverlapping(t *testing.T) {
 	}
 }
 
+// A Trigger that comes when the run has read its queue for the last time must not wait for the next firing.
+func TestAKeptTriggerFiresOnceAfterTheRunItMet(t *testing.T) {
+	for _, met := range []string{"verify", "maintain"} {
+		for _, loseLease := range []bool{false, true} {
+			work, g := newBlocking(), &gate{}
+			g.held.Store(true)
+			verify, maintain := work.run, noop
+			if met == "maintain" {
+				verify, maintain = noop, work.run
+			}
+			s, c := newManual(t, g,
+				Job{Name: "verify", Every: 5 * time.Minute, InitialDelay: time.Minute, Group: "isu", KeepTrigger: true, Run: verify},
+				Job{Name: "maintain", Cron: "0 40 4 * * *", Group: "isu", Run: maintain},
+			)
+			if !trigger(t, s, met) {
+				t.Fatal("not started")
+			}
+			work.waitStarted(t)
+			if trigger(t, s, "verify") || trigger(t, s, "verify") {
+				t.Fatal("overlap")
+			}
+			c.Advance(time.Second)
+			if loseLease {
+				g.held.Store(false)
+				s.StopLeaderJobs()
+				g.held.Store(true)
+			}
+			close(work.release)
+			waitIdle(t, s)
+			got := s.RunDue()
+			waitIdle(t, s)
+			if loseLease && len(got) != 0 || !loseLease && (len(got) != 1 || got[0] != "verify") {
+				t.Fatalf("met %s, lost lease %v: %v", met, loseLease, got)
+			}
+			if again := s.RunDue(); len(again) != 0 {
+				t.Fatalf("met %s: fired twice: %v", met, again)
+			}
+		}
+	}
+}
+
 func TestExclusiveGroup(t *testing.T) {
 	lessons, limits, other := newBlocking(), newBlocking(), newBlocking()
 	s, c := newManual(t, nil,
