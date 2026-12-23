@@ -1,7 +1,9 @@
 # Go cut-over runbook
 
-How the Go image replaces the Kotlin one: development first, production after
-the owner's go-ahead. Written to be followed line by line. Background:
+**Done.** Production has run the Go image since v1.24.0 (2026-12-18). This is
+the record of how it replaced the Kotlin image; versions, migrations and
+schedules in it are those of that day. For a deploy or a rollback today use
+[deployment](deployment.md). Background:
 [the Go rewrite](../go-rewrite/README.md#cut-over-and-rollback) and
 [the image](../go-rewrite/image.md).
 

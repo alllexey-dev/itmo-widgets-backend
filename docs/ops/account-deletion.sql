@@ -11,7 +11,7 @@
 -- instead of the account.
 --
 -- Covers the schema of V1-V48. A later migration that references users needs a
--- matching change here and in AccountDeletionRunbookTest. V44 (job_leader and the lease columns of the three job
+-- matching change here and in internal/app/account_deletion_test.go. V44 (job_leader and the lease columns of the three job
 -- state tables) holds instance names, no account data: nothing here touches it. Running it again for the same
 -- ISU changes nothing; an account recreated after the deletion is deleted into a new placeholder.
 

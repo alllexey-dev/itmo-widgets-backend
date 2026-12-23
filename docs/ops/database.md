@@ -86,7 +86,7 @@ is. Names since `V34__table_names.sql`:
 | Teacher reviews | `teacher_reviews`, `teacher_review_revisions`, `teacher_review_votes`, `teacher_review_flows` | an own review, its revisions and votes, the flows sent with it |
 | Reviews project and AI | `external_teacher_reviews`, `external_teacher_review_votes`, `external_review_sync_state`, `teacher_summaries`, `teacher_summary_state` | a copied review and its votes, the sync state, an AI summary and the state of its job |
 | ISU cache | `isu_flows`, `isu_flow_members`, `isu_flow_teachers` | a schedule flow as ISU lists it (`potok_id` is the flow id) |
-| Moderation | `moderation_cases`, `moderation_decisions`, `moderation_decision_reverts`, `moderation_reports`, `moderation_settings`, `user_restrictions` | a case, a decision and its undo, a report, a policy value, a restriction |
+| Moderation | `moderation_cases`, `moderation_decisions`, `moderation_decision_reverts`, `moderation_reports`, `moderation_notices`, `moderation_settings`, `user_restrictions` | a case, a decision and its undo, a report, a notice to the author, a policy value, a restriction |
 | Agent sign-in | `connection_session_deliveries` | one sealed offer or the receipt and session awaiting closure per participating connection |
 | Push and clients | `push_devices`, `client_installs`, `connections`, `connection_users`, `connection_events`, `connection_pair_challenges`, `connection_clients`, `connection_client_grants`, `connection_client_keys`, `connection_client_assertions` | a push registration, an install the `X-Client` header reports, a connected client, its user's event log (and the inert agent beta grant), a pairing, a registered client app, a grant it may request, a confidential client's public key and an assertion id it used |
 | Web services | `services`, `service_access`, `sso_sessions` | a web service of the site, a person's role in it, the hash of a browser's `iw_sso` cookie |
@@ -193,9 +193,10 @@ docker compose --env-file deploy/.env -p itmowidgets-local -f deploy/compose.loc
 ## Service credentials
 
 The credentials store (`internal/feature/credentials`) keeps the technical My
-ITMO tokens and the ISU cookie in `service_credentials`, each call in its own
-short transaction; a rotated bundle is committed before the OAuth callback
-returns. `MY_ITMO_REFRESH_TOKEN` and `ISU_KEYCLOAK_IDENTITY` are seeds only:
+ITMO tokens, the ISU cookie and the Gemini API key in `service_credentials`,
+each call in its own short transaction; a rotated bundle is committed before
+the OAuth callback returns. `MY_ITMO_REFRESH_TOKEN`, `ISU_KEYCLOAK_IDENTITY`
+and `GEMINI_API_KEY` are seeds only:
 Backend writes one only into a row without a value and never replaces a stored
 one, so a stale seed in `.env` is harmless but should be removed after the
 first successful use. Missing or invalid credentials degrade sport refresh

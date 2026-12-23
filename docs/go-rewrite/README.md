@@ -1,11 +1,11 @@
 # Go rewrite
 
-Plan for porting Backend from Kotlin/Spring to Go in one push, deploying it to
-development in place of the Kotlin image, checking it there and then switching
-production. The Go version is also the first step to running Backend on several
-hosts (home server and VPS in different data centers) with automatic failover.
-
-This directory is the brief for the agents that do the port:
+The record of porting Backend from Kotlin/Spring to Go. The port is done:
+production has run the Go image since v1.24.0 (2026-12-18). It was also the
+first step to running Backend on several hosts (home server and VPS in
+different data centers) with automatic failover, which is still ahead
+([multi-node.md](multi-node.md)). The rules, waves and definition of done below
+are those of the port, kept as history:
 
 | File | What it holds |
 |---|---|
@@ -215,10 +215,11 @@ HTTP chain around their routes; a feature package never imports `internal/app`.
 - A `FEATURE_<NAME>_ENABLED` whose name matches no module (a typo such as
   `FEATURE_USER_ENABLED`) is logged as a warning at start.
 - Outside services sit behind small interfaces owned by the feature: the AI
-  summary provider (`Summarizer`, Gemini today), the sheet analyzer, push
-  delivery, My ITMO, ISU. A provider is picked by config
-  (`AI_SUMMARY_PROVIDER=gemini`); adding another is a new implementation, not a
-  change to the feature.
+  summary provider (`Summarizer`: `gemini`, the default, or `host`, which
+  production and development use), the sheet analyzer, push delivery, My ITMO,
+  ISU. A provider is picked by config (`AI_SUMMARY_PROVIDER`,
+  [AI summaries](../ops/ai-summaries.md#providers)); adding another is a new
+  implementation, not a change to the feature.
 - Budgets, delays and timeouts belong to the provider config, not to the feature
   code.
 
@@ -280,7 +281,7 @@ The slicing, sizes and dependencies are in
 | 0 | 0a runtime (config, DB, migration runner, filter chain, error envelope, `jsonx`, auth, counters, scheduler with the guard, testkit); 0b contracts (`internal/wire`, `internal/ports`, stubs, route-set and package-rule tests) | everything |
 | 1 | 10 units in parallel: users+social; devices and clients; credentials+schedule; sport catalog; sport automation; links+sheets; moderation; own reviews; reviews integrations; connections. Start the XL ones (sport automation, reviews integrations, connections) first | wave 2 |
 | 2 | admin ops; admin stats; account deletion, real wiring, startup test, Kotlin/Go migration cross-check | the image |
-| 3 | not tonight: replay against Kotlin on one database snapshot, then development | |
+| 3 | done: replay against Kotlin on one database snapshot, then development and production | |
 
 Wave 0 is in place: it compiles and its tests pass
 ([features.md](features.md#wave-0-skeleton)). Units talk only
@@ -297,7 +298,7 @@ modules do differently from Kotlin is in
 Wave 2 is in place: admin in two halves, account deletion, the wiring of the
 real modules with stand-ins for a module that is off, the startup test over
 fakes of every outside system, the image and the single-host stack
-([image.md](image.md)). All 130 operations of `docs/openapi.json` are
+([image.md](image.md)). All operations of `docs/openapi.json` (130 then) are
 registered and the route-set test is strict.
 
 Wave 3 has the replay stand ([replay.md](replay.md)) and the cut-over change

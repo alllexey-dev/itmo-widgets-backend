@@ -53,7 +53,7 @@ request.
   only `MCP_ENABLED`; both are on for every enrolled
   user. The web and `app` are always on; a suspended entry pairs nowhere.
 - Agents were a closed beta with a per-user admin grant until Backend
-  `Unreleased`. The grant is still stored and its deprecated admin route and
+  1.21.0. The grant is still stored and its deprecated admin route and
   field work ([admin](admin.md#users)), but no access check reads it. A
   later release removes the route, the field and the stored column; the audit
   actions stay for the rows already written.
@@ -688,7 +688,7 @@ ClientEvent {seq: long, id: string, type: string, occurredAt: instant, expiresAt
 - Every poll is a heartbeat: the time (at most once a minute) and `itmo` (at
   once when it changes). An agent is **live** for a scope while it has the
   scope and polled within the liveness window (3 min, fixed in `internal/platform/config`); live for
-  `sport` additionally needs the last `itmo=ok` and the beta on. MCP servers
+  `sport` additionally needs the last `itmo=ok` and `AGENT_ENABLED` on. MCP servers
   and the web are never live.
 
 ### Who books a sport place

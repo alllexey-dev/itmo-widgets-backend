@@ -37,8 +37,9 @@ docker build -f deploy/go/Dockerfile -t itmo-widgets-backend:go .
   embedded `migrations/` live there. The root `.dockerignore` lets through only those and `cmd/`,
   `internal/`, so `properties.env` and `serviceAccountKey.json` never reach
   the builder. It is a root file and not `Dockerfile.dockerignore` because
-  the legacy builder reads only the root one. The Kotlin image keeps `deploy/`
-  as its context and `deploy/.dockerignore`.
+  the legacy builder reads only the root one. The Kotlin image's
+  `deploy/Dockerfile` and `deploy/.dockerignore` left the tree with the port
+  (tag `v1.23.1`).
 - The container contract of the Kotlin image: port 8080, user `10001:10001`
   (the read-only Firebase key and the sheet-analyzer socket group are set up
   for that uid), SIGTERM as the stop signal, the same environment variable
@@ -86,12 +87,12 @@ docker compose up -d --build
   bring.
 
 With nothing but the three database variables the start log has one line per
-module: `module on` for sixteen of them and `module off` with its reason for
+module: `module on` for seventeen of them and `module off` with its reason for
 `reviews_sync`, `ai_summary` and `sheets` (`REVIEWS_SYNC_ENABLED=false` and
 the like), plus `push: Firebase is not configured; pushes are logged, not
 sent` and `connection identity is off: no signing key`. The first start then
 logs `bootstrap: migrated a schema without the leader lease` with
-`applied: 43` (V1-V44 without V23), `leader lease taken`, `instance is
+`applied: 47` (V1-V48 without V23; one more with each new migration), `leader lease taken`, `instance is
 active`, and once `Sport catalog is idle: no My ITMO credential is stored`.
 Nothing is logged at WARN or ERROR, and nothing more until a request or a
 credential arrives. A restart on the same volume migrates nothing.
@@ -102,8 +103,9 @@ credential arrives. A restart on the same volume migrates nothing.
 reads, grouped by feature: the three required ones first with working
 values except the password, every other one commented out with its default.
 Names and defaults are those of `application.properties`; Go adds
-`NODE_NAME`, `SERVER_PORT`, `DB_MAX_CONNS`, `TRUSTED_PROXIES`,
-`AI_SUMMARY_PROVIDER` and the `FEATURE_<NAME>_ENABLED` switches. The stack's
+`NODE_NAME`, `SERVER_PORT`, `DB_MAX_CONNS`, `TRUSTED_PROXIES`, `SITE_ORIGIN`,
+`AGENT_DELIVERY_ENABLED`, `AI_SUMMARY_PROVIDER`, `AI_SUMMARY_MODEL`,
+`AI_SUMMARY_SOCKET` and the `FEATURE_<NAME>_ENABLED` switches. The stack's
 own variables (`COMPOSE_PROJECT_NAME`, `POSTGRES_DB`, `POSTGRES_IMAGE`,
 `BACKEND_IMAGE`, `BACKEND_BIND`, `BACKEND_HOST_PORT`) are in it too.
 

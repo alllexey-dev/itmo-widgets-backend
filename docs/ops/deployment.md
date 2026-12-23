@@ -2,8 +2,8 @@
 
 Backend runs on `alllexey.dev` in Docker Compose behind the shared Caddy edge
 (`stacks/edge/Caddyfile` in the server's `srvscripts` repository, `/srv/platform`).
-The image is the Go backend, built from `deploy/go/Dockerfile`; the switch from
-the Kotlin image and its rollback are in the [Go cut-over runbook](go-cutover.md).
+The image is the Go backend, built from `deploy/go/Dockerfile`; how it replaced
+the Kotlin image in v1.24.0 is recorded in the [Go cut-over runbook](go-cutover.md).
 
 ## Delivery pipeline
 
@@ -119,6 +119,14 @@ clients with it and publishes its public half at `GET /api/pair/jwks`
 unavailable (a pairing that asks for it gets 409 `identity_unavailable`) and
 everything else works; a key that is set but malformed stops the start. A
 rotation sets a new key with a new key id.
+
+## Site origin
+
+Changing requests to the [web services](../contracts/services.md) are accepted
+only from `SITE_ORIGIN` (default `https://widgets.alllexey.dev`). Development
+needs `https://dev.widgets.alllexey.dev`, or they get 403 `csrf`.
+`compose.yaml` forwards neither this variable nor `AGENT_DELIVERY_ENABLED`:
+add them to the backend's `environment` through a reviewed override.
 
 ## AI summaries and `gemini-proxy`
 

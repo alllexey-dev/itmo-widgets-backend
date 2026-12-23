@@ -31,7 +31,7 @@ so an event just before midnight that commits after it counts on the next day.
 
 | `metric` | `dim1` | `dim2` | Counted in |
 |---|---|---|---|
-| `pairing` | `CREATED`, `OPENED`, `APPROVED`, `CLAIMED`, `EXPIRED` | client: `WEB`, `AGENT`, `MCP` | the connections pairing (`internal/feature/connections/pairing.go`) and its expiry job, `CONNECT` pairings only |
+| `pairing` | `CREATED`, `OPENED`, `APPROVED`, `CLAIMED`, `EXPIRED` | client: `WEB`, `AGENT`, `MCP`, `APP` | the connections pairing (`internal/feature/connections/pairing.go`) and its expiry job, `CONNECT` pairings only |
 | `push` | the FCM `type` | `SENT`, `FAILED`, `TOKEN_GONE`, `NO_DEVICE` | the push module's send (`internal/feature/push/service.go`) |
 | `myitmo` | the gateway operation: `sportTimeSlots`, `sportFilters`, `sportSchedule`, `sportSignLimits`, `personality` | `OK` or a failure kind: `AUTH`, `HTTP`, `NETWORK`, `MAPPING` | the My ITMO gateway (`internal/feature/credentials/gateway.go`) |
 | `friends` | `REQUESTED`, `ACCEPTED`, `REJECTED`, `CANCELLED`, `REMOVED` | empty | `internal/feature/social/service.go` |
