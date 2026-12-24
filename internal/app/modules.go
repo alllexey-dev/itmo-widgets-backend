@@ -8,7 +8,7 @@ type wiring struct {
 	build func(a *App) module.Module
 }
 
-// wirings are the 20 modules, built in this order: a provider before its consumers where the order of
+// wirings are the 21 modules, built in this order: a provider before its consumers where the order of
 // docs/go-rewrite/features.md section 6 says so (U2, U3 -> U1 -> U10 -> U7 -> U4 -> U9 -> U6, U8 -> U5), admin last.
 // Each one has its own wire_<name>.go.
 var wirings = []wiring{
@@ -31,5 +31,6 @@ var wirings = []wiring{
 	{"sheets", wireSheets},
 	{"reviews", wireReviews},
 	{"sport_automation", wireSportAutomation},
+	{"recap", wireRecap},
 	{"admin", wireAdmin},
 }

@@ -18,6 +18,8 @@
   delivery.
 - [Schedule](contracts/schedule.md) — the uploaded schedule snapshot, reads of
   another user's schedule and friends on a lesson.
+- [Year recap](contracts/recap.md) - what ITMO.Widgets knows of a student's
+  2026 and the admin switch of who sees it. Temporary.
 - [App version metadata](contracts/app-version.md) - latest and minimum
   versions per platform, and the `X-App-Version` header apps send.
 - [Client statistics](contracts/clients.md) - the `X-Client` header every

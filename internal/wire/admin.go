@@ -47,6 +47,7 @@ const (
 	AdminAuditActionServiceSecretReplaced          AdminAuditAction = "SERVICE_SECRET_REPLACED"
 	AdminAuditActionServiceAccessGranted           AdminAuditAction = "SERVICE_ACCESS_GRANTED"
 	AdminAuditActionServiceAccessRevoked           AdminAuditAction = "SERVICE_ACCESS_REVOKED"
+	AdminAuditActionRecapModeChanged               AdminAuditAction = "RECAP_MODE_CHANGED"
 )
 
 func (AdminAuditAction) EnumValues() []string {
@@ -55,7 +56,7 @@ func (AdminAuditAction) EnumValues() []string {
 		"REVIEWS_SYNC_STARTED", "SERVICE_CREDENTIAL_REPLACED", "AI_SUMMARIES_RUN_STARTED", "AI_SUMMARY_HIDDEN",
 		"AI_SUMMARY_SHOWN", "AI_SUMMARY_REGENERATION_REQUESTED", "AGENT_ACCESS_GRANTED", "AGENT_ACCESS_REVOKED",
 		"CONNECTION_CLIENT_CHANGED", "SERVICE_CHANGED", "SERVICE_SECRET_REPLACED", "SERVICE_ACCESS_GRANTED",
-		"SERVICE_ACCESS_REVOKED",
+		"SERVICE_ACCESS_REVOKED", "RECAP_MODE_CHANGED",
 	}
 }
 

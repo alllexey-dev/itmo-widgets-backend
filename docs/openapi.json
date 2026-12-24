@@ -37,6 +37,10 @@
       "name": "push"
     },
     {
+      "description": "feature/recap",
+      "name": "recap"
+    },
+    {
       "description": "feature/reviews",
       "name": "reviews"
     },
@@ -103,7 +107,8 @@
                 "SERVICE_CHANGED",
                 "SERVICE_SECRET_REPLACED",
                 "SERVICE_ACCESS_GRANTED",
-                "SERVICE_ACCESS_REVOKED"
+                "SERVICE_ACCESS_REVOKED",
+                "RECAP_MODE_CHANGED"
               ]
             }
           },
@@ -1413,6 +1418,54 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseListAdminServiceCredential"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/admin/system/recap": {
+      "get": {
+        "operationId": "adminSystem_recapSettings",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseAdminRecapSettings"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      },
+      "put": {
+        "operationId": "adminSystem_updateRecapSettings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminRecapSettingsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseAdminRecapSettings"
                 }
               }
             },
@@ -2966,6 +3019,26 @@
         },
         "tags": [
           "connections"
+        ]
+      }
+    },
+    "/api/recap/2026": {
+      "get": {
+        "operationId": "recap_recap2026",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseRecap"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "recap"
         ]
       }
     },
@@ -16162,6 +16235,247 @@
           "caseId",
           "link",
           "sameUrl"
+        ]
+      },
+      "AdminRecapSettings": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "OFF",
+              "ADMINS",
+              "ALL"
+            ]
+          },
+          "updatedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "mode",
+          "updatedAt"
+        ]
+      },
+      "AdminRecapSettingsRequest": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "OFF",
+              "ADMINS",
+              "ALL"
+            ]
+          }
+        },
+        "required": [
+          "mode"
+        ]
+      },
+      "ApiResponseAdminRecapSettings": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AdminRecapSettings"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ErrorDetails"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "error",
+          "success"
+        ]
+      },
+      "ApiResponseRecap": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Recap"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ErrorDetails"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "error",
+          "success"
+        ]
+      },
+      "Recap": {
+        "type": "object",
+        "properties": {
+          "me": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RecapMe"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "totals": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RecapTotals"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "visible": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "me",
+          "totals",
+          "visible"
+        ]
+      },
+      "RecapFriend": {
+        "type": "object",
+        "properties": {
+          "commonLessons": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "familyName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "givenName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "commonLessons",
+          "familyName",
+          "givenName",
+          "name"
+        ]
+      },
+      "RecapMe": {
+        "type": "object",
+        "properties": {
+          "facultyStudents": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "friends": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecapFriend"
+            }
+          },
+          "number": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "sport": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecapSection"
+            }
+          }
+        },
+        "required": [
+          "facultyStudents",
+          "friends",
+          "number",
+          "sport"
+        ]
+      },
+      "RecapSection": {
+        "type": "object",
+        "properties": {
+          "autoSign": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "freeSign": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "sectionName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "autoSign",
+          "freeSign",
+          "sectionName"
+        ]
+      },
+      "RecapTotals": {
+        "type": "object",
+        "properties": {
+          "sportSignUps": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "students": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "sportSignUps",
+          "students"
         ]
       }
     }

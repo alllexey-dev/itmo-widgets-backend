@@ -734,6 +734,13 @@ auto-sign limit ([sport automation](sport-automation.md#routes)), the default
 value is stored in `app_settings` under `sport.auto_sign_limit` and applies to
 everyone at once; an unchanged request writes nothing.
 
+`GET /api/admin/system/recap` -> `AdminRecapSettings {mode: OFF|ADMINS|ALL,
+updatedAt: instant|null}`: who sees the [year recap](recap.md), `OFF` until an
+admin stores a mode. `PUT` takes `{mode}`; a missing or unknown mode is 400
+`invalid_request`. The value is stored in `app_settings` under
+`recap.2026.mode` and applies at once; an unchanged request writes nothing.
+Temporary, like the recap.
+
 `GET /api/admin/system/app-version?platform=ANDROID|IOS` → `AdminAppVersion
 {latest, minimum, note, overridden: boolean, updatedAt: instant|null}` of that
 platform. `PUT` with the same parameter takes `{latest, minimum, note?}`:
@@ -947,7 +954,7 @@ combine by AND and `total` counts the filtered list.
 |---|---|
 | `actorIsu` | the acting admin's ISU |
 | `action` | one action of the table below; an unknown name is 400 `invalid_request` |
-| `targetType` | the part of `target` before the colon, or a whole target without one: `user`, `teacher`, `credential`, `connection-client`, `service`, `moderation-settings`, `sport-settings`, `app-version`, `reviews-sync`, `ai-summaries`; compared exactly |
+| `targetType` | the part of `target` before the colon, or a whole target without one: `user`, `teacher`, `credential`, `connection-client`, `service`, `moderation-settings`, `sport-settings`, `app-version`, `recap-2026`, `reviews-sync`, `ai-summaries`; compared exactly |
 | `target` | the whole target, for example `user:123456` (everything about one user) |
 | `from`, `to` | Europe/Moscow days (`YYYY-MM-DD`) of `createdAt`, both inclusive; either alone is allowed. An unreadable date is 400 `invalid_request`, `from` after `to` 400 `invalid_request_data` |
 
@@ -973,6 +980,7 @@ fixed number of queries; teacher names are looked up after them.
 | `MODERATION_SETTINGS_CHANGED` | `moderation-settings` | `SUBJECT_RESOURCE.premoderation true -> false; …` |
 | `SPORT_SETTINGS_CHANGED` | `sport-settings` | `autoSignLimit 10 -> 15` |
 | `APP_VERSION_CHANGED` | `app-version` | `latest 2.1 -> 2.3; minimum …; note changed`; iOS changes start with `IOS: ` |
+| `RECAP_MODE_CHANGED` | `recap-2026` | `mode OFF -> ALL` |
 | `REVIEWS_SYNC_STARTED` | `reviews-sync` | none |
 | `SERVICE_CREDENTIAL_REPLACED` | `credential:<key>` | none |
 | `AI_SUMMARIES_RUN_STARTED` | `ai-summaries` | none |

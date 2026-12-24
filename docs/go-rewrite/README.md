@@ -223,7 +223,7 @@ HTTP chain around their routes; a feature package never imports `internal/app`.
 - Budgets, delays and timeouts belong to the provider config, not to the feature
   code.
 
-The 20 modules, in build order (`internal/app/modules.go`; a provider before
+The 21 modules, in build order (`internal/app/modules.go`; a provider before
 its consumers, admin last). Each has its own `internal/app/wire_<name>.go`.
 
 | Module | Directory | Package | Switch |
@@ -247,6 +247,7 @@ its consumers, admin last). Each has its own `internal/app/wire_<name>.go`.
 | `sheets` | `internal/feature/sheets` | `sheets` | `SHEET_RULES_ENABLED` (own) |
 | `reviews` | `internal/feature/reviews` | `reviews` | `FEATURE_REVIEWS_ENABLED` |
 | `sport_automation` | `internal/feature/sport/queue` | `queue` | `FEATURE_SPORT_AUTOMATION_ENABLED` |
+| `recap` | `internal/feature/recap` | `recap` | `FEATURE_RECAP_ENABLED` |
 | `admin` | `internal/feature/admin` | `admin` | `FEATURE_ADMIN_ENABLED` |
 
 ## Checking parity

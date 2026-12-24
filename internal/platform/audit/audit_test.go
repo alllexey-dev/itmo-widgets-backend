@@ -224,9 +224,10 @@ func TestActions(t *testing.T) {
 		"CONNECTION_CLIENT_CHANGED",
 		// Added after the port.
 		"SERVICE_CHANGED", "SERVICE_SECRET_REPLACED", "SERVICE_ACCESS_GRANTED", "SERVICE_ACCESS_REVOKED",
+		"RECAP_MODE_CHANGED",
 	}
 	got := Action("").EnumValues()
-	if len(got) != 18 || strings.Join(got, ",") != strings.Join(want, ",") {
+	if len(got) != 19 || strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("actions = %v, want %v", got, want)
 	}
 	for _, action := range Actions {

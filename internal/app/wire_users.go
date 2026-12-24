@@ -45,6 +45,7 @@ func wireUsers(a *App) module.Module {
 	provide[ports.UserAccounts](a, st)
 	provide[ports.UserStatistics](a, st)
 	provide[ports.UserAdmin](a, st)
+	provide[ports.RecapUsers](a, st)
 	// Every feature deletes its own rows of a deleted account; most of them are built after users. A module that is
 	// off still deletes its rows: its tables and their foreign keys to users exist.
 	afterBuild(a, func() {
