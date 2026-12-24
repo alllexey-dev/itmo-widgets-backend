@@ -128,11 +128,11 @@ func TestSwitchesThatNameNoModuleAreWarnedAbout(t *testing.T) {
 	}
 }
 
-// The 20 real modules, each built by its own wire file, all on by default.
+// The 21 real modules, each built by its own wire file, all on by default.
 func TestRealModules(t *testing.T) {
 	want := []string{
 		"activity", "admin", "ai_summary", "app", "clients", "connections", "credentials", "isu_verification",
-		"links", "moderation", "push", "reviews", "reviews_sync", "schedule", "services", "sheets",
+		"links", "moderation", "push", "recap", "reviews", "reviews_sync", "schedule", "services", "sheets",
 		"social", "sport", "sport_automation", "users",
 	}
 	cfg := testConfig(t, noDatabase, "n-test")

@@ -167,6 +167,8 @@ func TestAdminFixtures(t *testing.T) {
 		enumKeys(t, "errors7d", sport.Errors7d, true)
 		contract.RoundTripHTTP[wire.AdminSportSettings](t, "http/admin/adminSystem_sportSettings.json")
 		contract.RoundTripHTTP[wire.AdminSportSettings](t, "http/admin/adminSystem_updateSportSettings.json")
+		contract.RoundTripHTTP[wire.AdminRecapSettings](t, "http/admin/adminSystem_recapSettings.json")
+		contract.RoundTripHTTP[wire.AdminRecapSettings](t, "http/admin/adminSystem_updateRecapSettings.json")
 		contract.RoundTripHTTP[wire.AdminAppVersion](t, "http/admin/adminSystem_appVersion.json")
 		contract.RoundTripHTTP[wire.AdminAppVersion](t, "http/admin/adminSystem_updateAppVersion.json")
 		contract.RoundTripHTTP[wire.AdminClientVersions](t, "http/admin/adminSystem_clientVersions.json")

@@ -608,6 +608,14 @@
     "minCore": "1.8.0"
   },
   {
+    "id": "adminSystem_recapSettings",
+    "kind": "http",
+    "method": "GET",
+    "path": "/api/admin/system/recap",
+    "file": "http/admin/adminSystem_recapSettings.json",
+    "minCore": "1.8.0"
+  },
+  {
     "id": "adminSystem_replaceCredential",
     "kind": "http",
     "method": "PUT",
@@ -645,6 +653,14 @@
     "method": "PUT",
     "path": "/api/admin/system/app-version",
     "file": "http/admin/adminSystem_updateAppVersion.json",
+    "minCore": "1.8.0"
+  },
+  {
+    "id": "adminSystem_updateRecapSettings",
+    "kind": "http",
+    "method": "PUT",
+    "path": "/api/admin/system/recap",
+    "file": "http/admin/adminSystem_updateRecapSettings.json",
     "minCore": "1.8.0"
   },
   {
@@ -1229,6 +1245,22 @@
     "method": null,
     "path": null,
     "file": "errors/reauth_required.json",
+    "minCore": "1.8.0"
+  },
+  {
+    "id": "recap2026",
+    "kind": "http",
+    "method": "GET",
+    "path": "/api/recap/2026",
+    "file": "http/recap/recap2026.json",
+    "minCore": "1.8.0"
+  },
+  {
+    "id": "recap2026Hidden",
+    "kind": "http",
+    "method": "GET",
+    "path": "/api/recap/2026",
+    "file": "http/recap/recap2026Hidden.json",
     "minCore": "1.8.0"
   },
   {

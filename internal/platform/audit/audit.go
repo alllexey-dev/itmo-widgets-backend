@@ -47,6 +47,7 @@ const (
 	ServiceSecretReplaced          Action = "SERVICE_SECRET_REPLACED"
 	ServiceAccessGranted           Action = "SERVICE_ACCESS_GRANTED"
 	ServiceAccessRevoked           Action = "SERVICE_ACCESS_REVOKED"
+	RecapModeChanged               Action = "RECAP_MODE_CHANGED"
 )
 
 // Actions lists every action, in the order of the Kotlin enum, then the newer ones.
@@ -54,7 +55,7 @@ var Actions = []Action{
 	RoleGranted, RoleRevoked, ModerationSettingsChanged, AppVersionChanged, SportSettingsChanged, ReviewsSyncStarted,
 	ServiceCredentialReplaced, AISummariesRunStarted, AISummaryHidden, AISummaryShown, AISummaryRegenerationRequested,
 	AgentAccessGranted, AgentAccessRevoked, ConnectionClientChanged, ServiceChanged, ServiceSecretReplaced,
-	ServiceAccessGranted, ServiceAccessRevoked,
+	ServiceAccessGranted, ServiceAccessRevoked, RecapModeChanged,
 }
 
 // EnumValues lists the wire strings of the actions, for the codec and for a query parameter that names one.

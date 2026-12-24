@@ -13,6 +13,13 @@ Migration V48 is additive. The 1.26.0 server can run on the new schema.
   needs the role, and revoking the role revokes the connection (ITMO.Widgets#889).
   Contract change: `openapi`, `siteNav`, `siteNavAnonymous`, `issueClientSso`,
   `adminServices_*`, `AdminAuditAction` `SERVICE_*`.
+- [Year recap](docs/contracts/recap.md): `GET /api/recap/2026` answers what
+  ITMO.Widgets knows of the caller's 2026 (their number, students of the faculty,
+  places the sport queues got, lessons in common with friends) and two totals. An
+  admin chooses who sees it, `PUT /api/admin/system/recap`: nobody (the default),
+  admins or everyone. Temporary module `recap`. Contract change: `openapi`,
+  `recap2026`, `recap2026Hidden`, `adminSystem_recapSettings`,
+  `adminSystem_updateRecapSettings`, `AdminAuditAction` `RECAP_MODE_CHANGED`.
 - Browsers get a second cookie, [`iw_sso`](docs/contracts/connections.md#the-sso-cookie),
   with a new connection or from `POST /api/client/sso`; signing out clears both.
 - [Sheet matching](docs/contracts/subject-links.md#everyone): the estimate for ALL counts only students outside
