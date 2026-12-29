@@ -152,7 +152,7 @@ func TestSecurityConnections(t *testing.T) {
 	if len(f.calls) != 0 {
 		t.Fatalf("service reached: %q", f.calls)
 	}
-	res = s.Do(t, "POST", "/api/sport/sign/sync", "[]", apitest.Authorization("Bearer "+auth.TokenPrefix+"web"))
+	res = s.Do(t, "POST", "/api/sport/sign/sync", "[]", apitest.Browser(auth.TokenPrefix+"web"))
 	if res.Status != http.StatusOK || len(f.calls) != 1 || f.calls[0] != "syncLessons "+viewer.String()+" []" {
 		t.Fatalf("allowed connection: %d %s %q", res.Status, res.Body, f.calls)
 	}

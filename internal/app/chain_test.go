@@ -145,3 +145,38 @@ func TestUnboundPorts(t *testing.T) {
 		t.Fatalf("connection token without a resolver: %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+// One spelling of a path: the policies and the router judge the same one (security audit, December 2026).
+func TestEncodedPathsReachNothing(t *testing.T) {
+	h, w := chain(t)
+	for _, c := range []call{
+		{method: "GET", path: "/api/%61dmin/dashboard", cookie: webToken},
+		{method: "GET", path: "/api/%6doderation/cases", cookie: webToken},
+		{method: "POST", path: "/api/%64evice/register-device", cookie: webToken},
+		{method: "PUT", path: "/api/users/me/%63onsent", cookie: webToken},
+		{method: "GET", path: "/api/%75sers/me", bearer: w.realm.Bearer(t, enrolledISU, "phone")},
+		{method: "GET", path: "/%69nternal/authz"},
+	} {
+		rec := c.do(h)
+		if rec.Code != 404 {
+			t.Errorf("%s %s: %d %s", c.method, c.path, rec.Code, rec.Body.String())
+		}
+	}
+	// A web token is good only as the cookie.
+	if rec := (call{method: "GET", path: "/api/admin/dashboard", bearer: "Bearer " + webToken}).do(h); rec.Code != 401 {
+		t.Errorf("web token in the header: %d", rec.Code)
+	}
+}
+
+func TestOnePersonIsLimitedAsAWhole(t *testing.T) {
+	h, w := chain(t)
+	bearer := w.realm.Bearer(t, enrolledISU, "phone")
+	for i := range personRequestsPerMinute {
+		if rec := (call{method: "GET", path: "/api/nope", bearer: bearer}).do(h); rec.Code != 404 {
+			t.Fatalf("request %d: %d", i, rec.Code)
+		}
+	}
+	if rec := (call{method: "GET", path: "/api/nope", bearer: bearer}).do(h); rec.Code != 429 {
+		t.Fatalf("over the limit: %d", rec.Code)
+	}
+}

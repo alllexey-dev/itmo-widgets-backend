@@ -3,6 +3,7 @@ package connections
 import (
 	"context"
 	"errors"
+	"strconv"
 	"time"
 
 	"github.com/google/uuid"
@@ -162,12 +163,38 @@ func (s *store) revokeLiveOfClient(ctx context.Context, clientID string, legacyK
 		WHERE revoked_at IS NULL AND (client_id = $1 OR (client_id IS NULL AND client = $2))`, clientID, legacyKind, now))
 }
 
-// existsSession: a session of a connection, live or revoked, until it expires or the phone ends it.
-func (s *store) existsSession(ctx context.Context, sid string, now time.Time) (bool, error) {
+// sessionMarkGrace outlives the last access token of a session: ITMO.ID issues them for half an hour.
+const sessionMarkGrace = time.Hour
+
+// sessionHash names a client's ITMO.ID session in connection_client_sessions; markSession and V49 build the same text.
+func sessionHash(sid string, isu int) string { return sha256Hex(sid + ":" + strconv.Itoa(isu)) }
+
+// markSession remembers that sid was minted for a client of owner, until its access tokens are over. Nothing takes
+// the mark back: a disconnected client, an ended session and a deleted account all leave tokens behind.
+func (s *store) markSession(ctx context.Context, owner uuid.UUID, sid string, expires time.Time) error {
+	_, err := s.q(ctx).Exec(ctx, `INSERT INTO connection_client_sessions (session_hash, expires_at)
+		SELECT encode(sha256(convert_to($2::text || ':' || isu, 'UTF8')), 'hex'), $3 FROM users WHERE id = $1
+		ON CONFLICT (session_hash) DO UPDATE SET expires_at = GREATEST(connection_client_sessions.expires_at, EXCLUDED.expires_at)`,
+		owner, sid, expires.Add(sessionMarkGrace))
+	return err
+}
+
+func (s *store) deleteSessionMarksExpiredBefore(ctx context.Context, now time.Time) error {
+	_, err := s.q(ctx).Exec(ctx, `DELETE FROM connection_client_sessions WHERE expires_at <= $1`, now)
+	return err
+}
+
+// existsSession: a session minted for a client of the person with this ISU number. The rows of connections count too:
+// a release before V49 left no mark.
+func (s *store) existsSession(ctx context.Context, sid string, isu int, now time.Time) (bool, error) {
 	var ok bool
-	err := s.q(ctx).QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM connections WHERE itmo_sid = $1 AND itmo_expires_at > $2
-		UNION ALL SELECT 1 FROM connection_session_deliveries WHERE sid = $1 AND sid_expires_at > $2)`,
-		sid, now).Scan(&ok)
+	err := s.q(ctx).QueryRow(ctx, `SELECT EXISTS (
+		SELECT 1 FROM connection_client_sessions WHERE session_hash = $4 AND expires_at > $3
+		UNION ALL SELECT 1 FROM connections c JOIN users u ON u.id = c.user_id
+			WHERE c.itmo_sid = $1 AND u.isu = $2 AND c.itmo_expires_at > $3
+		UNION ALL SELECT 1 FROM connection_session_deliveries d JOIN connections c ON c.id = d.connection_id
+			JOIN users u ON u.id = c.user_id WHERE d.sid = $1 AND u.isu = $2 AND d.sid_expires_at > $3)`,
+		sid, isu, now, sessionHash(sid, isu)).Scan(&ok)
 	return ok, err
 }
 

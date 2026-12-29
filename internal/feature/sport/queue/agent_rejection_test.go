@@ -34,7 +34,11 @@ func TestAgentRejectionRouteAndContract(t *testing.T) {
 	} {
 		token := auth.TokenPrefix + c.client
 		server.Connections.Add(token, &auth.Connection{ConnectionID: uuid.New(), UserID: owner, Client: c.client, Scopes: []string{c.scope}})
-		res := server.Do(t, "POST", path, body, apitest.Authorization("Bearer "+token))
+		with := apitest.Authorization("Bearer " + token)
+		if c.client == "web" {
+			with = apitest.Browser(token)
+		}
+		res := server.Do(t, "POST", path, body, with)
 		if res.Status != c.status {
 			t.Fatalf("%s/%s: %d", c.client, c.scope, res.Status)
 		}

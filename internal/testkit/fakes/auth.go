@@ -118,7 +118,7 @@ func (f *Connections) Decide(_ context.Context, c *auth.Connection, method, path
 }
 
 // IsClientSession implements auth.ClientSessions.
-func (f *Connections) IsClientSession(_ context.Context, sid string) (bool, error) {
+func (f *Connections) IsClientSession(_ context.Context, sid string, _ int) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.sessions[sid], nil

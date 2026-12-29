@@ -132,13 +132,13 @@ func (r *resolver) Decide(_ context.Context, c *auth.Connection, method, path st
 	return auth.Allowed, nil
 }
 
-// IsClientSession tells whether sid is the ITMO.ID session of a connection, live or revoked, that has not expired
-// or been ended.
-func (r *resolver) IsClientSession(ctx context.Context, sid string) (bool, error) {
+// IsClientSession tells whether sid is an ITMO.ID session of a client of the person with this ISU number. The answer
+// stays yes after a disconnect, a renewal or the deletion of the account, until the session's tokens are over.
+func (r *resolver) IsClientSession(ctx context.Context, sid string, isu int) (bool, error) {
 	var ok bool
 	err := r.db.InReadTx(ctx, func(ctx context.Context) error {
 		var err error
-		ok, err = r.store.existsSession(ctx, sid, r.clock.Now())
+		ok, err = r.store.existsSession(ctx, sid, isu, r.clock.Now())
 		return err
 	})
 	return ok, err

@@ -154,7 +154,11 @@ func TestSheetSyncPhoneOnly(t *testing.T) {
 		for _, kind := range []string{"web", "agent", "mcp"} {
 			key := "iwc_" + strings.Repeat("x", 43)
 			w.server.Connections.Add(key, &auth.Connection{Client: kind, UserID: w.viewer, ConnectionID: uuid.New(), Scopes: []string{"user"}})
-			res := w.server.Do(t, route[0], route[1], nil, apitest.Authorization("Bearer "+key))
+			with := apitest.Authorization("Bearer " + key)
+			if kind == "web" {
+				with = apitest.Browser(key)
+			}
+			res := w.server.Do(t, route[0], route[1], nil, with)
 			if res.Status != http.StatusForbidden || res.ErrorCode(t) != "access_denied" {
 				t.Fatalf("%s: %d", kind, res.Status)
 			}

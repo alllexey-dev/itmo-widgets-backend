@@ -173,7 +173,9 @@ func (r *tokenResolver) Resolve(_ context.Context, token string) (*auth.Connecti
 	return r.tokens[token], nil
 }
 
-func (r *tokenResolver) IsClientSession(context.Context, string) (bool, error) { return false, nil }
+func (r *tokenResolver) IsClientSession(context.Context, string, int) (bool, error) {
+	return false, nil
+}
 
 type handlerModule struct{ h *handlers }
 

@@ -1,4 +1,5 @@
 import io
+import re
 import unittest
 
 import openpyxl
@@ -26,6 +27,82 @@ class PseudonymisationTests(unittest.TestCase):
                 self.assertNotIn(original, text)
         self.assertIn("student_0001", text)
         self.assertIn("[email]", text)
+
+    def test_no_spelling_of_a_name_in_a_roster_survives(self):
+        names = ["ТЕСТОВ ТЕСТ ТЕСТОВИЧ", "ПРОБНАЯ А.С.", "О.П. Образцов", "Образцов-Пробный Олег", "Nguyen Van Test", "Al-Test Omar bin Said",
+                 "Тестов Иван (староста)", "O'Test Mary", "тестов пётр", "ПРИМЕРОВ", "Ли", "Тест кызы Проба", "Şahin Örnek", "Примеров Пётр 2"]
+        for header in ("ФИО", "Фамилия, имя", "Student name"):
+            wb = openpyxl.Workbook()
+            ws = wb.active
+            ws.append([header, "ДЗ 1", "Комментарий"])
+            for name in names:
+                ws.append([name, 5, "Лист принят"])
+            buffer = io.BytesIO()
+            wb.save(buffer)
+            result = packed(buffer.getvalue(), [])
+            for name in names:
+                with self.subTest(header=header, name=name):
+                    self.assertNotRegex(result.text, rf"(?<!\w){re.escape(name)}(?!\w)")
+            self.assertEqual(result.identity_columns["Sheet", "A"], "name")
+            self.assertIn("Лист принят", result.text)
+
+    def test_names_without_a_roster_header(self):
+        for name in ("ТЕСТОВ П.О.", "П. О. ТЕСТОВ", "П.О. Тестов", "ТЕСТОВА АННА ОЛЕГОВНА", "Тестов-Пробный Олег Петрович"):
+            self.assertTrue(workbook.looks_like_name(name), name)
+        for text in ("ИТОГОВАЯ РАБОТА", "ДОМАШНЕЕ ЗАДАНИЕ", "КОНТРОЛЬНАЯ РАБОТА", "ВЕС ЗАДАНИЯ", "Критерии оценки"):
+            self.assertFalse(workbook.looks_like_name(text), text)
+
+        people = ["ТЕСТОВ ПЁТР", "ПРОБНАЯ АННА", "Nguyen Van Proba", "ОБРАЗЦОВ ОЛЕГ", "Smith-Proba John"]
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.append(["Поток 1", "ДОМАШНЕЕ ЗАДАНИЕ"])
+        for name in people:
+            ws.append([name, 5])
+        buffer = io.BytesIO()
+        wb.save(buffer)
+        text = packed(buffer.getvalue(), []).text
+        for name in people:
+            self.assertNotIn(name, text)
+        self.assertIn("ДОМАШНЕЕ ЗАДАНИЕ", text)
+
+    def test_grading_labels_under_a_name_header_stay(self):
+        for text in ("Баллы", "Группа P3115", "M3100", "12"):
+            self.assertIsNone(workbook.in_roster(text), text)
+
+    def test_a_visualisation_column_is_no_isu_column(self):
+        self.assertIsNone(workbook.KEY_HEADER.search("Visualisation"))
+        self.assertIsNone(workbook.KEY_HEADER.search("Графиописание"))
+        self.assertTrue(workbook.KEY_HEADER.search("ISU"))
+
+    def test_a_short_surname_leaves_other_words_alone(self):
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.append(["Фамилия", "Лист", '=IF(A2="Ли",1,0)'])
+        ws.append(["Ли", "Литература"])
+        buffer = io.BytesIO()
+        wb.save(buffer)
+        book = packed(buffer.getvalue(), []).book["sheets"][0]
+        self.assertEqual(book["rows"][1][1][0][1], "student_0001")
+        self.assertEqual(book["rows"][1][1][1][1], "Литература")
+        self.assertEqual(book["formula_groups"][0]["formula"], '=IF(A2="student_0001",1,0)')
+
+    def test_text_of_a_roster_column_is_hidden_in_formula_fallbacks_too(self):
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.append(["ФИО", "ДЗ"])
+        ws.append(['=IFERROR(__xludf.DUMMYFUNCTION("IMPORTRANGE(D1,D2)"),"тестов пётр 7")', 5])
+        buffer = io.BytesIO()
+        wb.save(buffer)
+        text = packed(fixtures.with_cache(buffer.getvalue(), {1: {"A2": "тестов пётр 7"}}), []).text
+        self.assertNotIn("тестов", text)
+        self.assertIn("[hidden]", text)
+
+    def test_handles_and_phones(self):
+        scrub = workbook._Scrubber({})
+        for text in ("пишите @test_handle", "t.me/test_handle", "8 (900) 000-00-00", "+7 900 000-00-00", "89000000000", 89000000000):
+            with self.subTest(text):
+                self.assertNotRegex(str(scrub.text(text)), "test_handle|000")
+        self.assertEqual(scrub.text(87.5), 87.5)
 
     def test_formula_literal_with_a_name_is_pseudonymised_consistently(self):
         result = packed()

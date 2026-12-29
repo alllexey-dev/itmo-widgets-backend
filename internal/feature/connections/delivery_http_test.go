@@ -116,11 +116,11 @@ func TestDeliveryHTTPGoldenAndLostResponses(t *testing.T) {
 	w.call("POST", w.path+"/cancel", deliveryRequest(t, "CancelDeliveryRequest"), 409, w.phone)
 	w.call("POST", w.path+"/closed", `{"sid":"wrong"}`, 409, w.phone)
 	w.golden("connections/closeDeliverySession", "POST", w.path+"/closed", deliveryRequest(t, "DeliveryClosedRequest"), w.phone)
-	if w.isClientSession("synthetic-current") || !w.isClientSession("synthetic-new") {
+	if w.holdsSession("synthetic-current") || !w.isClientSession("synthetic-new") {
 		t.Fatal("late closure touched the wrong login")
 	}
 	w.call("POST", w.path+"/closed", `{"sid":"synthetic-new"}`, 200, w.phone)
-	if w.isClientSession("synthetic-new") {
+	if w.holdsSession("synthetic-new") {
 		t.Fatal("active session not closed")
 	}
 	offer := contract.Request[wire.DeliveryOffer](t, "requests/DeliveryOffer.json")
@@ -156,7 +156,7 @@ func TestDeliveryHTTPRefusalAndCancellation(t *testing.T) {
 				t.Fatal("missing cancelled session")
 			}
 			w.call("POST", w.path+"/closed", `{"sid":"synthetic-new"}`, 200, w.phone)
-			if !w.isClientSession("synthetic-current") || w.isClientSession("synthetic-new") {
+			if !w.isClientSession("synthetic-current") || w.holdsSession("synthetic-new") {
 				t.Fatal("refusal changed the active login")
 			}
 		})
@@ -191,9 +191,13 @@ func TestDeliveryHTTPAuthorizationEveryRoute(t *testing.T) {
 			body = deliveryRequest(t, tc.fixture)
 		}
 		w.call(tc.method, tc.path, body, 401)
-		for _, cred := range []apitest.With{apitest.Authorization("Bearer " + mcp), apitest.Authorization("Bearer " + web),
-			cookie(web), cookie(w.token), apitest.BearerSession(w.isu, "synthetic-new"), apitest.BearerSession(w.isu, "synthetic-current")} {
+		for _, cred := range []apitest.With{apitest.Authorization("Bearer " + mcp),
+			cookie(web), apitest.BearerSession(w.isu, "synthetic-new"), apitest.BearerSession(w.isu, "synthetic-current")} {
 			w.call(tc.method, tc.path, body, 403, cred, apitest.Header(auth.WebRequestHeader, "1"))
+		}
+		// A web token is only a cookie and an agent's only a header: elsewhere each is unknown.
+		for _, cred := range []apitest.With{apitest.Authorization("Bearer " + web), cookie(w.token)} {
+			w.call(tc.method, tc.path, body, 401, cred, apitest.Header(auth.WebRequestHeader, "1"))
 		}
 		good, bad := w.phone, w.agent
 		if tc.agent {
@@ -212,9 +216,9 @@ func TestDeliveryHTTPAuthorizationEveryRoute(t *testing.T) {
 		w.call(tc.method, tc.path, body, 403, bad)
 		w.call(tc.method, tc.path+"?owner="+w.owner.String(), body, 400, good)
 	}
-	// The resolver's raw-path policy cannot be the only guard.
+	// Another spelling of the path is no way around the policy.
 	escaped := strings.Replace(w.path, "itmo-delivery", "%69tmo-delivery", 1)
-	w.call("GET", escaped, nil, 403, apitest.Authorization("Bearer "+web))
+	w.call("GET", escaped, nil, 404, cookie(web))
 	w.golden("client/agentDelivery", "GET", agentDeliveryPath, nil, w.agent)
 }
 

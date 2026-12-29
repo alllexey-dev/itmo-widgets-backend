@@ -23,6 +23,7 @@ import (
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/clock"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/db"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/httpx"
+	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/ratelimit"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/sched"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/ports"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/wire"
@@ -59,7 +60,16 @@ type Module struct {
 	statistics *Statistics
 	api        api
 	recentAuth time.Duration
+	lookups    *ratelimit.Window
+	reads      *ratelimit.Window
 }
+
+// Reading people one by one is what the app is for; copying everybody is not. In December 2026 the busiest client made
+// 90 lookups of a search page and 90 reads of profiles and friends in an hour.
+const (
+	lookupNumbersPerHour = 5000 // ISU numbers, 50 at most in a request
+	peopleReadsPerHour   = 600  // profiles and friends lists
+)
 
 // New builds the module.
 func New(deps Deps) *Module {
@@ -85,7 +95,9 @@ func New(deps Deps) *Module {
 	if recentAuth <= 0 {
 		recentAuth = DefaultRecentAuth
 	}
-	return &Module{service: s, statistics: &Statistics{db: deps.DB}, api: s, recentAuth: recentAuth}
+	return &Module{service: s, statistics: &Statistics{db: deps.DB}, api: s, recentAuth: recentAuth,
+		lookups: ratelimit.NewWindow(lookupNumbersPerHour, time.Hour, deps.Clock),
+		reads:   ratelimit.NewWindow(peopleReadsPerHour, time.Hour, deps.Clock)}
 }
 
 // BindDeletion sets the other features' parts of an account deletion, most of them built after users. Call it before
@@ -142,6 +154,10 @@ func (m *Module) Routes(r *httpx.Router) {
 	r.Handle("DELETE /api/users/me", m.deleteMe)
 }
 
+func tooManyPeople() error {
+	return apierr.TooManyRequestsf("Too many people looked up, try again later")
+}
+
 func (m *Module) profile(w http.ResponseWriter, r *http.Request) error {
 	p, err := auth.Require(r.Context())
 	if err != nil {
@@ -150,6 +166,9 @@ func (m *Module) profile(w http.ResponseWriter, r *http.Request) error {
 	isu, err := httpx.PathInt(r, "isu")
 	if err != nil {
 		return err
+	}
+	if !m.reads.Allow(p.UserID.String()) {
+		return tooManyPeople()
 	}
 	out, err := m.api.Profile(r.Context(), p.UserID, isu)
 	if err != nil {
@@ -166,6 +185,9 @@ func (m *Module) userFriends(w http.ResponseWriter, r *http.Request) error {
 	isu, err := httpx.PathInt(r, "isu")
 	if err != nil {
 		return err
+	}
+	if !m.reads.Allow(p.UserID.String()) {
+		return tooManyPeople()
 	}
 	out, err := m.api.UserFriends(r.Context(), p.UserID, isu)
 	if err != nil {
@@ -185,6 +207,9 @@ func (m *Module) lookup(w http.ResponseWriter, r *http.Request) error {
 	}
 	if err := req.Validate(); err != nil {
 		return err
+	}
+	if !m.lookups.AllowN(p.UserID.String(), len(req.ISUs)) {
+		return tooManyPeople()
 	}
 	out, err := m.api.Lookup(r.Context(), p.UserID, req.ISUs)
 	if err != nil {
@@ -253,7 +278,7 @@ func (m *Module) updateMyPrivacy(w http.ResponseWriter, r *http.Request) error {
 
 // updateIDToken also records the calling install's ITMO.ID session (X-Client `install`) for «Устройства».
 func (m *Module) updateIDToken(w http.ResponseWriter, r *http.Request) error {
-	p, err := auth.Require(r.Context())
+	p, err := auth.RequirePhone(r.Context())
 	if err != nil {
 		return err
 	}
@@ -276,7 +301,7 @@ func (m *Module) updateIDToken(w http.ResponseWriter, r *http.Request) error {
 
 // consent turns the services on (docs/contracts/connections.md#enrollment): the first request of a new user.
 func (m *Module) consent(w http.ResponseWriter, r *http.Request) error {
-	p, err := auth.Require(r.Context())
+	p, err := auth.RequirePhone(r.Context())
 	if err != nil {
 		return err
 	}

@@ -183,7 +183,7 @@ func TestRelayAckSwitchesOnceAndPreservesPreviousSession(t *testing.T) {
 	must(t, h.m.closeDeliverySession(h.ctx, f.phone, f.conn, pgSID))
 	f.check(o, acked, pgSID2, "")
 	must(t, h.m.ackDelivery(h.ctx, f.agent, o.ID, 1))
-	if h.isClientSession(pgSID) || !h.isClientSession(pgSID2) {
+	if h.holdsSession(pgSID) || !h.isClientSession(pgSID2) {
 		t.Fatal("cleanup ended the wrong session")
 	}
 	must(t, f.publish(f.offer("third", 1)))
@@ -241,7 +241,7 @@ func TestRelayExpiryAtDeadlineAndJob(t *testing.T) {
 	h.clock.Advance(time.Hour)
 	h.expireChallenges()
 	f.check(next, cancelled, pgSID, "")
-	if h.isClientSession(next.Session.Sid) {
+	if h.holdsSession(next.Session.Sid) {
 		t.Fatal("a timed out session remains reserved")
 	}
 }
@@ -517,7 +517,7 @@ func TestRelayConcurrentAckAndExactClosure(t *testing.T) {
 	wg.Go(func() { closed = h.m.closeDeliverySession(h.ctx, f.phone, f.conn, pgSID) })
 	wg.Wait()
 	must(t, closed)
-	if h.isClientSession(pgSID) || !h.isClientSession(pgSID2) {
+	if h.holdsSession(pgSID) || !h.isClientSession(pgSID2) {
 		t.Fatal("the wrong session was closed")
 	}
 	if ack == nil {

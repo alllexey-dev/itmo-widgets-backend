@@ -52,7 +52,7 @@ func TestEmbeddedScriptsReproduceTheGoldenChecksums(t *testing.T) {
 	if first := scripts[0]; first.Version != "1" {
 		t.Fatalf("scripts are not in version order: first is %s", first.File)
 	}
-	if last := scripts[len(scripts)-1]; last.Version != "48" || last.Description != "web services" || last.File != "V48__web_services.sql" {
+	if last := scripts[len(scripts)-1]; last.Version != "49" || last.Description != "client sessions" || last.File != "V49__client_sessions.sql" {
 		t.Fatalf("last script is %s", last.File)
 	}
 }

@@ -53,7 +53,10 @@ func NewWindow(limit int, window time.Duration, c clock.Clock) *Window {
 
 // Allow takes one acquisition for key in the current window and reports whether the limit allowed it. The Kotlin
 // name is tryAcquire; a key that is not a string there (a UUID) is its text form here.
-func (w *Window) Allow(key string) bool {
+func (w *Window) Allow(key string) bool { return w.AllowN(key, 1) }
+
+// AllowN is Allow for n acquisitions at once, n not negative: all of them or none.
+func (w *Window) AllowN(key string, n int) bool {
 	now := w.clock.Now().UnixMilli()
 	start := now - floorMod(now, w.window)
 
@@ -63,9 +66,9 @@ func (w *Window) Allow(key string) bool {
 	if !ok || current.start != start {
 		current = slot{start: start}
 	}
-	allowed := current.count < w.limit
+	allowed := current.count+n <= w.limit
 	if allowed {
-		current.count++
+		current.count += n
 	}
 	w.windows[key] = current
 	if len(w.windows) > MaxKeys {

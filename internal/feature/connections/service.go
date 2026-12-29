@@ -38,6 +38,9 @@ func connectionNotFound() error { return apierr.NotFoundf("Connection not found"
 // devices is the devices page; currentInstall is the calling app install (X-Client install), nil for the web.
 func (s *service) devices(ctx context.Context, userID uuid.UUID, currentInstall *uuid.UUID) (wire.UserDevices, error) {
 	var out wire.UserDevices
+	if err := s.registry.loaded(ctx); err != nil {
+		return out, err
+	}
 	err := s.db.InReadTx(ctx, func(ctx context.Context) error {
 		pushDevices, err := s.pushDevices.DevicesByInstall(ctx, userID)
 		if err != nil {
@@ -92,6 +95,9 @@ func seenAt(c wire.ConnectionInfo) time.Time {
 // get is the connection of id as the client reads it.
 func (s *service) get(ctx context.Context, id uuid.UUID) (wire.ConnectionInfo, error) {
 	var out wire.ConnectionInfo
+	if err := s.registry.loaded(ctx); err != nil {
+		return out, err
+	}
 	err := s.db.InReadTx(ctx, func(ctx context.Context) error {
 		c, err := s.store.connection(ctx, id)
 		if err != nil {
@@ -135,6 +141,9 @@ func (s *service) owned(ctx context.Context, userID, id uuid.UUID) (*connection,
 // nothing to change.
 func (s *service) updateScopes(ctx context.Context, userID, id uuid.UUID, scopes []wire.ConnectionScope, mayWiden bool) (wire.ConnectionInfo, error) {
 	var out wire.ConnectionInfo
+	if err := s.registry.loaded(ctx); err != nil {
+		return out, err
+	}
 	err := s.db.InTx(ctx, func(ctx context.Context) error {
 		if slices.ContainsFunc(scopes, isWatch) && !knowsWatch(ctx) {
 			return apierr.UpdateRequiredf("Update the app to manage watch access")

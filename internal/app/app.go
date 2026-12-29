@@ -61,12 +61,16 @@ import (
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/metrics"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/migrate"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/module"
+	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/ratelimit"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/sched"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/stats"
 )
 
 // Timings of the process. Options may shorten them for tests.
 const (
+	// personRequestsPerMinute bounds one person's app and browsers together. The busiest real client of a week in
+	// December 2026 sent 368 requests in a minute; a script that walked every subject sent 27000.
+	personRequestsPerMinute = 600
 	// DrainTimeout is how long the HTTP server finishes the requests in flight on shutdown.
 	DrainTimeout = 20 * time.Second
 	// JobsStopTimeout bounds the wait for the running jobs on shutdown.
@@ -274,9 +278,11 @@ func New(ctx context.Context, cfg *config.Config, opt Options) (*App, error) {
 		httpx.Count(recorder, a.router.Match, a.log),
 		httpx.BodyLimit(),
 		httpx.SecurityHeaders(),
+		auth.CanonicalPath(),
 		auth.ConnectionAuth(a.ports.Connections, a.log),
 		auth.JWTAuth(a.verifier, a.ports.Users, a.ports.Sessions, a.log),
 		auth.Authorize(),
+		auth.LimitPeople(ratelimit.NewWindow(personRequestsPerMinute, time.Minute, a.clock).Allow),
 		httpx.Hooks(func() []httpx.Hook { return hooks }, a.log),
 	)
 	ok = true

@@ -111,6 +111,9 @@ func (j *jobs) retention(ctx context.Context) error {
 		if _, err := j.store.forgetEndedSessions(ctx, now); err != nil {
 			return err
 		}
+		if err := j.store.deleteSessionMarksExpiredBefore(ctx, now); err != nil {
+			return err
+		}
 		if err := j.store.deleteRevokedSSO(ctx); err != nil {
 			return err
 		}

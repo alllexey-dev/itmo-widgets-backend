@@ -105,6 +105,7 @@ func NewWith(t testing.TB, opt Options, mods ...module.Module) *Server {
 	s.handler = httpx.Chain(s.Router,
 		httpx.BodyLimit(),
 		httpx.SecurityHeaders(),
+		auth.CanonicalPath(),
 		auth.ConnectionAuth(resolver, log),
 		auth.JWTAuth(verifier, users, sessions, log),
 		auth.Authorize(),
@@ -186,6 +187,14 @@ func BearerSession(isu int, sid string) With {
 // Authorization sets the Authorization header as given (a connection token, a broken token).
 func Authorization(value string) With {
 	return func(_ testing.TB, _ *Server, r *http.Request) { r.Header.Set("Authorization", value) }
+}
+
+// Browser is a request of the cabinet with the web connection's token in its cookie, the only way a web token counts.
+func Browser(token string) With {
+	return func(_ testing.TB, _ *Server, r *http.Request) {
+		r.AddCookie(&http.Cookie{Name: auth.CookieName, Value: token})
+		r.Header.Set(auth.WebRequestHeader, "1")
+	}
 }
 
 // Header sets a request header.
