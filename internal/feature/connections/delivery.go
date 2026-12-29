@@ -73,8 +73,12 @@ var (
 
 // A phone session is never a suitable replacement. Ask the installs owner only for existence,
 // after serializing new reservations for the same sid. Keep unregistered legacy QR behavior.
-func (s *service) reserveSession(ctx context.Context, sid string, now time.Time, registering *uuid.UUID, legacy bool) error {
-	if err := s.store.reserveSession(ctx, sid, now, registering, legacy); err != nil || legacy {
+// Every session of a client passes here before it is stored, so here it is marked as one (markSession).
+func (s *service) reserveSession(ctx context.Context, owner uuid.UUID, sid string, expires, now time.Time, registering *uuid.UUID, legacy bool) error {
+	if err := s.store.reserveSession(ctx, sid, now, registering, legacy); err != nil {
+		return err
+	}
+	if err := s.store.markSession(ctx, owner, sid, expires); err != nil || legacy {
 		return err
 	}
 	used, err := s.installs.HasInstallSession(ctx, sid)
@@ -178,7 +182,7 @@ func (m *Module) registerDelivery(ctx context.Context, actor *auth.Connection, p
 		if !open {
 			return ErrDeliveryRegistration
 		}
-		if err := m.service.reserveSession(ctx, *c.ItmoSid, s.now, &c.ID, false); err != nil {
+		if err := m.service.reserveSession(ctx, c.UserID, *c.ItmoSid, *c.ItmoExpiresAt, s.now, &c.ID, false); err != nil {
 			return err
 		}
 		c.DeliveryPairingID = &pairingID
@@ -235,7 +239,7 @@ func (m *Module) publishDelivery(ctx context.Context, owner, id uuid.UUID, o del
 		if busy {
 			return ErrDeliveryBusy
 		}
-		if err := m.service.reserveSession(ctx, o.Session.Sid, s.now, nil, false); err != nil {
+		if err := m.service.reserveSession(ctx, s.c.UserID, o.Session.Sid, o.Session.ExpiresAt.Time, s.now, nil, false); err != nil {
 			return err
 		}
 		until := s.now.Add(deliveryTTL)

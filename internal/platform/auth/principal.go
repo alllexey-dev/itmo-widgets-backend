@@ -52,13 +52,14 @@ type ConnectionResolver interface {
 	// Resolve is the token's caller, or nil when the token is unknown, revoked or idle. It writes: last use is
 	// touched at most every 5 minutes and an idle web connection is revoked.
 	Resolve(ctx context.Context, token string) (*Connection, error)
-	// Decide applies access, the route policy and the rate limit to path (raw, as received).
+	// Decide applies access, the route policy and the rate limit to path, the one the router matches.
 	Decide(ctx context.Context, c *Connection, method, path string) (Decision, error)
 }
 
-// ClientSessions tells whether an ITMO.ID session (`sid`) belongs to a connected client. Provided by connections.
+// ClientSessions tells whether an ITMO.ID session (`sid`) of the person with this ISU number was minted for a connected
+// client, also after the client was disconnected. Provided by connections.
 type ClientSessions interface {
-	IsClientSession(ctx context.Context, sid string) (bool, error)
+	IsClientSession(ctx context.Context, sid string, isu int) (bool, error)
 }
 
 // Principal is the authenticated caller of a request.
@@ -72,6 +73,19 @@ type Principal struct {
 
 // IsBearer reports whether the caller came with an ITMO.ID token, as opposed to a connection token.
 func (p *Principal) IsBearer() bool { return p != nil && p.Connection == nil }
+
+// RequirePhone is the caller of a route that only the app may use: Require, and 403 access_denied to a connection.
+// The route policy refuses connections there first; a handler asks again so one missed pattern opens nothing.
+func RequirePhone(ctx context.Context) (*Principal, error) {
+	p, err := Require(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !p.IsBearer() {
+		return nil, apierr.Denied()
+	}
+	return p, nil
+}
 
 type principalKey struct{}
 

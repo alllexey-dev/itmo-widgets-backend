@@ -79,7 +79,7 @@ func TestSecurityConnections(t *testing.T) {
 	if len(f.calls) != 0 {
 		t.Fatalf("service reached: %q", f.calls)
 	}
-	res := s.Do(t, "GET", "/api/sport/free-sign/entry/my", nil, apitest.Authorization("Bearer "+auth.TokenPrefix+"web"))
+	res := s.Do(t, "GET", "/api/sport/free-sign/entry/my", nil, apitest.Browser(auth.TokenPrefix+"web"))
 	if res.Status != http.StatusOK || len(f.calls) != 1 || !strings.Contains(f.calls[0], viewer.String()) {
 		t.Fatalf("allowed connection: %d %s %q", res.Status, res.Body, f.calls)
 	}
@@ -105,7 +105,7 @@ func TestAgentBookedOnlyForConnections(t *testing.T) {
 				s.Connections.Add(auth.TokenPrefix+"web", &auth.Connection{UserID: viewer, ConnectionID: uuid.New(), Client: "web", Name: "browser"})
 				with := apitest.Bearer(viewerISU)
 				if c.token != "" {
-					with = apitest.Authorization("Bearer " + auth.TokenPrefix + "web")
+					with = apitest.Browser(auth.TokenPrefix + "web")
 				}
 				res := s.Do(t, "POST", "/api/sport/"+kind+"/lesson/9001/mark-satisfied", nil, with)
 				if res.Status != http.StatusOK {

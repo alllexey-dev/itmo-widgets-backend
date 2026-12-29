@@ -117,6 +117,9 @@ func pairingNotFound() error { return apierr.NotFoundf("Pairing request not foun
 // create is POST /api/pair/challenges: anonymous, limited per address.
 func (p *pairing) create(ctx context.Context, req wire.CreateChallengeRequest, clientIP string) (wire.CreatedChallenge, error) {
 	var out wire.CreatedChallenge
+	if err := p.registry.loaded(ctx); err != nil {
+		return out, err
+	}
 	err := p.db.InTx(ctx, func(ctx context.Context) error {
 		if req.Kind != wire.PairKindConnect {
 			return apierr.InvalidRequestDataf("Only CONNECT challenges are created here")
@@ -213,6 +216,9 @@ func optionalText(value *string, max int, field string) (*string, error) {
 // what it always got: the refresh grant for an agent or MCP server, nothing ITMO for the web.
 func (p *pairing) renew(ctx context.Context, connectionID uuid.UUID, req wire.RenewChallengeRequest, clientIP string) (wire.CreatedChallenge, error) {
 	var out wire.CreatedChallenge
+	if err := p.registry.loaded(ctx); err != nil {
+		return out, err
+	}
 	err := p.db.InTx(ctx, func(ctx context.Context) error {
 		commitment, err := decodeBytes(req.KeyCommitment, commitmentBytes, commitmentBytes, "keyCommitment")
 		if err != nil {
@@ -296,6 +302,9 @@ func (p *pairing) renew(ctx context.Context, connectionID uuid.UUID, req wire.Re
 // that knows 2 also gets the client app and its requested grants.
 func (p *pairing) open(ctx context.Context, userID uuid.UUID, code string, protocol *int) (wire.PairingPreview, error) {
 	var out wire.PairingPreview
+	if err := p.registry.loaded(ctx); err != nil {
+		return out, err
+	}
 	err := p.db.InTx(ctx, func(ctx context.Context) error {
 		if !p.openLimiter.Allow(userID.String()) {
 			return apierr.TooManyRequestsf("Too many codes opened, try again later")
@@ -374,6 +383,9 @@ type decision struct {
 // Protocol 1 takes scopes; protocol 2 takes granted, the requested grant ids the user chose.
 func (p *pairing) approve(ctx context.Context, userID, challengeID uuid.UUID, req wire.ApprovePairingRequest) (uuid.UUID, error) {
 	var out uuid.UUID
+	if err := p.registry.loaded(ctx); err != nil {
+		return out, err
+	}
 	err := p.db.InTx(ctx, func(ctx context.Context) error {
 		if !p.decisionLimiter.Allow(userID.String()) {
 			return apierr.TooManyRequestsf("Too many pairing decisions, try again later")
@@ -467,7 +479,7 @@ func (p *pairing) approve(ctx context.Context, userID, challengeID uuid.UUID, re
 		switch ch.Kind {
 		case wire.PairKindConnect:
 			if sid != nil {
-				if err := p.service.reserveSession(ctx, *sid, now, nil, true); err != nil {
+				if err := p.service.reserveSession(ctx, userID, *sid, *expires, now, nil, true); err != nil {
 					return err
 				}
 			}
@@ -513,7 +525,7 @@ func (p *pairing) approve(ctx context.Context, userID, challengeID uuid.UUID, re
 				}
 			}
 			if sid != nil {
-				if err := p.service.reserveSession(ctx, *sid, now, nil, c.DeliveryPairingID == nil); err != nil {
+				if err := p.service.reserveSession(ctx, userID, *sid, *expires, now, nil, c.DeliveryPairingID == nil); err != nil {
 					return err
 				}
 			}
@@ -626,6 +638,9 @@ func grantedDecision(ch *challenge, requested []requestedGrant, req wire.Approve
 // challenges are 404.
 func (p *pairing) claim(ctx context.Context, challengeID uuid.UUID, claimSecret string, assertion *string) (claim, error) {
 	var out claim
+	if err := p.registry.loaded(ctx); err != nil {
+		return out, err
+	}
 	err := p.db.InTx(ctx, func(ctx context.Context) error {
 		if !p.claimLimiter.Allow(challengeID.String()) {
 			return apierr.TooManyRequestsf("Claim at most once a second")
@@ -896,8 +911,8 @@ func requestGrants(client *ports.ConnectionClient, items []wire.GrantRequest, re
 			continue
 		}
 		required := g.Required || (ok && it.Required != nil && *it.Required)
-		if required && mustBeOptional(client, g.ID) {
-			return nil, apierr.InvalidRequestDataf("Watch grants and the agent's SSO must be optional")
+		if required && mustBeOptional(g.ID) {
+			return nil, apierr.InvalidRequestDataf("Watch grants and itmo:sso must be optional")
 		}
 		out = append(out, requestedGrant{ID: g.ID, Required: required})
 	}

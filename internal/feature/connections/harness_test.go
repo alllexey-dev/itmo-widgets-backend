@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -213,11 +214,28 @@ func (h *harness) resolve(token string) *auth.Connection {
 	return c
 }
 
+// isClientSession: a token of some user with this session is refused as a client's.
 func (h *harness) isClientSession(sid string) bool {
 	h.t.Helper()
-	ok, err := h.m.resolver.IsClientSession(h.ctx, sid)
+	rows, err := h.db.Pool().Query(h.ctx, "SELECT isu FROM users")
+	must(h.t, err)
+	isus, err := pgx.CollectRows(rows, pgx.RowTo[int])
+	must(h.t, err)
+	return slices.ContainsFunc(isus, func(isu int) bool { return h.isClientSessionOf(sid, isu) })
+}
+
+func (h *harness) isClientSessionOf(sid string, isu int) bool {
+	h.t.Helper()
+	ok, err := h.m.resolver.IsClientSession(h.ctx, sid, isu)
 	must(h.t, err)
 	return ok
+}
+
+// holdsSession: a connection or a delivery still stores the session id.
+func (h *harness) holdsSession(sid string) bool {
+	h.t.Helper()
+	return h.count(`SELECT (SELECT count(*) FROM connections WHERE itmo_sid = $1 AND itmo_expires_at > $2)
+		+ (SELECT count(*) FROM connection_session_deliveries WHERE sid = $1 AND sid_expires_at > $2)`, sid, h.clock.Now()) > 0
 }
 
 func (h *harness) expireChallenges() { h.t.Helper(); must(h.t, h.m.jobs.expireChallenges(h.ctx)) }

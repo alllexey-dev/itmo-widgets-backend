@@ -90,7 +90,7 @@ func (m *Module) Hooks() []httpx.Hook { return []httpx.Hook{versionHook(m.versio
 func (m *Module) Jobs() []sched.Job { return nil }
 
 func (m *Module) registerDevice(w http.ResponseWriter, r *http.Request) error {
-	p, err := auth.Require(r.Context())
+	p, err := auth.RequirePhone(r.Context())
 	if err != nil {
 		return err
 	}

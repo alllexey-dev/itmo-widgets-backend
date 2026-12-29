@@ -19,18 +19,33 @@ from openpyxl.utils import get_column_letter
 from .errors import Failure
 
 UNPACKED_LIMIT = 512 * 1024 * 1024
-NAME_WORD = r"[A-ZА-ЯЁ][a-zа-яё-]{1,}"
-FULL_NAME = re.compile(rf"^(?:{NAME_WORD})(?:\s+(?:{NAME_WORD}|[A-ZА-ЯЁ]\.)){{1,4}}$")
-INITIAL_NAME = re.compile(rf"^{NAME_WORD}\s+[A-ZА-ЯЁ]\.?\s*[A-ZА-ЯЁ]\.?$")
+# A capitalised word, double names included: Тестов, Тестов-Образцов, O'Test.
+NAME_WORD = r"[A-ZА-ЯЁ](?:[a-zа-яё]+|['’][A-ZА-ЯЁ][a-zа-яё]+)(?:[-'’][A-ZА-ЯЁ]?[a-zа-яё]+)*"
+CAPS_WORD = r"[A-ZА-ЯЁ]{2,}(?:-[A-ZА-ЯЁ]{2,})*"
+INITIAL = r"[A-ZА-ЯЁ]\."
+FULL_NAME = re.compile(rf"^(?:{NAME_WORD})(?:\s+(?:{NAME_WORD}|{INITIAL})){{1,4}}$")
+# Headings are often typed in capitals, so a name in capitals needs a patronymic or initials with dots; in a roster
+# column, or in a column that reads like one, it needs neither.
+OTHER_NAMES = [
+    re.compile(rf"^{NAME_WORD}\s+[A-ZА-ЯЁ]\.?\s*[A-ZА-ЯЁ]\.?$"),
+    re.compile(rf"^(?:{CAPS_WORD}|{NAME_WORD})\s*{INITIAL}(?:\s*{INITIAL})?$"),
+    re.compile(rf"^{INITIAL}\s*(?:{INITIAL}\s*)?(?:{CAPS_WORD}|{NAME_WORD})$"),
+    re.compile(rf"^{CAPS_WORD}\s+{CAPS_WORD}\s+[А-ЯЁ]+(?:ИЧ|ВНА|ИЧНА|ОГЛЫ|КЫЗЫ)$"),
+]
 KEY_HEADER = re.compile(
-    r"(?:ф\s*\.?\s*и\s*\.?\s*о\.?|фамилия|отчество|^имя$|^name$|surname|student.?s? name|^студент$|^ису$|isu|student.?id)",
+    r"(?:(?<!\w)ф\s*\.?\s*и\s*\.?\s*о\.?|фамилия|отчество|^имя$|^name$|surname|student.?s? name|^студент$|^ису$"
+    r"|(?<!\w)isu(?!\w)|student.?id)",
     re.I,
 )
+LETTERS = re.compile(r"[^\W\d_]+(?:[-'’ʼ`][^\W\d_]+)*")
+ROSTER_TEXT_LIMIT = 100
+ROSTER_LIKE = 5  # that many different name-like cells make a column a roster even without a header
 ISU = re.compile(r"\d{6,10}")
 ID = re.compile(r"(?<!\d)\d{6,10}(?!\d)")
 EMAIL = re.compile(r"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}")
 URL = re.compile(r"https?://[^\s<>]+")
-PHONE = re.compile(r"(?<!\w)\+\d[\d ()-]{8,}\d")
+PHONE = re.compile(r"(?<!\w)\+\d[\d ()-]{8,}\d|(?<![\w.])[78][ -]?\(?\d{3}\)?[ -]?\d{3}[ -]?\d{2}[ -]?\d{2}(?![\w.])")
+HANDLE = re.compile(r"(?<![\w@.])@[A-Za-z]\w{3,}|(?<!\w)(?:t\.me|vk\.com|vk\.ru)/[^\s<>]+", re.I)
 GID = re.compile(r"\d{1,12}")  # Backend SheetRuleShape accepts up to 12 digits
 NOT_NAMES = set(
     "итого итог сумма оценка экзамен зачет зачёт группа баллы балл блок раздел дата дедлайн работа лабораторная "
@@ -74,6 +89,7 @@ class Workbook:
     cached: openpyxl.Workbook
     identities: dict  # original identity text -> "isu" | "name"
     identity_cells: dict  # (sheet, coordinate) -> "isu" | "name"
+    hidden_cells: dict  # (sheet, coordinate) -> other text of a roster column, shown to nobody
 
 
 @dataclasses.dataclass
@@ -86,7 +102,33 @@ class Packed:
 
 def looks_like_name(text):
     words = set(re.split(r"[ .]+", text.lower()))
-    return bool((FULL_NAME.fullmatch(text) or INITIAL_NAME.fullmatch(text)) and not words & NOT_NAMES)
+    return bool((FULL_NAME.fullmatch(text) or any(p.fullmatch(text) for p in OTHER_NAMES)) and not words & NOT_NAMES)
+
+
+def _words(text):
+    """The words of a cell that may be a name; none when it holds a digit or anything a name does not."""
+    rest = LETTERS.sub("", text)
+    return LETTERS.findall(text) if not re.search(r"[^\s.,()]", rest) else []
+
+
+def in_roster(text):
+    """What a text cell under a name header is: "name", "text" (hidden without a pseudonym) or None (kept)."""
+    words = [w.lower() for w in LETTERS.findall(text) if len(w) > 1]
+    if not words or set(words) <= NOT_NAMES:
+        return None
+    if len(text) > ROSTER_TEXT_LIMIT:
+        return "text"
+    names = _words(text)
+    if 1 <= len(names) <= 7 and any(w[0].isupper() for w in names):
+        return "name"
+    return "text"
+
+
+def reads_like_roster_entry(text):
+    """Weaker than looks_like_name: capitals or a foreign spelling. Counts only for a whole column."""
+    words = _words(text)
+    return (2 <= len(words) <= 5 and len(text) <= 60 and words[0][0].isupper()
+            and sum(w[0].isupper() for w in words) >= 2 and not {w.lower() for w in words} & NOT_NAMES)
 
 
 def identity_text(value):
@@ -121,7 +163,7 @@ def load(data):
         raise
     except Exception:
         raise Failure("rejected", "bad_xlsx") from None
-    wb = Workbook(formulas, cached, {}, {})
+    wb = Workbook(formulas, cached, {}, {}, {})
     for sheet in formulas:
         key_starts = {}
         for row in sheet:
@@ -140,15 +182,31 @@ def load(data):
             for row in range(start + 1, sheet.max_row + 1):
                 cell = sheet.cell(row, column)
                 candidate = _shown(wb, sheet, cell)
-                if isinstance(candidate, str):
+                # Nothing under a name header is trusted to be no name, except grading labels: a spelling nobody
+                # thought of must not reach the model.
+                if isinstance(candidate, str) and not KEY_HEADER.search(candidate.strip()):
                     text = candidate.strip()
-                    # Single surnames in a roster column; do not hide grading labels. Under a name header a full
-                    # name is hidden even when one of its words is also a grading word.
-                    single = re.fullmatch(NAME_WORD, text) and text.lower() not in NOT_NAMES
-                    if single or FULL_NAME.fullmatch(text) or INITIAL_NAME.fullmatch(text):
+                    kind = in_roster(text)
+                    if kind == "name":
                         wb.identities[text] = "name"
                         wb.identity_cells[sheet.title, cell.coordinate] = "name"
+                    elif kind == "text" and (sheet.title, cell.coordinate) not in wb.identity_cells:
+                        wb.hidden_cells[sheet.title, cell.coordinate] = text
+        _roster_without_header(wb, sheet)
     return wb
+
+
+def _roster_without_header(wb, sheet):
+    """A column where most texts read like people is a roster, whatever stands above it."""
+    for column in sheet.iter_cols():
+        texts = {cell.coordinate: value.strip() for cell in column
+                 if isinstance(value := _shown(wb, sheet, cell), str) and value.strip()}
+        alike = {at: text for at, text in texts.items() if reads_like_roster_entry(text)}
+        if len(set(alike.values())) < ROSTER_LIKE or 2 * len(alike) < len(texts):
+            continue
+        for coordinate, text in alike.items():
+            wb.identities.setdefault(text, "name")
+            wb.identity_cells.setdefault((sheet.title, coordinate), "name")
 
 
 def _canonical_formula(formula, origin):
@@ -198,7 +256,8 @@ def fingerprint(wb):
 class _Scrubber:
     """Workbook-local pseudonyms, consistent across every tab and literal formula key."""
 
-    def __init__(self, identities):
+    def __init__(self, identities, hidden=()):
+        self.hidden = set(hidden) - set(identities)
         normalized = {}
         self.replacements = {}
         for text in sorted(identities):
@@ -207,21 +266,27 @@ class _Scrubber:
                 normalized[norm] = f"student_{len(normalized) + 1:04d}"
             self.replacements[text] = normalized[norm]
         ordered = sorted(self.replacements, key=len, reverse=True)
-        self.regex = re.compile("|".join(re.escape(s) for s in ordered)) if ordered else None
+        # Whole words only: a short surname is a part of many other words.
+        self.regex = re.compile(rf"(?<!\w)(?:{'|'.join(re.escape(s) for s in ordered)})(?!\w)") if ordered else None
 
     def text(self, value):
         if not isinstance(value, str):
             if value is not None and identity_text(value) in self.replacements:
                 return self.replacements[identity_text(value)]
+            if isinstance(value, (int, float)) and value == value and abs(value) < 1e12 and PHONE.fullmatch(f"{value:.0f}"):
+                return "[phone]"
             return scalar(value)
         if value.strip() in self.replacements:
             return self.replacements[value.strip()]
+        if value.strip() in self.hidden:
+            return "[hidden]"
         if self.regex:
             value = self.regex.sub(lambda m: self.replacements[m[0]], value)
-        value = ID.sub(lambda m: self.replacements.get(m[0], "[identifier]"), value)
         value = EMAIL.sub("[email]", value)
+        value = URL.sub("[link]", value)
+        value = HANDLE.sub("[handle]", value)
         value = PHONE.sub("[phone]", value)
-        return URL.sub("[link]", value)
+        return ID.sub(lambda m: self.replacements.get(m[0], "[identifier]"), value)
 
     def formula(self, formula):
         try:
@@ -375,7 +440,7 @@ def _identity_columns(wb):
 
 
 def pack(wb, tabs, workbook_key):
-    scrub = _Scrubber(wb.identities)
+    scrub = _Scrubber(wb.identities, wb.hidden_cells.values())
     book = dict(
         format="itmo.sheet-evidence.v2-native", workbook_key=workbook_key, encoding=ENCODING, sheets=[],
         defined_names=[dict(name=n.name, value=scrub.text(n.attr_text)) for n in wb.formulas.defined_names.values()],
@@ -390,9 +455,12 @@ def pack(wb, tabs, workbook_key):
         book["sheets"].append(packed)
     text = json.dumps(book, ensure_ascii=False, separators=(",", ":")) + "\n"
     # Exact known identity strings must not survive into the model-visible payload.
+    # Escaped line breaks would glue a letter to the word after them.
+    visible = re.sub(r"\\[nrt]", " ", text)
     for original in wb.identities:
-        pattern = r"(?<![0-9])" + re.escape(original) + r"(?![0-9])" if original.isdigit() else re.escape(original)
-        if re.search(pattern, text):
+        quoted = re.escape(json.dumps(original, ensure_ascii=False)[1:-1])
+        pattern = rf"(?<![0-9]){quoted}(?![0-9])" if original.isdigit() else rf"(?<!\w){quoted}(?!\w)"
+        if re.search(pattern, visible):
             raise Failure("rejected", "redaction_failed")
     gids = {s["name"]: s["gid"] for s in book["sheets"]}
     return Packed(book=book, text=text, gids=gids, identity_columns=_identity_columns(wb))

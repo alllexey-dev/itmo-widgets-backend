@@ -29,6 +29,14 @@ Responses use the `ApiResponse<T>` envelope.
 | `GET /api/users/me/data` | own `UserData`, all capabilities `true` |
 | `PUT /api/users/me/id-token` | `String`; body `IdTokenRequest {idToken}` |
 
+### Limits
+
+A person may ask `POST /api/users/lookup` about 5000 ISU numbers an hour and read
+600 profiles and friends lists (`GET /api/users/{isu}` and
+`GET /api/users/{isu}/friends` together); over that is 429 `rate_limited`. The
+app and the browsers of one person share the allowance, an hour starts on the
+UTC hour, and the counts live in the memory of the instance.
+
 `PUT /api/users/me/id-token` takes the caller's ITMO.ID id token, verifies it
 with the same issuer and keys as the access token, and stores its `name`,
 `family_name`, `given_name`, `picture`, `email`, `gender`, the day and month of

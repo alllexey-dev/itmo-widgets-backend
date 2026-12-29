@@ -98,9 +98,11 @@ func watchAgent(c *ports.ConnectionClient) bool {
 	return c.ID == id && c.Kind == wire.ClientTypeAgent && c.Deployment == wire.ClientDeploymentSelfHosted
 }
 
-func mustBeOptional(c *ports.ConnectionClient, id string) bool {
+// mustBeOptional: a watch grant and full ITMO.ID access are always the owner's explicit choice, whoever asks. The
+// app shows a required grant as a switch that is on and cannot be turned off.
+func mustBeOptional(id string) bool {
 	scope, ok := grantScope(id)
-	return (ok && isWatch(scope)) || (watchAgent(c) && id == grantItmoSSO)
+	return (ok && isWatch(scope)) || id == grantItmoSSO
 }
 
 // usableWatch rechecks the registry, not its minute-old cache. At CONNECT the

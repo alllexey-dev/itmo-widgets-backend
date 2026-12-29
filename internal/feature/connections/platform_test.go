@@ -689,7 +689,7 @@ func TestPhoneTakesItmoAccessBack(t *testing.T) {
 	info, err := h.m.service.get(h.ctx, id)
 	must(t, err)
 	if info.ItmoStatus != wire.ItmoStatusClosed || len(info.ItmoGrants) != 0 || info.Itmo != nil || info.RevokedAt != nil ||
-		h.resolve(token) == nil || h.isClientSession(pgSID) {
+		h.resolve(token) == nil || h.holdsSession(pgSID) || !h.isClientSession(pgSID) {
 		t.Fatalf("closed %+v", info)
 	}
 	if n := h.count("SELECT count(*) FROM connections WHERE id = $1 AND itmo_sid IS NULL AND itmo_expires_at IS NULL", id); n != 1 {

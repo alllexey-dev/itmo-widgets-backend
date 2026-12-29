@@ -92,7 +92,7 @@ module: `module on` for seventeen of them and `module off` with its reason for
 the like), plus `push: Firebase is not configured; pushes are logged, not
 sent` and `connection identity is off: no signing key`. The first start then
 logs `bootstrap: migrated a schema without the leader lease` with
-`applied: 47` (V1-V48 without V23; one more with each new migration), `leader lease taken`, `instance is
+`applied: 48` (V1-V49 without V23; one more with each new migration), `leader lease taken`, `instance is
 active`, and once `Sport catalog is idle: no My ITMO credential is stored`.
 Nothing is logged at WARN or ERROR, and nothing more until a request or a
 credential arrives. A restart on the same volume migrates nothing.

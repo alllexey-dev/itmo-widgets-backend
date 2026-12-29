@@ -81,7 +81,7 @@ func (p Pilot) identify(r *http.Request) (caller, bool) {
 	if err != nil || end <= p.Clock.Now().Unix() {
 		return caller{}, false
 	}
-	client, err := p.Sessions.IsClientSession(r.Context(), *token.SID)
+	client, err := p.Sessions.IsClientSession(r.Context(), *token.SID, *token.ISU)
 	if err != nil || client {
 		return caller{}, false
 	}

@@ -172,3 +172,23 @@ func TestNewWindowRefusesAWindowUnderAMillisecond(t *testing.T) {
 	}()
 	NewWindow(1, 999*time.Microsecond, fake.At(start))
 }
+
+func TestWindowAllowNIsAllOrNothing(t *testing.T) {
+	c := fake.At(start)
+	w := NewWindow(100, time.Hour, c)
+	for i, s := range []struct {
+		n    int
+		want bool
+	}{{50, true}, {51, false}, {0, true}, {50, true}, {0, true}, {1, false}} {
+		if got := w.AllowN("a", s.n); got != s.want {
+			t.Fatalf("step %d: %t", i, got)
+		}
+	}
+	if !w.AllowN("b", 100) {
+		t.Fatal("another key shares the allowance")
+	}
+	c.Advance(time.Hour)
+	if !w.AllowN("a", 100) {
+		t.Fatal("a new window starts over")
+	}
+}

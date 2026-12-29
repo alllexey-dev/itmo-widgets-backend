@@ -93,7 +93,7 @@ func TestConnectionIsKeyedByItsIDUnderItsKind(t *testing.T) {
 	s.Connections.Add("iwc_agent", &auth.Connection{UserID: user, ConnectionID: agent, Client: "agent"})
 	s.Connections.Add("iwc_mcp", &auth.Connection{UserID: user, ConnectionID: mcp, Client: "mcp"})
 
-	s.Do(t, http.MethodGet, path, nil, apitest.Authorization("Bearer iwc_web"),
+	s.Do(t, http.MethodGet, path, nil, apitest.Browser("iwc_web"),
 		apitest.Header("X-Client", "kind=web; version=abc123; channel=web; browser=chrome/131"))
 	s.Do(t, http.MethodGet, path, nil, apitest.Authorization("Bearer iwc_agent"), apitest.Header("User-Agent", "itmo-widgets-agent/1.2.0"))
 	s.Do(t, http.MethodGet, path, nil, apitest.Authorization("Bearer iwc_mcp"),
@@ -120,7 +120,7 @@ func TestAnonymousAndForeignKindsRecordNothing(t *testing.T) {
 
 	s.Do(t, http.MethodGet, path, nil, apitest.Header("X-Client", android))
 	s.Do(t, http.MethodGet, "/api/app/version", nil, apitest.Header("X-Client", android))
-	s.Do(t, http.MethodGet, path, nil, apitest.Authorization("Bearer iwc_web"), apitest.Header("X-Client", android))
+	s.Do(t, http.MethodGet, path, nil, apitest.Browser("iwc_web"), apitest.Header("X-Client", android))
 	s.Do(t, http.MethodGet, path, nil, apitest.Authorization("Bearer iwc_app"), apitest.Header("X-Client", android))
 	s.Do(t, http.MethodGet, path, nil, apitest.Bearer(100001), apitest.Header("X-Client", "kind=web; version=abc123"))
 	s.Do(t, http.MethodGet, path, nil, apitest.Bearer(100001))

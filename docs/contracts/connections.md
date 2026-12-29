@@ -206,16 +206,25 @@ Phone-only routes take the app's ITMO.ID bearer alone: `/api/users/me/pair/**`,
 `POST /api/users/me/connections/{id}/itmo-closed`, `POST /api/sport/attempts/report`,
 `/api/sheets/connections` and its subpaths, and widening scopes. Any other
 connection request is 403 `access_denied` before a handler runs
-(`internal/feature/connections/policy.go`).
+(`internal/feature/connections/policy.go`). A path has one spelling: with a
+letter or a slash percent-encoded (`/api/%64evice/...`) it is a 404 before any
+rule looks at it, so the rules and the router always judge the same path.
 
 ### The `client_session` rule
 
-An ITMO.ID bearer whose `sid` is a connection's ITMO session (live or revoked,
-until the session's `expiresAt` or until the phone reports it ended) gets 403
-`client_session`: a client calls Backend only with its connection token, so it
+An ITMO.ID bearer whose `sid` was ever minted for a client of the same person
+gets 403 `client_session` until an hour after the session's `expiresAt`: a client calls Backend only with its connection token, so it
 cannot skip its scopes with the ITMO token it already holds. `/api/app/**`
 stays reachable anonymously. A client that signs in by itself (env credentials
 in `itmo-mcp`) has an unknown `sid` and is the user as before.
+
+Disconnecting the client, taking its access back, a renewal, the phone's report
+that the session ended and the deletion of the account do not lift the rule: an
+access token issued before stays valid at ITMO.ID for up to half an hour, and a
+session the phone failed to close lives on. As the phone's own token it could
+pair a new browser. `connection_client_sessions` holds the SHA-256 of
+`<sid>:<ISU>` and the end, nothing else; the ISU number in the hash means that a
+`sid` somebody claims in an approval never locks another person out.
 
 ## Connection tokens
 
@@ -225,7 +234,8 @@ in `itmo-mcp`) has an unknown `sid` and is the user as before.
   is never checked as an ITMO.ID token. The web gets the token only as the
   cookie `iw_client=<iwc_…>; Path=/api; Max-Age=400 days; HttpOnly; Secure;
   SameSite=Strict`; the token never reaches JavaScript. The cookie is read only
-  on requests without an `Authorization` header.
+  on requests without an `Authorization` header. A web token in the header and
+  any other token in the cookie are unknown tokens: 401.
 - Cookie requests other than `GET` and `HEAD` need `X-Web-Request: 1`, else 403
   `csrf`. The pairing routes under `/api/pair/challenges` ignore every
   credential.
@@ -274,11 +284,12 @@ same way (`ACCOUNT_RECENT_AUTH`).
 | 409 `identity_unavailable` | the request asks for `identity` and this Backend has no signing key | pair without it, or not at all |
 | 403 `permission_denied` | the client type is off for the user or globally | keep everything, retry about hourly |
 | 403 `access_denied` | route or scope not allowed | a bug in the client; do not retry the call |
-| 429 `rate_limited` | over the per-connection limit | back off at least 10 s |
+| 429 `rate_limited` | over the limit of the connection or of the person | back off at least 10 s |
 
 Rate limits per agent or MCP connection, in memory per instance:
-`GET /api/client/events` 120 per minute, every other route 60 per minute. The
-web has no limit of its own.
+`GET /api/client/events` 120 per minute, every other route 60 per minute. A
+person's app and browsers share 600 requests per minute. Reading people has
+[hourly limits](friendships.md#limits).
 
 ## Pairing
 
@@ -394,7 +405,9 @@ opens with `?protocol=2`.
 
 - `grants` on create: each id a grant of the entry, at most once (400
   otherwise). `required` null keeps the entry's; `true` makes an optional grant
-  required (except [watch grants and agent SSO](#watch-grants)); it never
+  required (except [watch grants](#watch-grants) and `itmo:sso` of any client,
+  400 `invalid_request_data`: full ITMO.ID access is always the owner's own
+  choice, and the app cannot offer one for a required grant); it never
   drops a required one. Every required grant of the entry missing from the
   list is added. Stored in registry order.
 - `grants` on renew: only `itmo:*` ids and `identity` of the entry (400
@@ -799,6 +812,9 @@ marker stays on the connection after J8 removes the old challenge.
   credential); since V40 whether it was granted `identity`, and `scopes` may be
   empty. A revoked row keeps `itmo_sid` until the phone ends the session
   or it expires, then goes 90 days after revocation.
+- `connection_client_sessions` (V49): the hashes of the
+  [client session rule](#the-client_session-rule). Rows go only by expiry, with
+  the hourly cleanup, also after the account is deleted.
 - `sso_sessions` (V48): the hash of each `iw_sso` cookie, its connection and when
   it was made. Rows of a revoked connection go with the hourly cleanup.
 - `connection_pair_challenges` (V25): the commitment, the claim secret's hash and the
@@ -811,6 +827,7 @@ marker stays on the connection after J8 removes the old challenge.
   `connection_events` (the log above), V25.
 - `client_installs.itmo_sid` (an install's session) and `push_devices.install_id`
   (V25), see [client statistics](clients.md).
-- Everything is deleted with the account. Logs carry ids, kinds and client
+- Everything but the hashes of `connection_client_sessions` is deleted with the
+  account. Logs carry ids, kinds and client
   types only: never a token, claim secret, bundle, commitment, code, name or
   `sid`.

@@ -147,11 +147,47 @@ func TestConnectionAuthAuthenticatesAnAllowedConnection(t *testing.T) {
 	if !slices.Equal(res.resolved, []string{agentToken}) || !slices.Equal(res.decided, []string{"GET /api/client/me"}) {
 		t.Errorf("resolved %v decided %v", res.resolved, res.decided)
 	}
-	// The path goes to the policy raw, as Spring's requestURI.
-	serve(h, request{method: "GET", target: "/api/subjects/a%2Fb/links", authorization: bearerHeader(agentToken)})
-	if res.decided[1] != "GET /api/subjects/a%2Fb/links" {
-		t.Errorf("decided %v", res.decided)
+}
+
+func TestCanonicalPath(t *testing.T) {
+	for target, status := range map[string]int{
+		"/api/admin/users":              204,
+		"/api/subjects/1/links?q=%2F":   204,
+		"/api/teachers/%D0%B0/reviews":  204, // the only spelling of a letter outside ASCII
+		"/api/%61dmin/users":            404,
+		"/api/adm%69n/users":            404,
+		"/api/%64evice/register-device": 404,
+		"/api/users/me/%63onsent":       404,
+		"/api/subjects/a%2Fb/links":     404,
+		"/api%2Fadmin/users":            404,
+		"/internal%2Fauthz":             404,
+	} {
+		end := &sink{}
+		rec := serve(CanonicalPath()(end), request{method: "GET", target: target})
+		if rec.Code != status || end.reached != (status == 204) {
+			t.Errorf("%s: %d, reached %t", target, rec.Code, end.reached)
+		}
 	}
+}
+
+// A web token is a cookie and nothing else; every other token is a header and nothing else.
+func TestConnectionAuthBindsATokenToItsCarrier(t *testing.T) {
+	for name, q := range map[string]request{
+		"web token in the header":             {method: "GET", target: "/api/users/me/data", authorization: bearerHeader(webToken)},
+		"web token in the header, admin":      {method: "GET", target: "/api/admin/dashboard", authorization: bearerHeader(webToken)},
+		"stale web token in the header":       {method: "GET", target: "/api/admin/dashboard", authorization: bearerHeader(staleToken)},
+		"agent token in the browser's cookie": {method: "GET", target: "/api/client/me", cookie: agentToken},
+	} {
+		res := &fakeResolver{}
+		end := &sink{}
+		rec := serve(ConnectionAuth(res, nil)(end), q)
+		if rec.Code != 204 || end.principal != nil || len(res.decided) != 0 {
+			t.Errorf("%s: %d principal %+v decided %v", name, rec.Code, end.principal, res.decided)
+		}
+	}
+	// Even a client the policy lets into admin routes needs the recent approval.
+	rec := serve(ConnectionAuth(&fakeResolver{decision: Allowed}, nil)(&sink{}), request{method: "GET", target: "/api/admin/users", authorization: bearerHeader(agentToken)})
+	expectError(t, "allowed agent on admin", rec, 401, bodyReauth)
 }
 
 func TestConnectionAuthRefusals(t *testing.T) {
@@ -357,7 +393,7 @@ type fakeSessions struct {
 	err    error
 }
 
-func (f fakeSessions) IsClientSession(_ context.Context, sid string) (bool, error) {
+func (f fakeSessions) IsClientSession(_ context.Context, sid string, _ int) (bool, error) {
 	return f.client[sid], f.err
 }
 
@@ -747,5 +783,40 @@ func TestInternalRoutesUseNoCredential(t *testing.T) {
 	}
 	if len(res.resolved) != 0 || users.lookups != 0 {
 		t.Errorf("resolved %v, %d lookups", res.resolved, users.lookups)
+	}
+}
+
+func TestLimitPeopleCountsAPersonAcrossTheirSessions(t *testing.T) {
+	var asked []string
+	left := 2
+	limit := LimitPeople(func(key string) bool {
+		asked = append(asked, key)
+		left--
+		return left >= 0
+	})
+	do := func(p *Principal) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodGet, "/api/users/me/data", nil)
+		if p != nil {
+			r = r.WithContext(With(r.Context(), p))
+		}
+		rec := httptest.NewRecorder()
+		limit(&sink{}).ServeHTTP(rec, r)
+		return rec
+	}
+	phone := &Principal{UserID: userID}
+	browser := &Principal{UserID: userID, Connection: web}
+	for _, p := range []*Principal{phone, browser} {
+		if rec := do(p); rec.Code != 204 {
+			t.Fatalf("within the allowance: %d", rec.Code)
+		}
+	}
+	expectError(t, "over the allowance", do(browser), 429, bodyRateLimited)
+	for _, p := range []*Principal{nil, {UserID: userID, Connection: agent}} {
+		if rec := do(p); rec.Code != 204 {
+			t.Errorf("%+v is limited here: %d", p, rec.Code)
+		}
+	}
+	if !slices.Equal(asked, []string{userID.String(), userID.String(), userID.String()}) {
+		t.Errorf("asked %v", asked)
 	}
 }

@@ -304,7 +304,7 @@ func TestRenewalGoesToOwnerReplacesSession(t *testing.T) {
 		!c.connection.ApprovedAt.Equal(h.clock.Now()) {
 		t.Fatalf("renewal claim %+v", c)
 	}
-	if !h.resolve(token).FreshForAdmin || h.isClientSession(pgSID) || !h.isClientSession(pgSID2) {
+	if !h.resolve(token).FreshForAdmin || h.holdsSession(pgSID) || !h.isClientSession(pgSID2) {
 		t.Fatalf("the renewal did not replace the approval and session")
 	}
 
@@ -432,8 +432,11 @@ func TestClientSessionAfterRevokeUntilEndedOrExpired(t *testing.T) {
 	wantCode(t, h.m.service.itmoEnded(h.ctx, other, id), apierr.NotFound)
 	must(t, h.m.service.itmoEnded(h.ctx, phone, id))
 	must(t, h.m.service.itmoEnded(h.ctx, phone, id))
-	if h.isClientSession(pgSID) || len(h.devicesOf(phone, nil).Connections) != 0 {
+	if h.holdsSession(pgSID) || len(h.devicesOf(phone, nil).Connections) != 0 {
 		t.Fatalf("an ended session stays")
+	}
+	if !h.isClientSession(pgSID) {
+		t.Fatalf("the tokens of an ended session pass as the phone's")
 	}
 
 	_, second := h.connect(phone, wire.ClientTypeMcp)

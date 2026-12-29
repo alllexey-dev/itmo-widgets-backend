@@ -2,7 +2,28 @@
 
 ## Unreleased
 
-Migration V48 is additive. The 1.26.0 server can run on the new schema.
+Migrations V48 and V49 are additive. The 1.26.0 server can run on the new schema.
+
+Security:
+
+- A path with a percent-encoded letter or slash is a 404. Such a spelling went
+  around the recent approval of admin and moderation routes and around the list
+  of phone-only routes: the rules read the path as sent, the router decoded it.
+- A web connection's token counts only in its cookie, any other only in the
+  header. In the header a web token skipped the same approval and the CSRF check.
+- An ITMO.ID session minted for a client stays a client's after a disconnect, a
+  renewal or the deletion of the account
+  ([rule](docs/contracts/connections.md#the-client_session-rule)). Its last access
+  token used to pass for the phone's. Migration V49.
+- `itmo:sso` can no longer be requested as required by any client.
+- One person's app and browsers share 600 requests per minute; lookups and
+  profiles have [hourly limits](docs/contracts/friendships.md#limits).
+- The first pairing requests after a start could take every database connection
+  and wait for one more. The client registry is now read before the transaction.
+- `sheet-analyzer` recognises names in capitals, with the initials first, double
+  and foreign ones, hides every other text of a roster column, and redacts
+  handles and local phone numbers. Fingerprints of such sheets change, so they
+  are analysed once more. Update the host service.
 
 - [Web services of the site](docs/contracts/services.md): a registry of services
   under paths of `widgets.alllexey.dev`, one role per person and service, granted

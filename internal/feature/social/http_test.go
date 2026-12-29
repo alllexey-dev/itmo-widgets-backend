@@ -151,7 +151,7 @@ func TestSecurity(t *testing.T) {
 		{"broken bearer", http.MethodGet, "/api/friends", []apitest.With{apitest.Authorization("Bearer broken")}, 401, apierr.Unauthorized},
 		{"not enrolled", http.MethodPost, "/api/friends/100002/request", []apitest.With{apitest.Bearer(100003)}, 403, apierr.NotEnrolled},
 		{"enrolled", http.MethodGet, "/api/friends", []apitest.With{apitest.Bearer(100001)}, 200, ""},
-		{"web connection", http.MethodGet, "/api/friends", []apitest.With{apitest.Authorization("Bearer iwc_web")}, 200, ""},
+		{"web connection", http.MethodGet, "/api/friends", []apitest.With{apitest.Browser("iwc_web")}, 200, ""},
 		// The removed legacy routes are gone: their paths only meet the methods of DELETE /api/friends/{isu}.
 		{"legacy add", http.MethodPost, "/api/friends/add", []apitest.With{apitest.Bearer(100001)}, 405, apierr.InvalidRequest},
 		{"legacy get", http.MethodGet, "/api/friends/get", []apitest.With{apitest.Bearer(100001)}, 405, apierr.InvalidRequest},

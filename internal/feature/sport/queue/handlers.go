@@ -256,8 +256,11 @@ func routes(r *httpx.Router, a api) {
 	}))
 
 	// Attempt reports: stored once per attempt and install, a repeat answers the same; unknown and foreign attempts
-	// are 404. Connections are refused by the route policy before this handler.
+	// are 404. Connections are refused by the route policy, and again here.
 	r.Handle("POST /api/sport/attempts/report", withUser(func(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
+		if !p.IsBearer() {
+			return apierr.Denied()
+		}
 		var req wire.SportAttemptReportRequest
 		if err := httpx.ReadJSON(r, &req); err != nil {
 			return err

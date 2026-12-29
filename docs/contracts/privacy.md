@@ -150,7 +150,9 @@ They let the phone end a client's session and match `id.itmo.ru` sessions to
 its connections and installs; only the owner sees them (`GET
 /api/users/me/devices`), and they go with the connection, the install's row or
 the account. An ITMO.ID access token of a connected client's own session is
-refused ([`client_session`](connections.md#the-client_session-rule)). The IP
+refused ([`client_session`](connections.md#the-client_session-rule)); for that a
+hash of the `sid` with the ISU number, which names nobody, outlives the
+connection and the account until the session's end, at most 91 days. The IP
 addresses, labels and times of ITMO.ID sessions stay on the phone.
 
 ### Flow names and shared sheets

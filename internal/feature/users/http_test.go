@@ -715,7 +715,7 @@ func TestSecurity(t *testing.T) {
 		{"consent of a new user", http.MethodPut, "/api/users/me/consent", `{"version":1}`, []apitest.With{apitest.Bearer(100005)}, 200, ""},
 		{"enrolled after consent", http.MethodGet, "/api/users/me/data", "", []apitest.With{apitest.Bearer(100005)}, 200, ""},
 		{"unknown route", http.MethodGet, "/api/users/me/unknown", "", []apitest.With{apitest.Bearer(viewerISU)}, 404, apierr.NotFound},
-		{"web connection", http.MethodGet, "/api/users/me/roles", "", []apitest.With{apitest.Authorization("Bearer iwc_web")}, 200, ""},
+		{"web connection", http.MethodGet, "/api/users/me/roles", "", []apitest.With{apitest.Browser("iwc_web")}, 200, ""},
 	}
 	for _, c := range cases {
 		res := f.srv.Do(t, c.method, c.path, c.body, c.with...)

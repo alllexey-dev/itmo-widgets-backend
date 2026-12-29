@@ -15,9 +15,12 @@ with a dedicated login. The same model also answers plain prompts for Backend (`
    start with `PK`) and `/htmlview` for the tab name -> gid list (at most 10 MiB). Redirects are followed only
    within `https://docs.google.com`; a sign-in redirect, 401 or 403 is `closed`.
 2. Detects names and ISU numbers, replaces them with workbook-local pseudonyms (`student_0001`) everywhere,
-   including formula literals and formula caches, redacts emails, phones and links, and packs every tab
+   including formula literals and formula caches, redacts emails, phones, handles and links, and packs every tab
    losslessly (cached values, formula groups, Google native formulas, notes, styles). The packing refuses to go
-   on if any detected name or ISU is still in the text.
+   on if any detected name or ISU is still in the text. Under a name header nothing is trusted to be no name: a
+   cell is a pseudonym, `[hidden]` or one of the known grading labels. Elsewhere a cell must look like a name, or
+   stand in a column where at least five different cells do. A name inside other text of another column is found
+   only when the same spelling is a cell of its own somewhere.
 3. Computes the structure fingerprint: sha256 of tab names and order, the cells above the first student row and
    the formula templates per column. New marks or new students do not change it.
    The analyzer's revision (the prompt's hash and `RULES_REVISION` of `service.py`) is mixed in, so after a

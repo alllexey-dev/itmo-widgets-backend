@@ -22,6 +22,7 @@ const (
 
 	bearer           = "Bearer "
 	connectionBearer = bearer + TokenPrefix
+	webClient        = "web"
 	openPrefix       = "/api/app/"
 	// navPath answers everyone; a credential adds the caller's own part.
 	navPath = "/api/nav"
@@ -44,6 +45,22 @@ func isUnder(path string, prefixes []string) bool {
 	return false
 }
 
+// CanonicalPath answers 404 to a path that is not spelled the one way its decoded form is (`/api/%61dmin`,
+// `a%2Fb`). The router matches decoded segments, so another spelling would let the prefix and route policies of the
+// chain judge one path and the router serve another. No route has a segment that needs such an encoding. Run it before
+// every middleware that looks at the path.
+func CanonicalPath() func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.RawPath != "" {
+				apierr.Write(w, apierr.Unhandled(http.StatusNotFound))
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
 // authorization is the first Authorization header, and whether there is one at all: its presence alone, whatever
 // it holds, turns the cookie off.
 func authorization(r *http.Request) (string, bool) {
@@ -58,19 +75,25 @@ func filterError(w http.ResponseWriter, status int, code apierr.Code, message st
 	apierr.WriteFilter(w, apierr.New(status, code, message))
 }
 
+func reauthRequired(w http.ResponseWriter) {
+	w.Header().Set("WWW-Authenticate", "Bearer")
+	filterError(w, http.StatusUnauthorized, apierr.ReauthRequired, "Confirm this browser on the phone again to use admin routes")
+}
+
 func internalError(w http.ResponseWriter) { apierr.WriteFilter(w, apierr.Internal()) }
 
 // ConnectionAuth authenticates `Authorization: Bearer iwc_...` (agent, MCP) or, without an Authorization header,
-// the `iw_client` cookie (web), before the ITMO.ID middleware, which skips such tokens. An unknown token leaves
-// the request anonymous (401 on protected routes). The checks run in a fixed order: for the cookie, the recent
-// approval on admin and moderation routes (401 reauth_required) and then `X-Web-Request: 1` on anything but GET and
-// HEAD (403 csrf); then the client type being turned off (403 permission_denied), the route policy (403
-// access_denied) and the rate limit (429). The anonymous pairing routes and /internal never use a credential. With a nil
-// resolver connection tokens authenticate nobody.
+// the `iw_client` cookie (web), before the ITMO.ID middleware, which skips such tokens. An unknown token, a web token
+// in the header and any other client's token in the cookie leave the request anonymous (401 on protected routes). The
+// checks run in a fixed order: for the cookie, the recent approval on admin and moderation routes (401
+// reauth_required) and then `X-Web-Request: 1` on anything but GET and HEAD (403 csrf); then the client type being
+// turned off (403 permission_denied), the route policy (403 access_denied) and the rate limit (429); last, the recent
+// approval on admin and moderation routes for a token of the header. The anonymous pairing routes and /internal never
+// use a credential. With a nil resolver connection tokens authenticate nobody.
 func ConnectionAuth(resolver ConnectionResolver, log *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			path := r.URL.EscapedPath() // the path as sent, not decoded
+			path := r.URL.Path // the path the router matches; CanonicalPath let only one spelling of it through
 			header, hasHeader := authorization(r)
 			token, hasToken, fromCookie := "", false, false
 			if strings.HasPrefix(header, connectionBearer) {
@@ -90,14 +113,14 @@ func ConnectionAuth(resolver ConnectionResolver, log *slog.Logger) func(http.Han
 				internalError(w)
 				return
 			}
-			if conn == nil {
+			if conn == nil || (conn.Client == webClient) != fromCookie {
 				next.ServeHTTP(w, r)
 				return
 			}
+			stale := !conn.FreshForAdmin && isUnder(path, privilegedPrefixes)
 			if fromCookie {
-				if !conn.FreshForAdmin && isUnder(path, privilegedPrefixes) {
-					w.Header().Set("WWW-Authenticate", "Bearer")
-					filterError(w, http.StatusUnauthorized, apierr.ReauthRequired, "Confirm this browser on the phone again to use admin routes")
+				if stale {
+					reauthRequired(w)
 					return
 				}
 				if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Header.Get(WebRequestHeader) != "1" {
@@ -113,6 +136,10 @@ func ConnectionAuth(resolver ConnectionResolver, log *slog.Logger) func(http.Han
 			}
 			switch decision {
 			case Allowed:
+				if stale {
+					reauthRequired(w)
+					return
+				}
 				principal := &Principal{UserID: conn.UserID, Connection: conn}
 				next.ServeHTTP(w, r.WithContext(With(r.Context(), principal)))
 			case Disabled:
@@ -141,7 +168,7 @@ func JWTAuth(verifier *Verifier, users UserIdentity, sessions ClientSessions, lo
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			header, _ := authorization(r)
-			path := r.URL.EscapedPath()
+			path := r.URL.Path
 			// Connection tokens are ConnectionAuth's; they are never verified as ITMO.ID tokens.
 			if !strings.HasPrefix(header, bearer) || strings.HasPrefix(header, connectionBearer) ||
 				isUnder(path, []string{internalPrefix}) {
@@ -181,7 +208,7 @@ func JWTAuth(verifier *Verifier, users UserIdentity, sessions ClientSessions, lo
 func identify(w http.ResponseWriter, r *http.Request, token *Token, path string, open bool, users UserIdentity, sessions ClientSessions) (id uuid.UUID, authenticated, answered bool, err error) {
 	ctx := r.Context()
 	if token.SID != nil && sessions != nil {
-		client, err := sessions.IsClientSession(ctx, *token.SID)
+		client, err := sessions.IsClientSession(ctx, *token.SID, *token.ISU)
 		if err != nil {
 			return id, false, false, err
 		}
@@ -248,6 +275,22 @@ func Authorize() func(http.Handler) http.Handler {
 			if From(r.Context()) == nil && !Permitted(r.Method, r.URL.Path) {
 				w.Header().Set("WWW-Authenticate", "Bearer")
 				filterError(w, http.StatusUnauthorized, apierr.Unauthorized, "Authentication required")
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// LimitPeople answers 429 rate_limited once allow refuses the caller's next request. It counts a person, not a session:
+// the app and every browser of one user share the allowance. Agents and MCP servers have limits of their own (Decide)
+// and a long poll, so they are left out, as are requests nobody signed.
+func LimitPeople(allow func(key string) bool) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			p := From(r.Context())
+			if p != nil && (p.IsBearer() || p.Connection.Client == webClient) && !allow(p.UserID.String()) {
+				filterError(w, http.StatusTooManyRequests, apierr.RateLimited, "Too many requests")
 				return
 			}
 			next.ServeHTTP(w, r)
