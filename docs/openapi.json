@@ -1784,6 +1784,26 @@
         ]
       }
     },
+    "/api/app/stats": {
+      "get": {
+        "operationId": "app_appStats",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseAppStats"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "app"
+        ]
+      }
+    },
     "/api/app/version": {
       "get": {
         "operationId": "app_appVersion",
@@ -9257,6 +9277,39 @@
           "error"
         ]
       },
+      "ApiResponseAppStats": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AppStats"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ErrorDetails"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "error",
+          "success"
+        ]
+      },
       "ApiResponseAppVersionInfo": {
         "type": "object",
         "properties": {
@@ -10875,6 +10928,18 @@
           "data",
           "error",
           "success"
+        ]
+      },
+      "AppStats": {
+        "type": "object",
+        "properties": {
+          "users": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "users"
         ]
       },
       "AppVersionInfo": {

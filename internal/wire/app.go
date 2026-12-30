@@ -18,3 +18,8 @@ type AppVersionInfo struct {
 	LatestVersion string `json:"latestVersion"`
 	Note          string `json:"note"`
 }
+
+// AppStats is the public figures of ITMO.Widgets. Users is the accounts now, deleted ones excluded.
+type AppStats struct {
+	Users int64 `json:"users"`
+}

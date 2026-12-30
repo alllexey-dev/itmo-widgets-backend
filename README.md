@@ -7,7 +7,7 @@
 <p align="center">
   <strong>Сервер приложения ITMO.Widgets</strong>
   <br />
-  Друзья, приватность, очереди на спорт, отзывы и подключённые устройства
+  Друзья, очереди на спорт, отзывы, приватность и подключённые устройства
 </p>
 
 <p align="center">
@@ -42,7 +42,8 @@
 
 **Спорт**
 
-- Очереди: запись, когда место освободилось, и запись на прогнозируемое занятие. Команду записаться
+- Очереди: запись, когда место освободилось (свободные места проверяются раз в несколько секунд), и запись на
+  прогнозируемое занятие. Команду записаться
   получает телефон (push-уведомлением) или [агент](https://github.com/alllexey-dev/itmo-widgets-agent).
   Запись не гарантируется: команда может не дойти, а место могут занять раньше.
 
@@ -59,6 +60,12 @@
 - Админка веб-версии: сводка и статистика, пользователи и роли, модерация, отзывы и сводки, версия
   приложения, служебные учётные данные, журнал действий.
 
+**Сайт и его сервисы**
+
+- [Реестр сервисов](docs/contracts/services.md) на `widgets.alllexey.dev` (карта, идеи): общий вход, роли и меню сайта.
+- [Число пользователей](docs/contracts/server-statistics.md#public-total) для первого экрана сайта: одна цифра,
+  без данных о людях.
+
 **Модерация**
 
 - Очередь жалоб и материалов на проверке (ссылки, отзывы), решения, ограничения пользователей и роли
@@ -74,6 +81,8 @@
 | [itmo-widgets-agent](https://github.com/alllexey-dev/itmo-widgets-agent) | Агент для компьютера или сервера: автозапись на спорт без телефона |
 | [itmo-mcp](https://github.com/alllexey-dev/itmo-mcp) | MCP-сервер ИТМО для Claude, Codex, Cursor и других ассистентов |
 | [my-itmo-api](https://github.com/alllexey-dev/my-itmo-api) | Библиотека для My ITMO и БАРС: Kotlin Multiplatform и Java |
+| [itmo-map](https://github.com/alllexey-dev/itmo-map) | Карта кампуса и редактор планов |
+| [itmo-widgets-feedback](https://github.com/alllexey-dev/itmo-widgets-feedback) | Сайт обратной связи: ошибки, идеи и голосование |
 
 ## Разработчикам
 
@@ -118,7 +127,7 @@ Go, стандартный `net/http`, PostgreSQL 17 через pgx, Firebase Ad
 
 ## Обратная связь
 
-Ошибки и идеи: [форма обратной связи](https://fb.widgets.alllexey.dev),
+Ошибки и идеи: [форма обратной связи](https://widgets.alllexey.dev/ideas/),
 [Issues](https://github.com/alllexey-dev/itmo-widgets-backend/issues) или
 [@itmowidgets](https://t.me/itmowidgets).
 

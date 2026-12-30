@@ -3,6 +3,7 @@
 package app
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/client"
@@ -24,18 +25,25 @@ type Deps struct {
 	Clock clock.Clock
 	// Fallback is the environment's version metadata (APP_VERSION, IOS_APP_VERSION and the rest).
 	Fallback config.App
+	// Accounts is the number of accounts, counted by users.
+	Accounts func(ctx context.Context) (int64, error)
 }
 
 // Module is the app feature.
 type Module struct {
 	store    *Store
 	versions *Versions
+	audience *Audience
 }
 
 // New builds the module.
 func New(deps Deps) *Module {
 	store := NewStore(deps.DB)
-	return &Module{store: store, versions: NewVersions(store, deps.Fallback)}
+	return &Module{
+		store:    store,
+		versions: NewVersions(store, deps.Fallback),
+		audience: &Audience{count: deps.Accounts, clock: deps.Clock},
+	}
 }
 
 // Name is the switch name: FEATURE_APP_ENABLED.
@@ -47,10 +55,11 @@ func (m *Module) Settings() ports.AppSettingStore { return m.store }
 // Versions is the admin side of the version metadata (ports.AppVersionAdmin).
 func (m *Module) Versions() ports.AppVersionAdmin { return m.versions }
 
-// Routes registers the two anonymous version routes.
+// Routes registers the anonymous routes: two of the version and one of the public figures.
 func (m *Module) Routes(r *httpx.Router) {
 	r.Handle("GET /api/app/version", m.latestVersion)
 	r.Handle("GET /api/app/version-info", m.versionInfo)
+	r.Handle("GET /api/app/stats", m.stats)
 }
 
 // Jobs are none.
@@ -82,4 +91,13 @@ func (m *Module) versionInfo(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	return httpx.OK(w, wire.AppVersionInfo{MinVersion: v.Minimum, LatestVersion: v.Latest, Note: v.Note})
+}
+
+// stats is the public figures of the site: a total and nothing about a person.
+func (m *Module) stats(w http.ResponseWriter, r *http.Request) error {
+	users, err := m.audience.Users(r.Context())
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, wire.AppStats{Users: users})
 }

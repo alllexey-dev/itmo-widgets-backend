@@ -720,6 +720,14 @@
     "minCore": "1.8.0"
   },
   {
+    "id": "appStats",
+    "kind": "http",
+    "method": "GET",
+    "path": "/api/app/stats",
+    "file": "http/app/appStats.json",
+    "minCore": "1.8.0"
+  },
+  {
     "id": "appVersionInfo",
     "kind": "http",
     "method": "GET",
