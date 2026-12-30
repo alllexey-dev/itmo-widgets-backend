@@ -124,6 +124,24 @@ class ServiceTests(unittest.TestCase):
                          ["first secret answer", "second secret answer"])
         self.assertNotIn("secret", "\n".join(logs.output))
 
+    def test_a_large_workbook_goes_with_fewer_students_and_is_checked_whole(self):
+        students = fixtures.STUDENTS + [(200000 + n, f"Тестов{chr(1072 + n // 32 % 32)}{chr(1072 + n % 32)} Пример", n % 10, n % 7, None, None) for n in range(400)]
+        data = fixtures.roster_xlsx(students)
+        seen = []
+        whole = Service(Config(), export_xlsx=lambda _: data, tab_list=lambda _: fixtures.TABS,
+                        run_model=lambda config, text: seen.append(text) or model_answer(config, text))
+        expected = whole.handle(request())
+        self.assertEqual(expected["status"], "ok")
+
+        limit = len(service_module.model.PROMPT) + len(seen[0]) // 3
+        small = Service(Config(max_input_chars=limit), export_xlsx=lambda _: data, tab_list=lambda _: fixtures.TABS,
+                        run_model=lambda config, text: seen.append(text) or model_answer(config, text))
+        self.assertEqual(small.handle(request()), expected)
+        self.assertLessEqual(len(service_module.model.PROMPT) + len(seen[1]), limit)
+        roster = json.loads(seen[1])["sheets"][0]
+        self.assertEqual(roster["rows"][0], json.loads(seen[0])["sheets"][0]["rows"][0])
+        self.assertTrue(roster["omitted_student_rows"])
+
     def test_input_over_the_limit_is_too_large(self):
         svc = service()
         svc.config = Config(max_input_bytes=100)

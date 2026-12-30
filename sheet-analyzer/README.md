@@ -30,7 +30,10 @@ with a dedicated login. The same model also answers plain prompts for Backend (`
    tool reads in the temporary cwd, with no tool network access or approvals.
    The prompt and pseudonymised workbook go on stdin, the answer comes back on stdout, and there is no saved
    session. Only Codex goes through the egress proxy (`http://127.0.0.1:3183`); the timeout is 420 s.
-5. Validates every route against the packed workbook (nothing from the model is executed): schema, the one roster
+   A workbook over the input limits goes with fewer students: at most 150 rows of people per tab, then 80 and down
+   to 5, the same people on every tab, every header, rule and total kept, and the omitted rows named. Only one that
+   does not fit even so is `too_large`.
+5. Validates every route against the whole packed workbook (nothing from the model is executed): schema, the one roster
    tab and every referenced tab exist, columns and identity columns exist and hold pseudonymised students,
    the model's formula examples and example cells match the export, example results match the route, and
    `+1` in a bonus or exam column of the roster raises a `current_accumulated` route by exactly 1. Invalid routes
@@ -89,7 +92,8 @@ One JSON object per connection, UTF-8, `\n`-terminated each way. Request at most
 | `SHEET_ANALYZER_EFFORT` | `low` |
 | `SHEET_ANALYZER_PROXY` | `http://127.0.0.1:3183` (empty: no proxy variables for the CLI) |
 | `SHEET_ANALYZER_MODEL_TIMEOUT` | `420` seconds |
-| `SHEET_ANALYZER_MAX_INPUT_BYTES` | `1600000` (packed workbook; larger is `too_large`) |
+| `SHEET_ANALYZER_MAX_INPUT_BYTES` | `1600000` (what the model gets; a larger workbook goes with fewer students) |
+| `SHEET_ANALYZER_MAX_INPUT_CHARS` | `1000000` (the same with the prompt; Codex refuses more than 1048576) |
 
 Google is always reached without a proxy. Backend's daily call budget, the analyzer's timeout and the
 input limit still apply, but they do not cap usage credits per call. Changing the runner alone does not

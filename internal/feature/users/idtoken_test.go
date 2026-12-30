@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -176,8 +177,9 @@ func TestATokenOfAnotherISUOrWithoutOneChangesNothing(t *testing.T) {
 		{f.signIDToken(t, 961102, map[string]any{"name": "Other"}), 409, "User isu didn't match isu in idToken"},
 		{f.signIDToken(t, nil, map[string]any{"name": "Other"}), 409, "Not found isu in idToken"},
 		{f.signIDToken(t, "961101", map[string]any{"name": "Other"}), 409, "Not found isu in idToken"},
-		// A token that does not verify is an error of Backend, as in Kotlin.
-		{"broken.id.token", 500, ""},
+		// Not Backend's fault: a token that does not verify, an expired one above all, asks the app for a new one.
+		{"broken.id.token", 400, "The ID token does not verify"},
+		{f.signIDToken(t, viewerISU, map[string]any{"exp": time.Now().Add(-time.Hour).Unix()}), 400, "The ID token does not verify"},
 	} {
 		res := f.upload(t, c.raw)
 		if res.Status != c.status || !strings.Contains(string(res.Body), c.message) {

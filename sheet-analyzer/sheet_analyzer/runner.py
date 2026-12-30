@@ -10,7 +10,8 @@ from .errors import Failure
 REASONS = (
     ("cli_limit", ("usage limit", "rate limit", "quota")),
     ("cli_auth", ("not logged in", "log in again", "401 unauthorized", "refresh token")),
-    ("cli_context", ("context window", "context_length_exceeded", "input is too long")),
+    ("cli_context", ("context window", "context_length_exceeded", "input is too long",
+                     "exceeds the maximum length")),
 )
 
 

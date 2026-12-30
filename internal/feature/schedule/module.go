@@ -7,6 +7,7 @@ package schedule
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 
 	"github.com/google/uuid"
@@ -37,6 +38,8 @@ type Deps struct {
 	Privacy  func() ports.Privacy
 	Friends  func() ports.FriendReader
 	Accounts func() ports.UserAccounts
+	// Log is nil for slog.Default().
+	Log *slog.Logger
 }
 
 // Module is the schedule feature.
@@ -46,6 +49,9 @@ type Module struct {
 
 // New builds the module.
 func New(deps Deps) *Module {
+	if deps.Log == nil {
+		deps.Log = slog.Default()
+	}
 	return &Module{svc: &service{db: deps.DB, store: store{db: deps.DB}, clock: deps.Clock, deps: deps}}
 }
 

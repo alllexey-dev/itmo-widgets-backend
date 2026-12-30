@@ -1,4 +1,5 @@
 import io
+import json
 import re
 import unittest
 
@@ -145,6 +146,55 @@ class PseudonymisationTests(unittest.TestCase):
         with self.assertRaises(Failure) as error:
             workbook.load(b"PK\x03\x04 broken")
         self.assertEqual((error.exception.status, error.exception.code), ("rejected", "bad_xlsx"))
+
+
+class ExcerptTests(unittest.TestCase):
+    def book(self, tabs=2, students=60):
+        """Tabs with the same people in another order, a total under them and a formula per row."""
+        wb = openpyxl.Workbook()
+        wb.remove(wb.active)
+        for tab in range(tabs):
+            ws = wb.create_sheet(f"Tab{tab}")
+            ws.append(["ИСУ", "ФИО", "ДЗ", "Итог"])
+            for n in range(students):
+                who = (n + tab * 7) % students
+                ws.append([200000 + who, f"Тестов{chr(1072 + who // 32)}{chr(1072 + who % 32)} Пример", 5, f"=C{n + 2}*2"])
+            ws.append([None, "Максимум", 10, f"=C{students + 2}*2"])
+        buffer = io.BytesIO()
+        wb.save(buffer)
+        return packed(buffer.getvalue(), [])
+
+    def test_a_workbook_that_fits_is_sent_whole(self):
+        book = self.book()
+        self.assertEqual(workbook.excerpt(book, lambda text: True), (book.text, 0))
+
+    def test_the_same_people_stay_on_every_tab_with_headers_and_formulas(self):
+        book = self.book()
+        text, left_out = workbook.excerpt(book, lambda text: len(text) < len(book.text) // 2)
+        part = json.loads(text)
+        self.assertGreater(left_out, 0)
+        people = []
+        for sheet, full in zip(part["sheets"], book.book["sheets"]):
+            shown = {row for row, _ in sheet["rows"]}
+            people.append({values[1][1] for row, values in sheet["rows"][1:]} - {None})
+            self.assertEqual(sheet["rows"][0], full["rows"][0])
+            self.assertIn(62, shown)
+            for group in sheet["formula_groups"]:
+                self.assertIn(group["anchor"], group["targets"])
+                for target in group["targets"]:
+                    row = int(target[1:])
+                    self.assertIn(row, shown)
+                    self.assertEqual(workbook.Translator(group["formula"], origin=group["anchor"]).translate_formula(target), f"=C{row}*2")
+            hidden = sum(int(b or a) - int(a) + 1 for a, _, b in (r.partition("-") for r in sheet["omitted_student_rows"]))
+            self.assertEqual(hidden + len(sheet["rows"]), len(full["rows"]))
+        self.assertEqual(people[0], people[1])
+        self.assertIn(workbook.EXCERPT, part["limitations"])
+        self.assertNotIn(workbook.EXCERPT, book.book["limitations"])
+
+    def test_a_workbook_too_large_without_students_is_refused(self):
+        with self.assertRaises(Failure) as error:
+            workbook.excerpt(self.book(), lambda text: False)
+        self.assertEqual((error.exception.status, error.exception.code), ("too_large", "input_too_large"))
 
 
 class FingerprintTests(unittest.TestCase):

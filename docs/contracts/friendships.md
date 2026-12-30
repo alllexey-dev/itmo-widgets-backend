@@ -45,7 +45,9 @@ with the same issuer and keys as the access token, and stores its `name`,
 `UserData`, and `birthday` reaches only the owner and the friends the owner
 shares it with ([birthday](privacy.md#birthday)). ITMO.ID's
 `name` lacks one of the three parts, so with both `family_name` and
-`given_name` the stored name is «family_name given_name». An id token of another ISU is 409 `business_rule_violation`. The token itself is not stored.
+`given_name` the stored name is «family_name given_name». An id token of another ISU is 409 `business_rule_violation`, one that does not
+verify (expired, most often) 400 `invalid_request_data`; 500 means Backend could not read the realm's keys. The token
+itself is not stored.
 
 Friend actions have no body. `UserProfile` is exactly `user: UserData` (ISU, name,
 picture, groups, viewer capabilities, the birthday when the viewer may see it), `relationship: RelationshipState`

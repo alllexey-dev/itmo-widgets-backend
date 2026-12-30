@@ -116,6 +116,11 @@ func text(v any) *string {
 	return nil
 }
 
+// Unavailable reports whether err says nothing about the token: Backend could not get the realm's keys to check it.
+func Unavailable(err error) bool {
+	return errors.Is(err, ErrKeysLimited) || errors.Is(err, errKeysNotFetch)
+}
+
 // Describe is what the log may say about a rejected token: the kind of failure, never the token or its claims.
 func Describe(err error) string {
 	switch {
