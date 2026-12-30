@@ -282,15 +282,19 @@ func TestALessonOutsideEitherBoundaryLeavesTheSnapshot(t *testing.T) {
 	}
 }
 
-func TestDuplicatePairIDsAcrossDatesRefuseTheWholeSnapshot(t *testing.T) {
+// One repeated pair used to cost the student the whole upload.
+func TestARepeatedPairIsStoredOnceAndTheRestOfTheSnapshotStays(t *testing.T) {
 	c := newSync(t)
 	isu := c.owner()
-	existing := syncLesson(isu, 10, syncDay)
-	c.mustSync(isu, syncDay, syncDay, existing)
+	c.mustSync(isu, syncDay, syncDay, syncLesson(isu, 10, syncDay))
 
-	err := c.sync(isu, syncDay, syncDay.AddDays(1), syncLesson(isu, 20, syncDay), syncLesson(isu, 20, syncDay.AddDays(1)))
-	refused(t, err, "Schedule snapshot contains duplicate pair IDs")
-	c.assertSnapshot(isu, existing)
+	first, other := syncLesson(isu, 20, syncDay), syncLesson(isu, 30, syncDay.AddDays(1))
+	upload := []lesson{first, first, other, syncLesson(isu, 20, syncDay.AddDays(1))}
+	c.mustSync(isu, syncDay, syncDay.AddDays(1), upload...)
+	c.assertSnapshot(isu, first, other)
+
+	c.mustSync(isu, syncDay, syncDay.AddDays(1), upload...)
+	c.assertSnapshot(isu, first, other)
 }
 
 func TestAForeignOwnerInALaterRowChangesNeitherSnapshot(t *testing.T) {

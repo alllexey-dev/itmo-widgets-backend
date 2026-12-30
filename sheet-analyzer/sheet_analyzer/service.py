@@ -92,6 +92,10 @@ class Service:
     def _fingerprint(self, sheet_id):
         return dict(version=VERSION, status="ok", fingerprint=revised_fingerprint(self._load(sheet_id)))
 
+    def _fits(self, text):
+        return (len(model.PROMPT) + len(text) <= self.config.max_input_chars
+                and len(text.encode("utf-8")) <= self.config.max_input_bytes)
+
     def _analyze(self, sheet_id):
         wb = self._load(sheet_id)
         tabs = self.tab_list(sheet_id)
@@ -99,13 +103,14 @@ class Service:
         packed = workbook.pack(wb, tabs, hashlib.sha256(sheet_id.encode()).hexdigest()[:12])
         del wb
         size = len(packed.text.encode("utf-8"))
-        log.info("tabs=%d sheets=%d input_bytes=%d", len(tabs), len(packed.book["sheets"]), size)
-        if size > self.config.max_input_bytes:
-            raise Failure("too_large", "input_too_large")
+        text, left_out = workbook.excerpt(packed, self._fits)
+        log.info("tabs=%d sheets=%d input_bytes=%d sent_bytes=%d students_left_out=%d", len(tabs),
+                 len(packed.book["sheets"]), size, len(text.encode("utf-8")), left_out)
         started = time.monotonic()
-        answer = self.run_model(self.config, packed.text)
+        answer = self.run_model(self.config, text)
         log.info("model_ms=%d answer_routes=%d", (time.monotonic() - started) * 1000,
                  len(answer.get("routes") or []) if isinstance(answer.get("routes"), list) else 0)
+        # Against the whole workbook, whatever part of it the model saw.
         rule = validate.build_rule(answer, packed)
         log.info("valid_routes=%d", len(rule["routes"]))
         return dict(version=VERSION, status="ok", fingerprint=fingerprint, rule=rule)

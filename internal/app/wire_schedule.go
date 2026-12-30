@@ -20,6 +20,7 @@ func wireSchedule(a *App) module.Module {
 		Privacy:  func() ports.Privacy { return provided[ports.Privacy](a) },
 		Friends:  func() ports.FriendReader { return provided[ports.FriendReader](a) },
 		Accounts: func() ports.UserAccounts { return provided[ports.UserAccounts](a) },
+		Log:      a.log,
 	})
 	provide[ports.FlowMembership](a, m.FlowMembership())
 	provide[ports.TeacherLessons](a, m.TeacherLessons())

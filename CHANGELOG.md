@@ -4,6 +4,17 @@
 
 Migrations V48 and V49 are additive. The 1.26.0 server can run on the new schema.
 
+Fixes from the server's logs:
+
+- A schedule upload with a repeated `pairId` is stored without the repeats instead
+  of being refused whole ([contract](docs/contracts/schedule.md#snapshot-upload)).
+- An id token that does not verify is 400, not 500.
+- `sheet-analyzer`: a workbook over the million characters Codex takes goes with
+  fewer students, the same ones on every tab, and the answer is still checked
+  against the whole workbook. Such sheets used to fail every time as `cli_error`.
+  Russian labels like «Максимум» in a roster column are no longer taken for
+  people. Update the host service.
+
 Security:
 
 - A path with a percent-encoded letter or slash is a 404. Such a spelling went

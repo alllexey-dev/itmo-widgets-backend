@@ -30,7 +30,8 @@ const (
 
 // UpdateFromIDToken stores the profile of the caller's ITMO.ID ID token: picture, name parts, email, gender, the day
 // and month of the birthdate and the groups. It answers the token's ITMO.ID session id (`sid`) when it carries one.
-// A token that does not verify is an error of Backend (500, as in Kotlin); a token of another ISU is 409.
+// A token that does not verify (an expired one, most often) is 400 and one of another ISU 409; only a key set that
+// cannot be read is an error of Backend.
 func (s *Service) UpdateFromIDToken(ctx context.Context, userID uuid.UUID, raw string) (*string, error) {
 	user, err := s.User(ctx, userID)
 	if err != nil {
@@ -39,7 +40,11 @@ func (s *Service) UpdateFromIDToken(ctx context.Context, userID uuid.UUID, raw s
 	// The key set may be fetched over HTTP: verified before any transaction.
 	token, err := s.idTokens.VerifyAndDecode(ctx, raw)
 	if err != nil {
-		return nil, err
+		if auth.Unavailable(err) || ctx.Err() != nil {
+			return nil, err
+		}
+		s.log.Info("id token refused", "reason", auth.Describe(err))
+		return nil, apierr.InvalidRequestDataf("The ID token does not verify")
 	}
 	if token.ISU == nil {
 		return nil, apierr.BusinessRulef("Not found isu in idToken")

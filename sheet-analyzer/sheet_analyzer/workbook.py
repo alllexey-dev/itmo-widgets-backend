@@ -52,7 +52,7 @@ NOT_NAMES = set(
     "лабораторные контрольная контрольные тест встреча имя фамилия отчество student students full name surname "
     "first last middle total score scores points point additional current mid final term test tests module semester "
     "fall homework attendance independent work maximum minimum max min average bars hw percent percentage extra bonus "
-    "template copy of ответы форма работы практические лекционные".split()
+    "template copy of ответы форма работы практические лекционные максимум минимум макс мин среднее вес".split()
 )
 DUMMY_WRAPPER = re.compile(r'^(=IFERROR\(__xludf\.DUMMYFUNCTION\()("(?:""|[^"])*")\),(.*)\)$', re.S | re.I)
 ENCODING = {
@@ -305,6 +305,99 @@ class _Scrubber:
         return "=" + "".join(result)
 
 
+TOKEN = re.compile(r"student_\d{4,}")
+STUDENTS = (150, 80, 40, 20, 10, 5)  # how many students of a tab an excerpt tries to keep
+EXCERPT = ("This workbook is large: only some student rows are shown, the same people on every tab. omitted_student_rows "
+           "lists the rows left out of a tab. Headers, other rows and all formulas of the shown rows are complete.")
+
+
+def _encode(book):
+    return json.dumps(book, ensure_ascii=False, separators=(",", ":")) + "\n"
+
+
+def excerpt(packed, fits):
+    """(the text for the model, how many students it leaves out). The whole workbook when it fits, otherwise fewer and
+    fewer students, never fewer headers or rules; a workbook that does not fit even then is too large."""
+    if fits(packed.text):
+        return packed.text, 0
+    everybody = {t for sheet in packed.book["sheets"] for _, values in sheet["rows"] for t in _tokens(values)}
+    for limit in STUDENTS:
+        kept = _students(packed.book["sheets"], limit)
+        if len(kept) == len(everybody):
+            continue
+        book = {**packed.book, "sheets": [_without_students(sheet, kept) for sheet in packed.book["sheets"]],
+                "limitations": [*packed.book["limitations"], EXCERPT]}
+        text = _encode(book)
+        if fits(text):
+            return text, len(everybody) - len(kept)
+    raise Failure("too_large", "input_too_large")
+
+
+def _tokens(values):
+    """The student tokens of a row, by columns: a name and an ISU number of one person are two of them."""
+    return [value for _, value, *_ in values if isinstance(value, str) and TOKEN.fullmatch(value)]
+
+
+def _students(sheets, limit):
+    """At most `limit` student rows picked per tab, and everybody those rows name, so tabs that refer to each other show
+    the same people."""
+    kept = set()
+    for sheet in sheets:
+        rows = [set(tokens) for _, values in sheet["rows"] if (tokens := _tokens(values))]
+        shown = sum(bool(row & kept) for row in rows)
+        for row in rows:
+            if shown >= limit:
+                break
+            if not row & kept:
+                kept |= row
+                shown += 1
+    for sheet in sheets:
+        for _, values in sheet["rows"]:
+            tokens = set(_tokens(values))
+            if len(tokens) <= 2 and tokens & kept:
+                kept |= tokens
+    return kept
+
+
+def _without_students(sheet, kept):
+    omitted = {row for row, values in sheet["rows"] if (tokens := _tokens(values)) and not kept.intersection(tokens)}
+    if not omitted:
+        return sheet
+
+    def stays(address):
+        return int(re.search(r"\d+$", address)[0]) not in omitted
+
+    groups = []
+    for group in sheet["formula_groups"]:
+        targets = [t for t in group["targets"] if stays(t)]
+        if not targets:
+            continue
+        group = {**group, "targets": targets}
+        if not stays(group["anchor"]):
+            group["formula"] = Translator(group["formula"], origin=group["anchor"]).translate_formula(targets[0])
+            group["anchor"] = targets[0]
+        if "array_refs" in group:
+            group["array_refs"] = {t: ref for t, ref in group["array_refs"].items() if stays(t)}
+        if "excel_wrapper" in group:
+            wrapper = group["excel_wrapper"]
+            group["excel_wrapper"] = {**wrapper, "fallback_overrides": {
+                t: value for t, value in wrapper["fallback_overrides"].items() if stays(t)}}
+        groups.append(group)
+    return {**sheet, "rows": [row for row in sheet["rows"] if row[0] not in omitted], "formula_groups": groups,
+            "notes": [note for note in sheet["notes"] if stays(note[0])], "omitted_student_rows": _ranges(sorted(omitted))}
+
+
+def _ranges(rows):
+    """[2, 3, 4, 9] as ["2-4", "9"]."""
+    out = []
+    for row in rows:
+        if out and out[-1][1] == row - 1:
+            out[-1][1] = row
+        else:
+            out.append([row, row])
+    return [str(a) if a == b else f"{a}-{b}" for a, b in out]
+
+
 def _style(cell):
     fill = cell.fill.fgColor
     color = cell.font.color
@@ -453,7 +546,7 @@ def pack(wb, tabs, workbook_key):
         except Exception:
             pass  # keep the plain lossless groups of this sheet
         book["sheets"].append(packed)
-    text = json.dumps(book, ensure_ascii=False, separators=(",", ":")) + "\n"
+    text = _encode(book)
     # Exact known identity strings must not survive into the model-visible payload.
     # Escaped line breaks would glue a letter to the word after them.
     visible = re.sub(r"\\[nrt]", " ", text)

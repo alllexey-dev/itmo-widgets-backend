@@ -19,6 +19,8 @@ class Config:
     proxy: str = "http://127.0.0.1:3183"  # empty: no proxy variables for the CLI
     model_timeout: int = 420
     max_input_bytes: int = 1_600_000  # the largest experiment input that fit the model context was 1.47 MB
+    # Codex refuses more than 1048576 characters, the prompt included. A larger workbook goes with fewer students.
+    max_input_chars: int = 1_000_000
     io_timeout: int = 10
     # A `complete` runs this long at most and waits this long for the one before it; Backend waits for both.
     complete_timeout: int = 180
@@ -46,4 +48,5 @@ class Config:
             proxy=env.get("SHEET_ANALYZER_PROXY", base.proxy),
             model_timeout=int(env.get("SHEET_ANALYZER_MODEL_TIMEOUT", base.model_timeout)),
             max_input_bytes=int(env.get("SHEET_ANALYZER_MAX_INPUT_BYTES", base.max_input_bytes)),
+            max_input_chars=int(env.get("SHEET_ANALYZER_MAX_INPUT_CHARS", base.max_input_chars)),
         )

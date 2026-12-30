@@ -90,7 +90,8 @@ type service struct {
 
 // sync replaces the owner's lessons from start to end with the upload, atomically; the last serialized writer wins,
 // not necessarily the freshest client. Every lesson belongs to owner, whatever identity the body names. A snapshot
-// over maxLessons or with a text over its limit is refused whole.
+// over maxLessons or with a text over its limit is refused whole. My ITMO sometimes lists one pair twice in a long
+// range; a user holds a pair once, so the first of them stays and the rest of the schedule is not lost to it.
 func (s *service) sync(ctx context.Context, owner ports.User, req wire.LessonSyncRequest) error {
 	snapshot := make([]lesson, len(req.Lessons))
 	for i, dto := range req.Lessons {
@@ -108,7 +109,9 @@ func (s *service) syncLessons(ctx context.Context, isu int, from, to jsonx.Local
 			return apierr.InvalidRequestDataf("Schedule snapshot has more than %d lessons", maxLessons)
 		}
 		pairIDs := make([]int64, 0, len(snapshot))
-		seen := make(map[int64]bool, len(snapshot))
+		seen := make(map[int64]jsonx.LocalDate, len(snapshot))
+		unique := make([]lesson, 0, len(snapshot))
+		repeated, otherDay := 0, 0
 		for _, l := range snapshot {
 			if l.userISU != isu {
 				return apierr.InvalidRequestDataf("Schedule lesson belongs to another user")
@@ -119,11 +122,19 @@ func (s *service) syncLessons(ctx context.Context, isu int, from, to jsonx.Local
 			if l.Date.Before(from) || l.Date.After(to) {
 				return apierr.InvalidRequestDataf("Schedule lesson date is outside requested range")
 			}
-			if seen[l.PairID] {
-				return apierr.InvalidRequestDataf("Schedule snapshot contains duplicate pair IDs")
+			if day, ok := seen[l.PairID]; ok {
+				repeated++
+				if day != l.Date {
+					otherDay++
+				}
+				continue
 			}
-			seen[l.PairID] = true
+			seen[l.PairID] = l.Date
 			pairIDs = append(pairIDs, l.PairID)
+			unique = append(unique, l)
+		}
+		if repeated > 0 {
+			s.deps.Log.Info("repeated pairs of an upload skipped", "repeated", repeated, "otherDay", otherDay, "lessons", len(unique))
 		}
 		// Lock before either change, also for an empty snapshot, so overlapping uploads serialize.
 		ownerID, ok, err := s.deps.Locker().LockByISU(ctx, isu)
@@ -133,10 +144,10 @@ func (s *service) syncLessons(ctx context.Context, isu int, from, to jsonx.Local
 		if !ok {
 			return apierr.NotFoundf("Schedule owner not found")
 		}
-		if err := s.store.sync(ctx, isu, from, to, pairIDs, snapshot); err != nil {
+		if err := s.store.sync(ctx, isu, from, to, pairIDs, unique); err != nil {
 			return err
 		}
-		return s.recordFlows(ctx, ownerID, snapshot)
+		return s.recordFlows(ctx, ownerID, unique)
 	})
 }
 
