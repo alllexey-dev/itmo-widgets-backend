@@ -133,3 +133,13 @@ through its own statistics service, and show them in two routes
 
 The first day with any counter is `collectedSince` of the server route. The
 `friends` and `sport_attempt*` counters are collected but not shown yet.
+
+## Public total
+
+`GET /api/app/stats` -> `ApiResponse<AppStats {users: long}>`, without a
+credential: the accounts now, as `users` of the admin statistics (the
+placeholder of deleted accounts is none). An account is a person who turned on
+the connection to ITMO.Widgets, so people who use the app without it are not in
+the number. It holds no other figure and nothing of a person. The value is kept
+in memory for 10 minutes; a failed count is not. The site shows it on the first
+screen.

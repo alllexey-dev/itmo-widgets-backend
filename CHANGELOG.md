@@ -36,6 +36,9 @@ Security:
   handles and local phone numbers. Fingerprints of such sheets change, so they
   are analysed once more. Update the host service.
 
+- [`GET /api/app/stats`](docs/contracts/server-statistics.md#public-total) answers anyone with
+  the number of accounts, for the first screen of the site. It is counted at
+  most once in 10 minutes. Contract change: `openapi`, `appStats`.
 - [Web services of the site](docs/contracts/services.md): a registry of services
   under paths of `widgets.alllexey.dev`, one role per person and service, granted
   and revoked by an admin and audited. The reverse proxy asks `GET /internal/authz`

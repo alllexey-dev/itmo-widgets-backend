@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"slices"
 	"sync"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/auth"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/client"
+	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/clock"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/config"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/ports"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/testkit/apitest"
@@ -175,14 +177,61 @@ func TestSecurity(t *testing.T) {
 	}
 }
 
+type clockFunc func() time.Time
+
+func (f clockFunc) Now() time.Time { return f() }
+
+func TestStatsCountOncePerTTL(t *testing.T) {
+	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	counts, users := 0, int64(1173)
+	var failure error
+	audience := &Audience{clock: clockFunc(func() time.Time { return now }), count: func(context.Context) (int64, error) {
+		counts++
+		return users, failure
+	}}
+	s := apitest.New(t, &Module{audience: audience})
+	get := func() wire.AppStats {
+		t.Helper()
+		res := s.Do(t, http.MethodGet, "/api/app/stats", nil)
+		if res.Status != http.StatusOK {
+			t.Fatalf("%d %s", res.Status, res.Body)
+		}
+		var v wire.AppStats
+		res.Data(t, &v)
+		return v
+	}
+	if got := get(); got.Users != 1173 {
+		t.Fatalf("%+v", got)
+	}
+	users = 1200
+	if got := get(); got.Users != 1173 || counts != 1 {
+		t.Fatalf("within the TTL: %+v, %d counts", got, counts)
+	}
+	now = now.Add(audienceTTL)
+	if got := get(); got.Users != 1200 || counts != 2 {
+		t.Fatalf("after the TTL: %+v, %d counts", got, counts)
+	}
+
+	now, failure = now.Add(audienceTTL), errors.New("synthetic")
+	if res := s.Do(t, http.MethodGet, "/api/app/stats", nil); res.Status != http.StatusInternalServerError {
+		t.Fatalf("a failed count: %d %s", res.Status, res.Body)
+	}
+	failure = nil
+	if got := get(); got.Users != 1200 || counts != 4 {
+		t.Fatalf("after a failure: %+v, %d counts", got, counts)
+	}
+}
+
 // The golden fixtures of http/app with the sample values of ContractSamples (HttpContractTest).
 func TestGolden(t *testing.T) {
 	m, _ := newTestModule(config.App{
 		Android: config.AppPlatformVersion{Version: "2.2", MinVersion: "2.1", Note: "Синтетическая заметка о версии"},
 		IOS:     config.AppPlatformVersion{Version: "2.3.1", MinVersion: "2.3", Note: ""},
 	})
+	m.audience = &Audience{clock: clock.System{}, count: func(context.Context) (int64, error) { return 1173, nil }}
 	s := apitest.New(t, m)
 	for file, path := range map[string]string{
+		"http/app/appStats.json":          "/api/app/stats",
 		"http/app/latestAppVersion.json":  "/api/app/version",
 		"http/app/appVersionInfo.json":    "/api/app/version-info",
 		"http/app/appVersionInfoIos.json": "/api/app/version-info?platform=IOS",

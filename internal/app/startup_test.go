@@ -119,6 +119,7 @@ func TestStartupEndToEnd(t *testing.T) {
 
 	// Anonymous routes.
 	h.do("GET", "/api/app/version", "").expect(t, "app version", 200, "")
+	h.do("GET", "/api/app/stats", "").expect(t, "app stats", 200, "")
 
 	// The sport catalog of the startup run: the seeded refresh token is refreshed once, the lesson stored.
 	p.runJob(t, "sport.startup")
