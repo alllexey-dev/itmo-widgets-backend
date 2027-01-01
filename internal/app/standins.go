@@ -100,6 +100,10 @@ func (noMyItmo) SportFilters(context.Context) (ports.MyItmoResult[ports.MyItmoSp
 	return noCredential[ports.MyItmoSportFilters]()
 }
 
+func (noMyItmo) SportSemester(context.Context) (ports.MyItmoResult[ports.MyItmoSportSemester], error) {
+	return noCredential[ports.MyItmoSportSemester]()
+}
+
 func (noMyItmo) SportSchedule(context.Context, jsonx.LocalDate, jsonx.LocalDate) (ports.MyItmoResult[[]*ports.MyItmoSportLesson], error) {
 	return noCredential[[]*ports.MyItmoSportLesson]()
 }

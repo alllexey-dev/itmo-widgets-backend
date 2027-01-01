@@ -1,13 +1,17 @@
+//go:build sportqueue
+
 package app
 
 import (
+	"github.com/alllexey-dev/itmo-widgets-backend/internal/feature/sport/noqueue"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/feature/sport/queue"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/module"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/ports"
 )
 
-// wireSportAutomation builds the sport_automation module (internal/feature/sport/queue) from the app's dependencies. It
-// is the only place that binds this module's internal/ports providers to their consumers; only the sport_automation
+// wireSportAutomation builds the sport_automation module from the app's dependencies: the closed queues, checked out at
+// internal/feature/sport/queue and built with the tag sportqueue (docs/development.md, "Sport queues"). A build
+// without the tag has wire_sport_automation_off.go instead. It is the only place that binds this module's internal/ports providers to their consumers; only the sport_automation
 // unit edits this file.
 //
 // Provides the queue passes and entries to the sport catalog (built earlier, so bound late) and the queue statistics
@@ -36,7 +40,7 @@ func wireSportAutomation(a *App) module.Module {
 	provide[ports.SportQueueRuns](a, m.Runs())
 	provide[ports.SportQueueEntries](a, m.Entries())
 	provide[ports.SportQueueAdmin](a, m.Admin())
-	provide[ports.SportQueueAccountDeletion](a, m.AccountDeletion())
+	provide[ports.SportQueueAccountDeletion](a, noqueue.AccountDeletion{DB: a.db})
 	provide[ports.RecapSport](a, m.Recap())
 	addUsage(a, m.UsageSources()...)
 	return m

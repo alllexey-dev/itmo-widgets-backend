@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/jsonx"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/wire"
 )
 
@@ -36,6 +37,13 @@ type SportLesson struct {
 	LastSeenAt    time.Time
 }
 
+// SportTerm is a sport semester by its first and last day in Moscow.
+type SportTerm struct {
+	ID       int64
+	StartsOn jsonx.LocalDate
+	EndsOn   jsonx.LocalDate
+}
+
 // SportLessons reads the catalog's lessons and the users' confirmed bookings.
 //
 // Consumer: sportqueue (SportAutoSignService, SportFreeSignService, SportAutoSignTransferService,
@@ -62,6 +70,9 @@ type SportLessons interface {
 	// PlacesLimit is the stored places limit of the lesson (written by the limits pass), nil when unknown. Mirrors
 	// SportLessonRepository.findPlacesLimit.
 	PlacesLimit(ctx context.Context, id int64) (*int, error)
+
+	// Term is the latest sport semester My ITMO named as current, nil when none is known yet.
+	Term(ctx context.Context) (*SportTerm, error)
 
 	// IsBooked reports that the user's confirmed sign-ups include the lesson. Mirrors
 	// UserSportLessonRepository.existsByUserIdAndLessonId.

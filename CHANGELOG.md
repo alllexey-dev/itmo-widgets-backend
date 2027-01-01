@@ -2,7 +2,17 @@
 
 ## Unreleased
 
-Migrations V48 and V49 are additive. The 1.26.0 server can run on the new schema.
+Migrations V48, V49 and V50 are additive. The 1.26.0 server can run on the new schema.
+
+Sport:
+
+- `GET /api/sport/auto-sign/forecast` lists the lessons expected after the
+  published ones, up to the end of the sport term. Auto-sign refuses a date that
+  will have no lesson, and also takes lessons for passing the standards and of the
+  external study ([contract](docs/contracts/sport-automation.md#forecast)).
+- The sport queues are a [closed module](docs/development.md#sport-queues). A
+  build without it has no queue routes; everything else works. The public image
+  `itmo-widgets-backend` is built without it. Migration V50.
 
 Fixes from the server's logs:
 
@@ -367,7 +377,7 @@ schema. This release requires neither a new app version nor broader grants.
 - Backend talks to My ITMO through MyItmoApi 2.5.1 (`dev.alllexey:my-itmo-api`,
   was `my-itmo-api-kmp` 2.0.0). No wire change.
 - Auto-sign and sections take only a timetable lesson, My ITMO lesson type 2,
-  as a prototype ([sport automation](docs/contracts/sport-automation.md#frozen-forecast-and-live-catalog)):
+  as a prototype ([sport automation](docs/contracts/sport-automation.md#live-catalog)):
   `POST /api/sport/auto-sign/entry/create` and `POST /api/sport/sections/create`
   answer a business-rule error for any other type, and
   `GET /api/sport/sections/slots` leaves such lessons out. Lessons of the other

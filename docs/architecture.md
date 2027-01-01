@@ -18,7 +18,7 @@ of truth.
 |---|---|
 | `cmd/backend` | `main`: reads the configuration, builds the app and runs it until SIGTERM; `backend healthcheck`, the image's health probe |
 | `internal/app` | the composition root: builds every module from the configuration (`modules.go`, one `wire_<module>.go` per module), registers the ones that are on, composes the HTTP chain, runs the server, the scheduler, the leader lease, the migrations and the ordered shutdown |
-| `internal/feature/<module>` | one module: its routes, jobs, recording hooks, services and SQL stores. `sport/catalog` (`sport`) and `sport/queue` (`sport_automation`) are separate modules, and so are `reviews`, `reviews/isu` (`isu_verification`), `reviews/sync` (`reviews_sync`) and `reviews/summary` (`ai_summary`); `admin` has the halves `admin/ops` and `admin/stats` |
+| `internal/feature/<module>` | one module: its routes, jobs, recording hooks, services and SQL stores. `sport/catalog` (`sport`) and `sport/queue` (`sport_automation`, [closed](development.md#sport-queues); `sport/noqueue` stands in for it) are separate modules, and so are `reviews`, `reviews/isu` (`isu_verification`), `reviews/sync` (`reviews_sync`) and `reviews/summary` (`ai_summary`); `admin` has the halves `admin/ops` and `admin/stats` |
 | `internal/wire` | every type Backend exchanges with clients: response and request bodies, wire enums, FCM payloads, one file per feature they come from |
 | `internal/ports` | the interfaces one feature offers the others; a feature never imports another feature |
 | `internal/platform/config` | the environment variables, their defaults and checks |

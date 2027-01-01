@@ -268,6 +268,13 @@ func init() {
 			}))
 		}
 	})
+	Handle("my.itmo.ru", http.MethodGet, "/api/sport/semesters/current", func(w http.ResponseWriter, r *http.Request) {
+		if sportAuthorized(w, r) {
+			now := time.Now()
+			sportWrite(w, http.StatusOK, sportEnvelope(map[string]any{"id": 1,
+				"date_start": now.AddDate(0, 0, -30).Format(time.RFC3339), "date_end": now.AddDate(0, 0, 60).Format(time.RFC3339)}))
+		}
+	})
 	Handle("my.itmo.ru", http.MethodGet, "/api/sport/sign/schedule", func(w http.ResponseWriter, r *http.Request) {
 		if sportAuthorized(w, r) {
 			sportWrite(w, http.StatusOK, sportEnvelope(sportScheduleResult(time.Now())))

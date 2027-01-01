@@ -13,7 +13,7 @@ import (
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/feature/moderation"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/feature/push"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/feature/social"
-	"github.com/alllexey-dev/itmo-widgets-backend/internal/feature/sport/queue"
+	"github.com/alllexey-dev/itmo-widgets-backend/internal/feature/sport/noqueue"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/feature/users"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/apierr"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/db"
@@ -50,7 +50,7 @@ func newPG(t *testing.T, now time.Time, deps func(d *Deps)) *pg {
 		Push:        push.New(push.Deps{DB: database, Clock: c, Counters: counters}).Service(),
 		Links:       links.New(links.Deps{DB: database, Clock: c}).Admin(),
 		Moderation:  moderation.New(moderation.Deps{DB: database, Clock: c}).Reads(),
-		Sport:       queue.New(queue.Deps{DB: database, Clock: c, Counters: counters}).Admin(),
+		Sport:       noqueue.Admin{},
 		Counters:    metrics.NewDailyCounterReader(database),
 		HTTP:        metrics.NewHTTPStatistics(database),
 		Connections: fakeConnections{f: &figures{}},

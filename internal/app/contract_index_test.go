@@ -47,7 +47,7 @@ func TestContractIndex(t *testing.T) {
 			continue
 		}
 		key := routeKey(*e.Method, *e.Path)
-		if !registered[key] {
+		if !registered[key] && !notBuilt(*e.Path) {
 			t.Errorf("fixture %s: %s %s is not a registered route", e.ID, *e.Method, *e.Path)
 		}
 		covered[key] = true

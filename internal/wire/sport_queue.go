@@ -36,6 +36,14 @@ type SportQueueEntry interface {
 	EntryType() string
 }
 
+// SportForecastLesson is a lesson My ITMO has not published yet: its prototype, the published lesson two weeks earlier
+// it repeats, and its own time. Auto-sign waits for it through the prototype.
+type SportForecastLesson struct {
+	PrototypeLessonID int64                `json:"prototypeLessonId"`
+	Start             jsonx.OffsetDateTime `json:"start"`
+	End               jsonx.OffsetDateTime `json:"end"`
+}
+
 // AnySportQueueEntry is a SportQueueEntry on the wire where either kind may stand: it is written as the entry itself
 // and read into the struct the `type` member names.
 type AnySportQueueEntry struct {

@@ -8,6 +8,11 @@ or an observed free place is never a confirmed university booking; confirmed
 lesson IDs come from booking synchronization. Access to other users' sport data
 follows [privacy](privacy.md); message shapes are in [notifications](notifications.md).
 
+The queues themselves are a closed module
+([development](../development.md#sport-queues)): this page is its contract with
+clients. A build without it answers 404 on the queue routes, lists no pending
+entries and keeps the catalog, bookings and everything else.
+
 ## Routes
 
 All routes require authentication; identity comes from the authenticated UUID.
@@ -20,6 +25,7 @@ Responses use the `ApiResponse<T>` envelope. Entries carry the `type` property
 | `GET /api/sport/users/{isu}/bookings` | — | `UserSportBookingsResponse` ([privacy](privacy.md)) |
 | `GET /api/sport/friends/sport-bookings` | — | `FriendsSportBookingsResponse {bookings: List<FriendSportBooking>}` |
 | `GET /api/sport/auto-sign/limits` | — | `SportAutoSignLimits {limit, available, nextAvailableAt}` |
+| `GET /api/sport/auto-sign/forecast` | - | `List<SportForecastLesson>`, see [forecast](#forecast) |
 | `GET /api/sport/auto-sign/entry/my` | — | `List<SportAutoSignEntry>` |
 | `POST /api/sport/auto-sign/entry/create` | `SportAutoSignRequest {prototypeLessonId}` | `SportAutoSignEntry` |
 | `POST /api/sport/auto-sign/entry/{id}/cancel` | — | `String` |
@@ -87,41 +93,24 @@ under the same owner lock, so concurrent requests cannot both spend the last
 slot. `nextAvailableAt` is an estimate based on the oldest counted entry, not a
 promise that a still-waiting entry will stop counting on that date.
 
-## Frozen forecast and live catalog
+## Forecast
 
-Auto creation stores 13 immutable prototype fields: section ID/name/level,
-lesson level, type ID, time-slot ID, building ID, teacher ISU/name, room ID/name,
-and start/end. The prototype foreign key preserves origin; later catalog or
-reference-name changes do not rewrite this snapshot. `targetLesson` retains the
-original prototype dates; the predicted occurrence is exactly two weeks later.
+My ITMO publishes lessons 14 days ahead. `GET /api/sport/auto-sign/forecast`
+lists the lessons Backend expects in the two weeks after that: `prototypeLessonId`,
+the published lesson two weeks earlier, and the expected `start` and `end`.
+Section, teacher, room and levels are the prototype's. `POST
+/api/sport/auto-sign/entry/create` with the prototype's ID queues for the expected
+lesson.
 
-The two-week offset is applied exactly once, when the snapshot freezes:
-`predicted_starts_at`/`predicted_ends_at` hold the predicted occurrence and no
-reader re-derives them. Alongside them the snapshot freezes `match_key`, the
-canonical identity of the predicted lesson, produced by the queue rules
-(`internal/feature/sport/queue/rules.go`). That file is the only definition of the rule: persistence compares keys and never
-restates the predicate, so a rule change cannot leave a query behind. A forecast
-whose location proves nothing is stored with a NULL key, which SQL equality
-already refuses to match.
+- The list is an estimate: a lesson may be missing from it, and an expected one
+  may still be cancelled or moved. A client shows no other unpublished lesson.
+- Auto-sign waits for a lesson with the prototype's section, teacher, place,
+  levels, type and time slot, exactly two weeks later. A prototype whose lesson
+  is known not to come, or of a type that does not repeat, is refused with 409
+  `business_rule_violation`.
+- Sport terms (`sport_terms`) come from My ITMO with the hourly dictionaries.
 
-Only a timetable lesson, My ITMO lesson type 2, is a prototype
-(`repeats` in the queue rules): auto creation and section creation from any other
-type are refused, and such a lesson has no match key and no slot. In the
-autumn 2026 catalog a type 2 lesson had its exact repeat two weeks later in
-97% of cases; the extra lessons of the term's first two weeks (type 5, 458 of
-them) and the one-off type 1 lessons had one in 1 of 489.
-
-A real lesson must match section, teacher, building, room, both levels, type,
-time slot, and **both** start and end shifted by two weeks. Labels are retained
-for display, not used as identity. Offline matching requires the same positive
-raw building ID and positive room ID, independent of filter membership. Explicit
-online rooms (`room_id = -1`) match one another when both building IDs are null
-or -1; null alone never proves online. Building 0 is a filter category, not a
-location. Ambiguous/contradictory locations remain in the catalog and may use
-free queues by actual lesson ID, but cannot create or match a forecast. After
-binding, `realLessonId` stays fixed. Current metadata is checked again before a
-notification: an incompatible catalog change suppresses sending rather than
-silently moving the entry to another lesson.
+## Live catalog
 
 Catalog refresh updates all accepted incoming IDs, including known lessons and
 existing dictionary names/time slots. It preserves lesson identity and references
@@ -158,213 +147,51 @@ Observed on 2026-09-09: the four upstream building filter categories omitted
 building ID and room ID -1. Those rows must be retained, including their original
 room names/addresses. The Android filter groups unlisted offline venues under
 Other and explicitly online rooms under Online without mutating raw IDs.
-Known non-negative
-capacity, including zero, is passed to reconciliation. Missing/negative capacity
-still permits valid metadata updates but does not invent a queue opportunity.
 
-## Reconciliation, transfer, and ordering
+## Attempts
 
-Candidate order is FIFO by `createdAt`, then entry ID. Per-run opportunity
-budgets are deliberately different:
-
-| Pass | Policy for one lesson |
-|---|---|
-| Unresolved forecasts | Reserve at most `max(available - 1, 0)` auto attempts; transfer remaining eligible forecasts to free queues. |
-| Already-bound auto entries | Reserve at most `available` eligible attempts. |
-| Free queue | Reserve at most `available` eligible attempts in FIFO order. |
-
-Ineligible/debounced candidates do not spend an opportunity, and neither does an
-owner with no registered device a push can reach and no
-[self-hosted agent](connections.md#who-books-a-sport-place) live for `sport`: the entry keeps waiting, its
-counters untouched, until such a registration appears. A committed reservation does spend the opportunity
-even if delivery then fails. These are scheduling budgets, not reservations in
-MyITMO and not an exactly-once or global capacity guarantee across concurrent
-scheduler invocations.
-
-Auto-to-free transfer runs in one owner-locked transaction:
-
-| Outcome | Result |
-|---|---|
-| `CREATED` | Create a non-force free entry; bind and expire the auto entry. |
-| `EXISTING` | Keep the active existing free entry; bind and expire auto. |
-| `ALREADY_SATISFIED` | Keep the existing booking/satisfied free state; bind and satisfy auto. |
-| `LESSON_ENDED` | Create no free entry; bind and expire auto. |
-| Obsolete candidate | No change: cancelled, terminal, already-bound, missing, or no longer matching. |
-
-Expected outcomes are values, not exceptions that mark the transaction
-rollback-only. A genuine persistence error rolls back that owner's transfer and
-is isolated from other candidates and the already-committed catalog. Unresolved
-forecasts are revisited for **known** lesson IDs too, including zero capacity,
-on subsequent catalog/limit passes; retry does not depend on inserting a new
-catalog row. A successful transfer is not recreated on the next pass.
-
-## Short transactions and best-effort delivery
-
-HTTP fetching happens outside database transactions. Catalog data and its
-`SUCCESS`/`PARTIAL` statistics commit together before queue processing. A failed
-catalog transaction keeps the prior data; a separate transaction attempts to
-record `FAILED`. Queue errors cannot retroactively change a catalog result.
-
-Notification processing uses this boundary:
-
-1. Lock the owner and reload current queue state in a short transaction.
-2. For auto entries, check stored confirmed bookings before reserving an attempt;
-   an existing booking satisfies the entry without consuming an attempt. Transfer
-   performs the same booking check. Booking sync also updates both queue types
-   under the owner lock, so committed satisfaction wins over an old candidate.
-3. Check matching, cancellation, status, deadline, registered devices, debounce,
-   and attempt limit, and decide the executor: the owner's agent when one is live
-   for `sport`, else the devices. Increment attempts, set first/last-attempt
-   timestamps and write the attempt's `sport_attempts` row
-   ([attempt reports](#attempt-reports)) in the same transaction; return an
-   immutable payload intent only after the transaction commits.
-4. In a fresh read transaction, recheck that the exact reserved attempt is still
-   current. Auto delivery additionally rechecks matching and stored bookings.
-   Then the executor recorded with the reservation gets the attempt, one executor
-   per attempt: an agent gets it as an event with the id
-   `sport-<kind>:<entryId>:<attempt>` and the devices get no sport push; the
-   devices get the push with the same key in the FCM data key `attempt`
-   ([notifications](notifications.md#message-shape)). Load immutable device
-   targets, then call FCM with no database transaction open. An agent that stops
-   being live between the reservation and the delivery (milliseconds apart) still
-   gets the event; it waits in its log until the event expires.
-5. Never merge the old queue entity after FCM. Remove an `UNREGISTERED` device
-   only if its ID and token still match, so cleanup cannot delete a replacement
-   registration. Diagnostics omit tokens, response payloads, and raw exceptions.
-
-New entries allow at most 50 **committed attempts**, not successful FCM
-deliveries or booking confirmations. Existing entries keep their stored cap.
-This is independent of the rolling quota on creating auto entries. An
-attempt is reserved only when the owner has at least one registered device a
-push can reach, or an agent live for `sport` ([agents](connections.md#who-books-a-sport-place)) (every device but an iOS one with alerts turned off, see
-[device registration](notifications.md#device-registration)); a user whose
-application never registered, whose devices were all removed as unregistered, or
-whose only device is an iPhone with alerts off, cannot exhaust the limit without
-ever receiving a message.
-The final reservation sets `GAVE_UP_NOTIFYING`; that final intent may still be
-sent, but no further attempt is scheduled. A missing report never ends an
-entry early. The phone may be offline or running a version that cannot
-report. Each such reservation still counts toward the entry's ceiling, and
-the normal 15-minute interval applies before the next eligible attempt.
+An entry allows at most 50 attempts. Each goes to one executor: the owner's
+[self-hosted agent](connections.md#who-books-a-sport-place) when one is live for
+`sport`, else the devices. An attempt is reserved only when somebody can receive
+it. There is no exactly-once delivery promise.
 
 ### Retry intervals
 
-Only the latest reservation of this entry, owner and lesson can shorten the
-wait. Use the last device report by server receipt time (then row id), not
-the phone's clock. Intervals run from the reservation.
+The latest attempt's report decides when the next one may come: soon after `FULL`
+or `REJECTED`, later after a failure or without a report. An alerting iPhone gets
+a longer minimum interval ([delivery options](notifications.md#ios-delivery-options)).
+A stored `BOOKED` takes precedence over all retries.
 
-| Result received within two minutes | Earliest next attempt if places are still available |
-|---|---|
-| `FULL` or `REJECTED` | On the next limits pass |
-| `FAILED` with `network`, `timeout` or `myitmo_error` | After one minute |
-| Other failure, skipped, no report, late report or agent execution | After 15 minutes |
+### Deadlines
 
-A new push to any [alerting iPhone](notifications.md#ios-delivery-options)
-has a five-minute minimum interval, even if an Android phone reported the
-outcome. A stored `BOOKED` from any push of that entry takes precedence over
-all retries, even when late. A retry also needs an active entry and a live
-executor and must meet the same deadline and place budget as a first attempt.
-
-There is no durable outbox and no exactly-once delivery promise. If the process
-stops after committing a reservation but before FCM, that attempt can be lost.
-Later eligible ticks can retry after debounce while attempts remain; if the lost
-reservation was the last attempt, there is no automatic recovery send. Device or
-network failures do not roll back spent attempts. Cancellation after the final
-eligibility check cannot recall an in-flight send.
-
-## Deadlines and cadence
-
-Academic comparisons use the injected Moscow clock; elapsed update duration uses
-a monotonic timer. Eligibility is strict at the deadline:
-
-- Auto: before the frozen prototype end plus two weeks, and before the matched
-  real lesson ends.
+- Auto: before the expected lesson's end, and before the matched real lesson ends.
 - Non-force free: before one hour prior to lesson start.
 - Force free: before lesson end; force does not extend past the end.
 
-Free creation admits lessons until their end. A non-force entry created after its
-notification deadline may therefore be immediately expired during processing.
-Preparation checks deadlines itself; correctness does not depend on hourly
-cleanup already having run.
-
-Catalog lessons refresh every ten minutes; dictionaries and expiry run hourly.
-The leader polls limits three seconds after the previous run ends. An upstream
-failure delays the next request by 3, 6, 12, 24, 48, then 60 seconds until a
-successful read resets the delay. The limits and catalog jobs cannot overlap.
-If a poll is running when the lesson refresh is due, the refresh waits for
-the group instead of losing the ten-minute slot. Lease loss clears that wait.
-The first successful read and at most one per minute thereafter revisit
-unresolved forecasts. Each successful pass serves the bound-auto queue,
-then any due forecast reconciliation, then the free queue from the same
-answer. A just-bound forecast cannot retry on that answer. The budgets above are per queue, not a
-guarantee that the place will still be free when a device tries to book it.
+Free creation admits lessons until their end. Catalog lessons refresh every ten
+minutes; dictionaries and expiry run hourly.
 
 ## Sections
 
 A section is auto-sign for the auto-sign: a user subscribes to a **slot**, the
 same lesson every two weeks, and Backend queues each occurrence for them through
-an ordinary auto entry. Limits, forecast matching, transfer to free queues,
-delivery, agents and booking sync then apply to that entry unchanged; a section
-never books or notifies by itself.
+an ordinary auto entry.
 
-- **Slot.** `slotKey` of the queue rules is the forecast match key with the dates
-  reduced to the start's phase in the 14-day period and the duration. Two
-  lessons share a slot exactly when one is the other's forecast prototype
-  shifted by whole periods; Moscow has no DST, so the phase is a weekday, a time
-  and a week parity. A lesson without a provable venue, or of a type other
-  than 2, has no slot.
-- **Subscribing.** Only from a lesson the caller is booked on: a stored booking
-  or a satisfied auto/free entry not yet confirmed by sync. One active
-  subscription per user and slot (`sport_slot_subscriptions`); subscribing
-  again from any lesson of the slot returns it.
-- **When an occurrence opens.** Auto-sign for an occurrence is possible as soon
-  as its prototype, the slot's lesson two weeks earlier, is in the catalog: My
-  ITMO publishes about two weeks ahead, so an occurrence opens about four weeks
-  before it starts. Subscribing opens the occurrence after the booked lesson at
-  once; every catalog refresh then opens the next one when its prototype
-  appears, before forecast reconciliation of the same pass.
-- **Section queue.** A slot's subscribers are a queue in `(created_at, id)`
-  order; the pass handles them in that order, so their entries for one
-  occurrence enter the auto-sign queue in subscription order. Each one is
-  queued only while their monthly limit has a free slot; otherwise the
-  occurrence is recorded as `LIMIT` and not retried, and the subscriber keeps
-  their place for the next occurrence. The user's own non-cancelled entry for
-  the same prototype is adopted instead of a second one.
-- **One row per occurrence.** `sport_slot_occurrences` is unique per
-  subscription and start: `QUEUED` (with the entry), `LIMIT`, or `SKIPPED`.
-  An occurrence is never handled twice.
-- **Skipping one date.** `POST .../occurrence` with `skipped = true` turns one
-  predicted occurrence off: a queued entry is cancelled, a date not opened yet
-  is never queued; the subscription and its place stay. `skipped = false`
-  queues an opened date again (limit permitting) or forgets the skip of one not
-  opened yet. Only future dates of the section's own slot are accepted.
-- **Visibility.** `MySportSection` carries the next three predicted dates with
+- **Subscribing.** Only from a lesson the caller is booked on; lessons of a type
+  that does not repeat or without a provable venue have no slot. One active
+  subscription per user and slot.
+- **Occurrences.** `QUEUED` (with the entry), `LIMIT` (the monthly limit had no
+  free slot; the place in the section stays) or `SKIPPED`. `POST .../occurrence`
+  with `skipped = true` turns one date off and `false` turns it back on.
+- **Cap.** A slot admits a share of the lesson's places
+  (`SPORT_SECTION_CAP_SHARE`, default `0.5`); a full one refuses new subscribers
+  (`409`, `full = true`).
+- **Visibility.** `MySportSection` carries up to three next predicted dates, none after the term, with
   their state and entry, the caller's `place` and the slot's `subscribers`.
   `SportSectionSlot` gives a lesson's subscriber count, the cap, `full` and the
   caller's own place. Responses never name or count anything per other user.
-- **Cap.** A slot admits `ceil(places x SPORT_SECTION_CAP_SHARE)`
-  subscribers, at least one when the lesson has places
-  (default `0.5`), where places is the lesson's total
-  `limit` from the limits pass (`sport_lessons.places_limit`). Section
-  subscribers are queued weeks before anyone else, so half the places stay for
-  students who book or queue one date at a time. A full slot refuses new
-  subscribers (`409`, `full = true`); there is no waitlist, a refused user can
-  still queue single dates. The cap gates new subscriptions only; while the
-  places are unknown there is no cap.
-- **Order against manual entries.** The queue order (`internal/feature/sport/queue/order.go`) orders one lesson's
-  auto queue for attempts, the transfer to the free queue and the positions
-  every route shows. The default (`SPORT_SECTION_QUEUE_ORDER=alternating`)
-  alternates 1:1: section entries
-  and manual entries, each side in FIFO order, a section entry first; when one
-  side runs out the other goes on. A manual user who joins late takes the next
-  manual turn, so subscribers' positions can move back. `fifo` restores plain
-  FIFO by entry time.
-- **Positions.** `SportSectionDate.position`/`total` of a queued, still waiting
-  date are the entry's place in that lesson's auto queue in the same order as
-  `GET /api/sport/auto-sign/entry/my`.
 - **Ending.** `stop` ends a subscription; entries already queued stay ordinary
-  queues. A slot that published no prototype for two periods after its latest
-  opened occurrence (a term ended, the lesson moved) ends with `EXPIRED`.
+  queues. A slot without new lessons ends with `EXPIRED`.
 
 ## Attempt reports
 

@@ -172,6 +172,9 @@ func (o *outside) serveMyItmo(w http.ResponseWriter, r *http.Request) {
 	case "/api/sport/sign/schedule/filters":
 		envelope(`{"building_id":[{"id":1,"value":"Synthetic building"}],"section_id":[{"id":1,"value":"Synthetic section"}],
 			"teacher_isu":[{"id":1,"value":"Synthetic teacher"}],"sport_type_id":[]}`)
+	case "/api/sport/semesters/current":
+		envelope(fmt.Sprintf(`{"id":1,"date_start":"%sT00:00:00+03:00","date_end":"%sT00:00:00+03:00"}`,
+			today.AddDays(-30), today.AddDays(60)))
 	case "/api/sport/sign/schedule":
 		start := time.Date(today.Year, today.Month, today.Day, 12, 0, 0, 0, clock.Moscow).AddDate(0, 0, 1)
 		envelope(fmt.Sprintf(`[{"date":"%s","lessons":[{"id":%d,"section_id":1,"section_name":"Synthetic section",

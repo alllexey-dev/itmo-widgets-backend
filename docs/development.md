@@ -45,6 +45,31 @@ generated, by the tests; they change only with an intended wire change, by
 hand and in the same pull request
 ([wire compatibility](contracts/compatibility.md)).
 
+## Sport queues
+
+The sport queues (auto-sign, free places, sections, the forecast) are a closed
+module: the `sport_automation` package lives in a private repository and is not
+needed to build or run Backend.
+
+- Without it, everything above works as is. `internal/feature/sport/noqueue`
+  stands in: the queue routes are 404, nobody has pending entries, the rest of
+  sport (catalog, bookings, friends' bookings) works.
+- With access to it, clone it into `internal/feature/sport/queue` (ignored by
+  git here) and add the build tag:
+
+  ```bash
+  git clone https://github.com/alllexey-dev/itmo-widgets-sport.git internal/feature/sport/queue
+  go vet -tags sportqueue ./... && go test -tags sportqueue ./...
+  ```
+
+  The package is part of this Go module, so it imports `internal/` like any
+  other feature and keeps the [package rules](architecture.md).
+
+`deploy/sport-queue.ref` names the commit of the private repository that
+`deliver.yml` builds into the deployed image. The queue tables, their
+migrations, the wire types, the ports and `docs/contracts/sport-automation.md`
+stay here: a change of them goes to this repository first.
+
 ## Running locally
 
 1. Start a local PostgreSQL 17 on `127.0.0.1:55432`:

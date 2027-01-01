@@ -222,7 +222,7 @@ func (s *service) configured(ctx context.Context) (bool, error) {
 	return ok, nil
 }
 
-// refreshDictionaries is J1: the time slots, then the filters; a failed answer applies nothing of its own.
+// refreshDictionaries is J1: the time slots, the filters, then the current semester; a failed answer applies nothing of its own.
 func (s *service) refreshDictionaries(ctx context.Context) error {
 	err := func() error {
 		if ok, err := s.configured(ctx); err != nil || !ok {
@@ -245,7 +245,17 @@ func (s *service) refreshDictionaries(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		return s.applyFilters(ctx, filters)
+		if err := s.applyFilters(ctx, filters); err != nil {
+			return err
+		}
+		if err := s.mayAct(ctx); err != nil {
+			return err
+		}
+		semester, err := orFail(s.myItmo.SportSemester(ctx))
+		if err != nil {
+			return err
+		}
+		return s.applyTerm(ctx, semester)
 	}()
 	if err != nil && stopped(ctx, err) {
 		return err

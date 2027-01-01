@@ -73,6 +73,13 @@ type MyItmoSportFilters struct {
 	Teachers  []*MyItmoCatalogEntry
 }
 
+// MyItmoSportSemester is the current sport semester as it arrives; a date My ITMO omits is nil.
+type MyItmoSportSemester struct {
+	ID    int64
+	Start *time.Time
+	End   *time.Time
+}
+
 // MyItmoSportLesson is a lesson as it arrives; every field My ITMO may omit is nil and validated by the consumer.
 type MyItmoSportLesson struct {
 	ID            int64
@@ -109,7 +116,7 @@ type MyItmoPersonality struct {
 // MyItmo is the My ITMO calls Backend makes under the technical credential, in Backend types. On 401 the client
 // refreshes the token once and retries once.
 //
-// Consumers: sportcatalog (SportUpdateService: the four sport calls), reviews (OfficialPersonNamesSource behind
+// Consumers: sportcatalog (SportUpdateService: the five sport calls), reviews (OfficialPersonNamesSource behind
 // TeacherDisplayNames: Personality). No tx: network I/O. A token refresh holds a PostgreSQL advisory lock (on its own
 // connection, outside any tx) around the one ITMO.ID call, so two processes never spend the same refresh token, and
 // writes the rotation in its own short tx. A canceled ctx is an error, not a result, and is not counted. Mirrors
@@ -117,6 +124,8 @@ type MyItmoPersonality struct {
 type MyItmo interface {
 	SportTimeSlots(ctx context.Context) (MyItmoResult[[]*MyItmoTimeSlot], error)
 	SportFilters(ctx context.Context) (MyItmoResult[MyItmoSportFilters], error)
+	// SportSemester is the current sport semester.
+	SportSemester(ctx context.Context) (MyItmoResult[MyItmoSportSemester], error)
 	// SportSchedule is the lessons of every day from from to to, in My ITMO's order.
 	SportSchedule(ctx context.Context, from, to jsonx.LocalDate) (MyItmoResult[[]*MyItmoSportLesson], error)
 	// SportSignLimits are the free places by lesson id.

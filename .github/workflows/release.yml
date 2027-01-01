@@ -18,7 +18,7 @@ permissions:
   contents: read
 
 env:
-  IMAGE: ghcr.io/alllexey-dev/itmo-widgets-backend
+  IMAGES: ghcr.io/alllexey-dev/itmo-widgets-backend ghcr.io/alllexey-dev/itmo-widgets-backend-sport
   VERSION: ${{ inputs.version }}
 
 jobs:
@@ -63,28 +63,35 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       # Never moves an existing version tag; a re-run with the same image is a no-op.
-      - name: Tag the image with the version
+      # The public one and the one the server runs (deliver.yml).
+      - name: Tag the images with the version
         env:
-          SOURCE: ${{ env.IMAGE }}:${{ needs.prepare.outputs.source }}
+          SOURCE: ${{ needs.prepare.outputs.source }}
         run: |
           set -o pipefail
-          target="$IMAGE:v$VERSION"
           digest_of() { docker buildx imagetools inspect --format '{{json .Manifest}}' "$1" | jq -r .digest; }
-          source_digest=$(digest_of "$SOURCE") || { echo "::error::$SOURCE does not exist; was this commit delivered?"; exit 1; }
-          if target_digest=$(digest_of "$target" 2> /dev/null); then
-            if [[ $target_digest != "$source_digest" ]]; then
-              echo "::error::$target already points to another image"
-              exit 1
+          for image in $IMAGES; do
+            source="$image:$SOURCE"
+            target="$image:v$VERSION"
+            source_digest=$(digest_of "$source") || { echo "::error::$source does not exist; was this commit delivered?"; exit 1; }
+            if target_digest=$(digest_of "$target" 2> /dev/null); then
+              if [[ $target_digest != "$source_digest" ]]; then
+                echo "::error::$target already points to another image"
+                exit 1
+              fi
+              echo "$target already points to $source"
+            else
+              docker buildx imagetools create --tag "$target" "$source"
             fi
-            echo "$target already points to $SOURCE"
-          else
-            docker buildx imagetools create --tag "$target" "$SOURCE"
-          fi
+          done
 
   deploy:
     needs: image
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read
     environment:
       name: production
       url: https://widgets.alllexey.dev
@@ -99,6 +106,7 @@ jobs:
           tag: v${{ env.VERSION }}
           ssh-key: ${{ secrets.DEPLOY_SSH_KEY }}
           known-hosts: ${{ vars.DEPLOY_KNOWN_HOSTS }}
+          registry-token: ${{ github.token }}
 
   publish:
     needs: deploy

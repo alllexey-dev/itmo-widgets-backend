@@ -9,4 +9,5 @@
 !migrations/
 **/*_test.go
 **/testdata/
+**/.git
 **/.DS_Store

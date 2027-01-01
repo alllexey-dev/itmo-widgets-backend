@@ -135,6 +135,9 @@ ITMO.ID sessions minted for clients
 the live rows. The previous binary can run on V49: it leaves no new hashes, so
 sessions minted during a rollback follow the old rule.
 
+`V50__sport_terms.sql` adds `sport_terms`, the sport semesters My ITMO named as
+current. The previous binary can run on V50: it neither reads nor writes them.
+
 Only tables were renamed in V34: columns, constraints, indexes and sequences
 keep their names, so `fk_user_active_weeks_user` belongs to
 `stats_user_active_weeks`. V34 left each old name (`lessons`,

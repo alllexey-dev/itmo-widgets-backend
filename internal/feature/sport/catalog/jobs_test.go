@@ -351,6 +351,45 @@ func TestFiltersFailureKeepsTheSlots(t *testing.T) {
 	}
 }
 
+// The current semester is stored by its Moscow days and follows a change of its dates; dates My ITMO fills in for
+// missing ones are not a term.
+func TestTheCurrentTermIsStored(t *testing.T) {
+	h := newHarness(t)
+	semester := ports.MyItmoSportSemester{ID: 12, Start: ptr(time.Date(2026, 9, 1, 0, 0, 0, 0, clock.Moscow)),
+		End: ptr(time.Date(2026, 12, 20, 0, 0, 0, 0, clock.Moscow))}
+	h.myItmo.semester = func() (ports.MyItmoResult[ports.MyItmoSportSemester], error) {
+		return ports.MyItmoResult[ports.MyItmoSportSemester]{Value: semester}, nil
+	}
+	term := func() string {
+		t.Helper()
+		got, err := lessons{h.s.st}.Term(h.ctx())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got == nil {
+			return "none"
+		}
+		return fmt.Sprintf("%d %s..%s", got.ID, got.StartsOn, got.EndsOn)
+	}
+	if got := term(); got != "none" {
+		t.Fatal(got)
+	}
+	h.run(h.s.refreshDictionaries)
+	if got := term(); got != "12 2026-09-01..2026-12-20" {
+		t.Fatal(got)
+	}
+	semester.End = ptr(time.Date(2026, 12, 30, 0, 0, 0, 0, clock.Moscow))
+	h.run(h.s.refreshDictionaries)
+	if got := term(); got != "12 2026-09-01..2026-12-30" {
+		t.Fatal(got)
+	}
+	semester = ports.MyItmoSportSemester{ID: 13, Start: semester.Start, End: ptr(time.Date(1, 1, 1, 0, 0, 0, 0, clock.Moscow))}
+	h.run(h.s.refreshDictionaries)
+	if got := term(); got != "12 2026-09-01..2026-12-30" {
+		t.Fatal(got)
+	}
+}
+
 func TestLimitsServeBothQueuesAndReconcileOnceAMinute(t *testing.T) {
 	h := newHarness(t)
 	h.refs(refs)
@@ -556,7 +595,7 @@ func TestStartupRunsOncePerTerm(t *testing.T) {
 
 	h.run(h.s.startup)
 	h.run(h.s.startup)
-	want := []string{"sportTimeSlots", "sportFilters", "sportSchedule 2026-09-09..2026-09-30"}
+	want := []string{"sportTimeSlots", "sportFilters", "sportSemester", "sportSchedule 2026-09-09..2026-09-30"}
 	if got := h.myItmo.called(); !slices.Equal(got, want) {
 		t.Fatalf("calls %q", got)
 	}
@@ -564,7 +603,7 @@ func TestStartupRunsOncePerTerm(t *testing.T) {
 	h.run(h.s.startup)
 	term, held = 8, true
 	h.run(h.s.startup)
-	if got := h.myItmo.called(); len(got) != 6 {
+	if got := h.myItmo.called(); len(got) != 8 {
 		t.Fatalf("calls %q", got)
 	}
 }

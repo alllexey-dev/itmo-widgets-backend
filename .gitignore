@@ -28,3 +28,6 @@ deploy/gemini-proxy/config.json
 
 # macOS
 .DS_Store
+
+### The closed sport queues, checked out in place (docs/development.md) ###
+/internal/feature/sport/queue/
