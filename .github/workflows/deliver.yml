@@ -145,6 +145,9 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read
     environment:
       name: development
       url: https://dev.widgets.alllexey.dev
@@ -158,6 +161,7 @@ jobs:
           tag: ${{ needs.build.outputs.tag }}
           ssh-key: ${{ secrets.DEPLOY_SSH_KEY }}
           known-hosts: ${{ vars.DEPLOY_KNOWN_HOSTS }}
+          registry-token: ${{ github.token }}
 
   # The master ruleset accepts only commits whose deploy-dev check succeeded.
   promote:

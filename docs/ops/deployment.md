@@ -18,8 +18,8 @@ Development is deployed by CI; production only after a separate approval.
    tags: the same commit plus the closed [sport queues](../development.md#sport-queues)
    at `deploy/sport-queue.ref`. CI reads them with the read-only deploy key in
    the secret `SPORT_QUEUE_SSH_KEY`; the package must be private, and CI refuses to push
-   it otherwise. The server needs `docker login ghcr.io` with a token that can
-   only read packages.
+   it otherwise. The server keeps no registry login: the deploy job sends its own
+   short-lived token for the pull, so only CI can bring a new image.
 2. `platform deploy` takes a `pg_dump` (checked with `pg_restore --list`, kept in
    `/mnt/raid/backups/deploys/<stack>/`), sets `BACKEND_IMAGE` in `.env`, recreates
    `backend` and waits until `/api/app/version-info` answers 200. If that does not

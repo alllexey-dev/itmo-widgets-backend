@@ -89,6 +89,9 @@ jobs:
     needs: image
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read
     environment:
       name: production
       url: https://widgets.alllexey.dev
@@ -103,6 +106,7 @@ jobs:
           tag: v${{ env.VERSION }}
           ssh-key: ${{ secrets.DEPLOY_SSH_KEY }}
           known-hosts: ${{ vars.DEPLOY_KNOWN_HOSTS }}
+          registry-token: ${{ github.token }}
 
   publish:
     needs: deploy
