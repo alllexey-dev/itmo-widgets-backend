@@ -33,7 +33,7 @@ import (
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/feature/services"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/feature/social"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/feature/sport/catalog"
-	"github.com/alllexey-dev/itmo-widgets-backend/internal/feature/sport/queue"
+	"github.com/alllexey-dev/itmo-widgets-backend/internal/feature/sport/noqueue"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/feature/users"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/db"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/metrics"
@@ -551,7 +551,7 @@ func deletionService(t *testing.T, d *db.DB, c *clock.Fake) *users.Service {
 		Schedule:     schedule.New(schedule.Deps{DB: d, Clock: c}).AccountDeletion(),
 		Social:       social.New(social.Deps{DB: d, Clock: c, Counters: counters}).AccountDeletion(),
 		Push:         push.New(push.Deps{DB: d, Clock: c, Counters: counters, Log: log}).AccountDeletion(),
-		SportQueue:   queue.New(queue.Deps{DB: d, Clock: c, Log: log, Counters: counters}).AccountDeletion(),
+		SportQueue:   noqueue.AccountDeletion{DB: d},
 		SportCatalog: catalog.New(catalog.Deps{DB: d, Clock: c, Log: log}).AccountDeletion(),
 		Connections:  connections.New(connections.Deps{DB: d, Clock: c, Log: log, Config: cfg.Connections}).AccountDeletion(),
 		Activity:     activity.New(activity.Deps{DB: d, Clock: c, Log: log}).AccountDeletion(),

@@ -290,7 +290,13 @@ func stringOr(v *kString) string {
 	return string(*v)
 }
 
-// Wire shapes of the four sport calls and the personality call (MyItmoApi models), reduced to the fields Backend reads.
+// Wire shapes of the five sport calls and the personality call (MyItmoApi models), reduced to the fields Backend reads.
+
+type sportSemesterWire struct {
+	ID        *kLong    `json:"id"`
+	DateStart *kInstant `json:"date_start"`
+	DateEnd   *kInstant `json:"date_end"`
+}
 
 type timeSlotWire struct {
 	ID        *kLong   `json:"id"`

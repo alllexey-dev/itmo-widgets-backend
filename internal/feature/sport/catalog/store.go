@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/db"
+	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/jsonx"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/ports"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/wire"
 )
@@ -153,6 +154,31 @@ func (s store) upsertTimeSlots(ctx context.Context, rows []timeSlot, overwrite b
 	_, err := s.db.Q(ctx).Exec(ctx, `INSERT INTO sport_time_slots (id, time_start, time_end)
 		SELECT * FROM unnest($1::bigint[], $2::varchar[], $3::varchar[])`+conflict, ids, starts, ends)
 	return err
+}
+
+// upsertTerm stores the sport term My ITMO names as current.
+func (s store) upsertTerm(ctx context.Context, t ports.SportTerm) error {
+	_, err := s.db.Q(ctx).Exec(ctx, `INSERT INTO sport_terms (id, starts_on, ends_on) VALUES ($1, $2::text::date, $3::text::date)
+		ON CONFLICT (id) DO UPDATE SET starts_on = EXCLUDED.starts_on, ends_on = EXCLUDED.ends_on
+			WHERE (sport_terms.starts_on, sport_terms.ends_on) IS DISTINCT FROM (EXCLUDED.starts_on, EXCLUDED.ends_on)`,
+		t.ID, t.StartsOn.String(), t.EndsOn.String())
+	return err
+}
+
+// term is the latest stored sport term, nil when there is none.
+func (s store) term(ctx context.Context) (*ports.SportTerm, error) {
+	var t ports.SportTerm
+	var start, end time.Time
+	err := s.db.Q(ctx).QueryRow(ctx, `SELECT id, starts_on, ends_on FROM sport_terms
+		ORDER BY starts_on DESC, id DESC LIMIT 1`).Scan(&t.ID, &start, &end)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	t.StartsOn, t.EndsOn = jsonx.DateOf(start), jsonx.DateOf(end)
+	return &t, nil
 }
 
 // existingIDs are the ids among ids that t (or sport_time_slots) holds.

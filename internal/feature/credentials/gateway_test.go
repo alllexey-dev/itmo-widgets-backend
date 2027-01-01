@@ -596,6 +596,25 @@ func TestDictionariesMapEveryRowAndEveryFilterList(t *testing.T) {
 	}
 }
 
+func TestTheCurrentSemesterReadsItsDates(t *testing.T) {
+	h := newGatewayHarness(t)
+	h.setMyItmo(answer(`{"error_code":0,"result":{"id":12,"date_start":"2026-09-01T00:00:00+03:00",
+		"date_end":"2026-12-30T00:00:00+03:00","choice_start":"0001-01-01T00:00:00+03:00"}}`))
+
+	r, err := h.gateway.SportSemester(context.Background())
+
+	if err != nil || r.Failure != nil {
+		t.Fatal(err, failureText(r.Failure))
+	}
+	start, end := time.Date(2026, 8, 31, 21, 0, 0, 0, time.UTC), time.Date(2026, 12, 29, 21, 0, 0, 0, time.UTC)
+	if want := (ports.MyItmoSportSemester{ID: 12, Start: &start, End: &end}); !reflect.DeepEqual(r.Value, want) {
+		t.Fatalf("semester %+v", r.Value)
+	}
+	if calls := h.calls(); calls[0].path != "/api/sport/semesters/current" {
+		t.Fatal(calls[0].path)
+	}
+}
+
 func TestSignLimitsAreKeyedByLessonIDAcrossTheGroups(t *testing.T) {
 	h := newGatewayHarness(t)
 	h.setMyItmo(answer(`{"error_code":0,"result":{"1":{"101":{"limit":20,"available":0},"103":{"limit":1,"available":1}},

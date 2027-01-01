@@ -10,6 +10,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/apierr"
+	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/clock"
+	"github.com/alllexey-dev/itmo-widgets-backend/internal/platform/jsonx"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/ports"
 	"github.com/alllexey-dev/itmo-widgets-backend/internal/wire"
 )
@@ -201,6 +203,24 @@ func (s *service) applyFilters(ctx context.Context, incoming ports.MyItmoSportFi
 		}
 		return s.st.upsertLabels(ctx, teachersTable, teachers)
 	})
+}
+
+// maxTermDays bounds a plausible term; My ITMO fills dates it does not have with the year 1.
+const maxTermDays = 300
+
+// applyTerm stores the current semester in its own transaction; one without plausible dates is rejected as a row.
+func (s *service) applyTerm(ctx context.Context, incoming ports.MyItmoSportSemester) error {
+	if incoming.ID <= 0 || incoming.Start == nil || incoming.End == nil {
+		s.rep.rejection("semester", &incoming.ID, reject("id or dates are missing"))
+		return nil
+	}
+	t := ports.SportTerm{ID: incoming.ID, StartsOn: jsonx.DateOf(incoming.Start.In(clock.Moscow)),
+		EndsOn: jsonx.DateOf(incoming.End.In(clock.Moscow))}
+	if days := incoming.End.Sub(*incoming.Start) / (24 * time.Hour); days <= 0 || days > maxTermDays {
+		s.rep.rejection("semester", &incoming.ID, reject("dates are implausible"))
+		return nil
+	}
+	return s.db.InNewTx(ctx, func(ctx context.Context) error { return s.st.upsertTerm(ctx, t) })
 }
 
 // acceptedLesson is a fully validated row and its capacity, nil when unknown or negative.

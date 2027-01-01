@@ -87,7 +87,7 @@ func TestRouteSet(t *testing.T) {
 
 	var missing []string
 	for key, op := range ops {
-		if !registered[key] {
+		if _, path, _ := strings.Cut(op, " "); !registered[key] && !notBuilt(path) {
 			missing = append(missing, op)
 		}
 	}

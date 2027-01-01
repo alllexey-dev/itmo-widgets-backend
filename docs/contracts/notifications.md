@@ -104,8 +104,8 @@ measured from the injected `Clock`, clamped to zero and to FCM's 28-day maximum:
 | `MODERATION_NOTICE_PAYLOAD` | 3 days after the notice became due |
 | `CHECK_REQUEST_PAYLOAD` | 5 minutes after the batch starts |
 
-The deadlines are those of [sport automation](sport-automation.md) § Deadlines
-and cadence; a TTL of zero means FCM tries once and does not store the message.
+The deadlines are those of [sport automation](sport-automation.md#deadlines);
+a TTL of zero means FCM tries once and does not store the message.
 
 ## iOS delivery options
 
@@ -164,7 +164,7 @@ the built `Message`.
 - The push module's `SendData` (`internal/feature/push/service.go`) loads immutable device targets and calls
   FCM with no database transaction open. An `UNREGISTERED` device is removed only
   when its id and token still match, so cleanup cannot delete a replacement.
-- Sport: the sport queue module (`internal/feature/sport/queue/notify.go`) rechecks that the reserved attempt is
+- Sport: the sport queue module ([closed](../development.md#sport-queues)) rechecks that the reserved attempt is
   still current before sending; see [sport automation](sport-automation.md).
   When the owner's [self-hosted agent](connections.md#who-books-a-sport-place) was live
   for `sport` at the reservation, the attempt goes to its event log instead and

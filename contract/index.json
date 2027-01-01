@@ -1464,6 +1464,14 @@
     "minCore": "1.2.0"
   },
   {
+    "id": "sportForecast",
+    "kind": "http",
+    "method": "GET",
+    "path": "/api/sport/auto-sign/forecast",
+    "file": "http/sport-auto-sign/sportForecast.json",
+    "minCore": "1.8.0"
+  },
+  {
     "id": "sportSectionSlots",
     "kind": "http",
     "method": "GET",

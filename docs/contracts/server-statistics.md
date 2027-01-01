@@ -35,10 +35,10 @@ so an event just before midnight that commits after it counts on the next day.
 | `push` | the FCM `type` | `SENT`, `FAILED`, `TOKEN_GONE`, `NO_DEVICE` | the push module's send (`internal/feature/push/service.go`) |
 | `myitmo` | the gateway operation: `sportTimeSlots`, `sportFilters`, `sportSchedule`, `sportSignLimits`, `personality` | `OK` or a failure kind: `AUTH`, `HTTP`, `NETWORK`, `MAPPING` | the My ITMO gateway (`internal/feature/credentials/gateway.go`) |
 | `friends` | `REQUESTED`, `ACCEPTED`, `REJECTED`, `CANCELLED`, `REMOVED` | empty | `internal/feature/social/service.go` |
-| `sport_attempt` | queue: `AUTO`, `FREE` | executor: `PUSH`, `AGENT` | `recordReservation` (`internal/feature/sport/queue/attempts.go`) |
-| `sport_attempt_report` | queue: `AUTO`, `FREE` | outcome: `BOOKED`, `REJECTED`, `FULL`, `FAILED`, `SKIPPED` | `report` (`internal/feature/sport/queue/attempts.go`) |
-| `sport_attempt_reported` | queue: `AUTO`, `FREE` | empty | `report` (`internal/feature/sport/queue/attempts.go`) |
-| `sport_attempt_priority` | sent priority (`originalPriority`): `HIGH`, `NORMAL`, `UNKNOWN` | arrived priority (`priority`): the same | `report` (`internal/feature/sport/queue/attempts.go`) |
+| `sport_attempt` | queue: `AUTO`, `FREE` | executor: `PUSH`, `AGENT` | `recordReservation` of the [sport queues](../development.md#sport-queues) |
+| `sport_attempt_report` | queue: `AUTO`, `FREE` | outcome: `BOOKED`, `REJECTED`, `FULL`, `FAILED`, `SKIPPED` | `report` of the sport queues |
+| `sport_attempt_reported` | queue: `AUTO`, `FREE` | empty | `report` of the sport queues |
+| `sport_attempt_priority` | sent priority (`originalPriority`): `HIGH`, `NORMAL`, `UNKNOWN` | arrived priority (`priority`): the same | `report` of the sport queues |
 | `http` | route group | status class: `2xx`, `3xx`, `4xx`, `5xx` | `metrics.HTTPRecorder` through `httpx.Count` |
 | `http_ms` | route group | latency bucket, the upper bound in ms: `10`, `25`, `50`, `100`, `250`, `500`, `1000`, `2500`, `5000`, `inf` | `metrics.HTTPRecorder` through `httpx.Count` |
 

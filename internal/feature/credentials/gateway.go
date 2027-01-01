@@ -21,6 +21,7 @@ var myItmoMetric = metrics.MustDailyMetric("myitmo")
 const (
 	opSportTimeSlots  = "sportTimeSlots"
 	opSportFilters    = "sportFilters"
+	opSportSemester   = "sportSemester"
 	opSportSchedule   = "sportSchedule"
 	opSportSignLimits = "sportSignLimits"
 	opPersonality     = "personality"
@@ -217,6 +218,17 @@ func entries(list *[]*idValueWire) ([]*ports.MyItmoCatalogEntry, error) {
 		out[i] = &ports.MyItmoCatalogEntry{ID: longOr(e.ID), Value: &value}
 	}
 	return out, nil
+}
+
+// SportSemester is GET api/sport/semesters/current.
+func (g *Gateway) SportSemester(ctx context.Context) (ports.MyItmoResult[ports.MyItmoSportSemester], error) {
+	return call(ctx, g, opSportSemester, 0, g.get("api/sport/semesters/current", ""), func(raw json.RawMessage) (ports.MyItmoSportSemester, error) {
+		var w sportSemesterWire
+		if err := jsonx.Unmarshal(raw, &w); err != nil {
+			return ports.MyItmoSportSemester{}, err
+		}
+		return ports.MyItmoSportSemester{ID: longOr(w.ID), Start: instant(w.DateStart), End: instant(w.DateEnd)}, nil
+	})
 }
 
 // SportSchedule is GET api/sport/sign/schedule for the days from from to to, flattened in My ITMO's order.

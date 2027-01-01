@@ -14,12 +14,14 @@ ARG ALPINE_VERSION=3.22
 FROM golang:${GO_VERSION}-alpine AS build
 WORKDIR /src
 ENV CGO_ENABLED=0 GOFLAGS=-trimpath
+# sportqueue builds the closed sport queues in, where they are checked out (docs/development.md, "Sport queues").
+ARG GO_TAGS=
 COPY go.mod go.sum ./
 RUN go mod download
 COPY cmd ./cmd
 COPY internal ./internal
 COPY migrations ./migrations
-RUN go build -ldflags='-s -w -buildid=' -o /out/backend ./cmd/backend
+RUN go build -tags "$GO_TAGS" -ldflags='-s -w -buildid=' -o /out/backend ./cmd/backend
 
 FROM alpine:${ALPINE_VERSION}
 # The numeric user the Kotlin image ran as: the read-only Firebase key and the sheet-analyzer socket group

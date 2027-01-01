@@ -3621,6 +3621,26 @@
         ]
       }
     },
+    "/api/sport/auto-sign/forecast": {
+      "get": {
+        "operationId": "sportAutoSign_sportForecast",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListSportForecastLesson"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "sport"
+        ]
+      }
+    },
     "/api/sport/auto-sign/lesson/{lessonId}/cancel": {
       "post": {
         "operationId": "sportAutoSign_cancelSportAutoSignEntryByLesson",
@@ -9928,6 +9948,38 @@
           "success"
         ]
       },
+      "ApiResponseListSportForecastLesson": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/SportForecastLesson"
+            }
+          },
+          "error": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ErrorDetails"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "error",
+          "success"
+        ]
+      },
       "ApiResponseListSportFreeSignEntry": {
         "type": "object",
         "properties": {
@@ -14205,6 +14257,28 @@
           "realLessonId",
           "total",
           "type"
+        ]
+      },
+      "SportForecastLesson": {
+        "type": "object",
+        "properties": {
+          "end": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "prototypeLessonId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "start": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "end",
+          "prototypeLessonId",
+          "start"
         ]
       },
       "SportAutoSignRequest": {

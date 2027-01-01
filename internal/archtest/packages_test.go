@@ -21,7 +21,7 @@ import (
 var features = []string{
 	"activity", "admin", "app", "clients", "connections", "credentials", "links", "moderation", "push",
 	"recap", "reviews", "reviews/isu", "reviews/summary", "reviews/sync", "schedule", "services", "sheets", "social",
-	"sport/catalog", "sport/queue", "users",
+	"sport/catalog", "sport/noqueue", "sport/queue", "users",
 }
 
 const (
@@ -218,11 +218,12 @@ func TestPackageRules(t *testing.T) {
 	}
 }
 
-// Every module directory exists, so the list above stays the list of features.
+// Every module directory exists, so the list above stays the list of features. The closed sport queues are there only
+// where they are checked out (docs/development.md, "Sport queues").
 func TestFeatureDirectoriesExist(t *testing.T) {
 	root := contract.Root()
 	for _, f := range features {
-		if _, err := os.Stat(filepath.Join(root, featureDir, f)); err != nil {
+		if _, err := os.Stat(filepath.Join(root, featureDir, f)); err != nil && f != "sport/queue" {
 			t.Errorf("module directory %s/%s: %v", featureDir, f, err)
 		}
 	}

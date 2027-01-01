@@ -75,6 +75,7 @@ type fakeMyItmo struct {
 	calls     []string
 	slots     func() (ports.MyItmoResult[[]*ports.MyItmoTimeSlot], error)
 	filters   func() (ports.MyItmoResult[ports.MyItmoSportFilters], error)
+	semester  func() (ports.MyItmoResult[ports.MyItmoSportSemester], error)
 	schedule  func(from, to jsonx.LocalDate) (ports.MyItmoResult[[]*ports.MyItmoSportLesson], error)
 	limits    func() (ports.MyItmoResult[map[int64]ports.MyItmoSportSignLimit], error)
 	inTxCalls int
@@ -111,6 +112,14 @@ func (f *fakeMyItmo) SportFilters(ctx context.Context) (ports.MyItmoResult[ports
 		return ports.MyItmoResult[ports.MyItmoSportFilters]{}, nil
 	}
 	return f.filters()
+}
+
+func (f *fakeMyItmo) SportSemester(ctx context.Context) (ports.MyItmoResult[ports.MyItmoSportSemester], error) {
+	f.record(ctx, "sportSemester")
+	if f.semester == nil {
+		return ports.MyItmoResult[ports.MyItmoSportSemester]{}, nil
+	}
+	return f.semester()
 }
 
 func (f *fakeMyItmo) SportSchedule(ctx context.Context, from, to jsonx.LocalDate) (ports.MyItmoResult[[]*ports.MyItmoSportLesson], error) {
