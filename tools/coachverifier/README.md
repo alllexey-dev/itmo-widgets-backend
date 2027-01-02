@@ -7,7 +7,7 @@ student's signed booking with this coach? It does not change reviews or
 
 ## Run from the Backend checkout
 
-Use the Go version in `go.mod`, Rust with edition 2024 and a local checkout
+Use the Go version in `go.mod`, Python 3, Rust with edition 2024 and a local checkout
 of [tls-attest](https://github.com/alllexey-dev/tls-attest/tree/0226e4047da5d0d1b74b81abab369d9a2cadd8d8)
 containing that commit. Go and Cargo dependencies must already be cached.
 The script uses a temporary git archive, the upstream lock file and one
@@ -17,7 +17,7 @@ worker. Neither checkout needs generated bindings, credentials or a server.
 bash tools/coachverifier/check.sh ../tls-attest
 ```
 
-## One end-to-end attempt
+## Isolated policy check
 
 The [Rust fixture](fixture.rs) starts a [Go test child](../internal/coachbooking/pipe_test.go)
 for one operation. Only this test build uses the fixture certificate's
@@ -44,9 +44,54 @@ for one operation. Only this test build uses the fixture certificate's
    coach as the actual teacher can. An empty day or a change of login
    after admission cannot confirm a booking.
 
-The pipes exist only between test processes and are not an authentication
-mechanism or an API. Do not expose the test helper to a client. No listener,
-live Backend bridge, user data or real site is involved.
+These pipes exist only between test processes. They are not an authentication
+mechanism or an API. Do not expose the test helper to a client.
+
+## Development HTTP stream
+
+The second check uses a loopback HTTP/2 server, the usual JWT authentication
+and authorization middleware, the [Go module](../internal/coachbooking/stream.go)
+and one [Rust worker](worker.rs) per request. A synthetic client sends the
+library's messages. The test binary uses the example origin. A separate
+ordinary worker must reject the same exchange. Neither the app credential
+nor the Go request headers are forwarded to a worker.
+
+The tests cover a booking, a different owner, session, day or coach, an
+empty day, a failed upstream login, an interruption after the first reply,
+a different receipt and rejection by the ordinary worker. The Go tests
+also exercise authentication failures, concurrent probes and cancellation
+while the peer leaves the request body open.
+
+Only a separate development host can add `NewDevStream`. The zero value and
+an unspecified receipt register no routes. The host must provide the
+existing identity, session and clock services, a trusted, read-only
+`coach-verifier` sibling executable and a site-approved receipt. The host
+name in the request is a routing check, **not** an authorization boundary.
+Nothing imports this module from `cmd/backend`. The regular Docker image
+does not contain these tools.
+
+### Wire format for the debug client
+
+- One `POST /api/dev/coach-booking` with the app bearer and content type
+  `application/vnd.itmo-widgets.coach-booking.v1`. No cookies, query string,
+  compression, retries or redirects. The client and handler need a single
+  full-duplex TLS HTTP/2 stream, not a buffered HTTP/1 proxy. See
+  [Go](https://go.dev/src/net/http/responsecontroller.go) and
+  [OkHttp](https://github.com/square/okhttp/blob/master/okhttp/src/commonJvmAndroid/kotlin/okhttp3/RequestBody.kt).
+- Integers are big endian. Start the request with the 10 ASCII bytes of
+  the past Moscow day (`YYYY-MM-DD`) and a positive 64-bit coach number.
+  Then send one length-prefixed tls-attest message at a time: four bytes
+  for the unsigned size and 1 to 65536 message bytes. Flush each message.
+- For each message read one batch. Byte 0 ends the attempt without
+  confirmation. Byte 1 means continue. Byte 2 is the final batch. For 1
+  and 2, read an unsigned 16-bit count (at most 32) followed by that many
+  length-prefixed messages. Pass them to the client session in order. A
+  final batch is not sufficient by itself: require its accepted outcome.
+  Any unexpected byte, partial result, timeout or error is not proof.
+- The admission and completion callbacks stay on private pipes. Only the
+  verifier can supply the checked response to the policy. Only after both
+  checks and a clean worker exit can the handler send a final batch.
+  One stream at a time per module, 30 seconds, at most 2 MiB each way.
 
 ## Boundary for a future dev host
 
@@ -73,9 +118,9 @@ restart the operation. Do not add a second token field.
    request, response, proof, identity, headers, token digest or message bytes.
    The application needs only the verdict. Drop both channels after the check.
 
-No live receipt policy is configured. Before a dev endpoint can be considered,
-the host must provide the one-shot trusted bridge and isolation, and the site
-must meet [the library's conditions](https://github.com/alllexey-dev/tls-attest/blob/0226e4047da5d0d1b74b81abab369d9a2cadd8d8/src/handoff.rs).
+No live receipt policy is configured. Before any live use, isolate the
+host and worker, check the entire duplex path including the edge, and
+confirm [the library's conditions](https://github.com/alllexey-dev/tls-attest/blob/0226e4047da5d0d1b74b81abab369d9a2cadd8d8/src/handoff.rs).
 Confirm separately that the endpoint requires exactly that identity, does
 not echo credentials or serve another account's cached answer, and supports
 the chosen receipt. The synthetic checks establish none of those site facts.
